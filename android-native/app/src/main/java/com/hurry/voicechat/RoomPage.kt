@@ -1132,11 +1132,15 @@ fun RoomPage(
                 val activeRoomSocket = roomSocketRef.value
                 if (!imageUrl.isNullOrBlank() && activeRoomSocket?.connected() == true) {
                     val createdAt = System.currentTimeMillis()
+                    val imageLevel = maxOf(
+                        backendRoomUsers.firstOrNull { it.accountId == accountId }?.level ?: 1,
+                        appContext.getSharedPreferences("hurry_auth", android.content.Context.MODE_PRIVATE).getInt("level", 1)
+                    ).coerceIn(1, 100)
                     val imageMessage = NativeRoomMessage(
                         id = messageId, text = "📷 Image", sender = roomDisplayName,
                         senderImage = roomDisplayImage, senderAccountId = accountId,
                         timestamp = createdAt, type = "image", imageUrl = imageUrl,
-                        senderLevel = appContext.getSharedPreferences("hurry_auth", android.content.Context.MODE_PRIVATE).getInt("level", 1)
+                        senderLevel = imageLevel
                     )
                     activeRoomSocket.emit(
                         "room_message",
@@ -1144,6 +1148,7 @@ fun RoomPage(
                             .put("senderId", accountId).put("senderAccountId", accountId)
                             .put("senderName", roomDisplayName).put("senderAvatar", roomDisplayImage)
                             .put("senderImage", roomDisplayImage).put("text", "📷 Image")
+                            .put("senderLevel", imageLevel)
                             .put("type", "image").put("imageUrl", imageUrl).put("createdAt", createdAt)
                     )
                     messages.add(imageMessage)
@@ -2598,7 +2603,7 @@ Column(Modifier.fillMaxSize()) { // REMOVED imePadding() FROM HERE TO PREVENT TO
                                             JSONObject().put("id",messageId).put("roomId",roomId).put("senderId",accountId)
                                                 .put("senderAccountId",accountId).put("senderName",roomDisplayName)
                                                 .put("senderAvatar",roomDisplayImage).put("senderImage",roomDisplayImage)
-                                                .put("text",text).put("mentions",mentionsJson).put("type","message").put("createdAt",createdAt)
+                                                .put("text",text).put("senderLevel",outgoingLevel).put("mentions",mentionsJson).put("type","message").put("createdAt",createdAt)
                                         )
                                         inputValue=TextFieldValue("")
                                         pendingMentions=emptyList()
