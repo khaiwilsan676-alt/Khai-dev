@@ -831,6 +831,39 @@ app.get("/api/rooms", async (req, res) => {
       return res.json({ room: safeRoom });
     }
 
+    // Search requests return only matching rooms instead of sending the entire room list
+    // to Android for client-side filtering. The GitHub document store loads the source
+    // snapshot once; this keeps response size and mobile JSON parsing bounded.
+    const roomSearchQuery = String(req.query.search || req.query.q || "").trim().slice(0, 80);
+    if (roomSearchQuery) {
+      const normalizedQuery = roomSearchQuery.toLowerCase();
+      const requestedLimit = Number.parseInt(String(req.query.limit || "50"), 10);
+      const resultLimit = Number.isFinite(requestedLimit) ? Math.max(1, Math.min(requestedLimit, 50)) : 50;
+      const allRooms = await db.collection("rooms").find({}).toArray();
+      const matchingRooms = allRooms
+        .filter((room) => [
+          room.accountId, room.id, room.roomId, room.name, room.roomName
+        ].some((value) => String(value || "").toLowerCase().includes(normalizedQuery)))
+        .sort((left, right) => Number(right.updatedAt || right.createdAt || 0) - Number(left.updatedAt || left.createdAt || 0))
+        .slice(0, resultLimit);
+      const base = `${req.protocol}://${req.get('host')}`;
+      const safeRooms = matchingRooms.map((room) => {
+        const safeRoom = { ...room };
+        delete safeRoom.roomPassword;
+        const roomImage = String(safeRoom.dp || safeRoom.image || safeRoom.roomDp || safeRoom["Room dp"] || "").trim();
+        if (roomImage.startsWith("data:image/")) {
+          const id = encodeURIComponent(String(safeRoom.accountId || safeRoom.id || safeRoom.roomId || ""));
+          const version = encodeURIComponent(String(safeRoom.updatedAt || safeRoom.imageUpdatedAt || safeRoom.createdAt || 1));
+          safeRoom.dp = `${base}/api/rooms/image?roomId=${id}&v=${version}`;
+          safeRoom.image = safeRoom.dp;
+          safeRoom.roomDp = safeRoom.dp;
+        }
+        return safeRoom;
+      });
+      res.set("Cache-Control", "no-store");
+      return res.json({ rooms: safeRooms, serverTime: Date.now() });
+    }
+
     // Redis keeps the frequently requested room-card payload warm; GitHub storage
     // remains the source of truth and Redis failures never block the API.
     const roomCacheKey = "rooms:list:v1";
