@@ -20,6 +20,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import android.net.Uri
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.window.Dialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -83,29 +85,42 @@ fun HurrySupport(onBack: () -> Unit) {
     var typing by remember { mutableStateOf(false) }
     var daisyEnabled by remember { mutableStateOf(true) }
     val localChatDb = remember { NativeIndexDatabase(context) }
+    var localChatLoaded by remember(supportUserId) { mutableStateOf(false) }
     val messages = remember(supportUserId) {
-        mutableStateListOf<SupportMessage>().apply {
-            val cached = localChatDb.loadChat("daisy_support_$supportUserId")
-            val restored = runCatching {
+        mutableStateListOf(
+            SupportMessage("Welcome to Zyora Support\n\nI am Daisy, your Official Customer Support Assistant.\n\nHow can I help you today? Aap Zyora App se juda koi bhi sawal pooch sakte hain!", true)
+        )
+    }
+    LaunchedEffect(supportUserId) {
+        val restored = withContext(Dispatchers.IO) {
+            val cached = runCatching { localChatDb.loadChat("daisy_support_$supportUserId") }.getOrNull()
+            runCatching {
                 val array = JSONArray(cached ?: "[]")
                 (0 until array.length()).mapNotNull { index ->
                     val item = array.optJSONObject(index) ?: return@mapNotNull null
                     SupportMessage(item.optString("text"), item.optBoolean("isBot"), item.optString("image").takeIf { it.isNotBlank() && it != "null" }, item.optString("mediaType", "image"), item.optLong("timestamp"))
                 }
             }.getOrDefault(emptyList())
-            if (restored.isNotEmpty()) addAll(restored) else add(SupportMessage("Welcome to Zyora Support\n\nI am Daisy, your Official Customer Support Assistant.\n\nHow can I help you today? Aap Zyora App se juda koi bhi sawal pooch sakte hain!", true))
         }
+        messages.clear()
+        if (restored.isNotEmpty()) messages.addAll(restored)
+        else messages.add(SupportMessage("Welcome to Zyora Support\n\nI am Daisy, your Official Customer Support Assistant.\n\nHow can I help you today? Aap Zyora App se juda koi bhi sawal pooch sakte hain!", true))
+        localChatLoaded = true
     }
-    LaunchedEffect(messages.size, supportUserId) {
+    LaunchedEffect(messages.size, supportUserId, localChatLoaded) {
+        if (!localChatLoaded) return@LaunchedEffect
         val array = JSONArray()
         messages.forEach { item -> array.put(JSONObject().put("text", item.text).put("image", item.image ?: JSONObject.NULL).put("mediaType", item.mediaType).put("isBot", item.isBot).put("timestamp", item.timestamp)) }
-        localChatDb.saveChat("daisy_support_$supportUserId", array.toString())
+        val payload = array.toString()
+        withContext(Dispatchers.IO) {
+            localChatDb.saveChat("daisy_support_$supportUserId", payload)
+        }
     }
     // Publish the already-restored local conversation once whenever Daisy opens
     // and the Socket.IO connection is ready. This repopulates the server's
     // short-lived Owner Panel handoff even before the user sends a new message.
     LaunchedEffect(supportUserId, supportSocket) {
-        if (supportUserId.isNotBlank() && supportSocket != null && messages.isNotEmpty()) {
+        if (localChatLoaded && supportUserId.isNotBlank() && supportSocket != null && messages.isNotEmpty()) {
             syncDaisyChat(messages.toList(), supportSocket, supportUserId, supportUserName, supportUserPhoto, supportUserAccountId)
         }
     }
