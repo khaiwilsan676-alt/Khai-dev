@@ -1267,24 +1267,6 @@ fun RoomPage(
                 // A stale senderLevel=1 in a chat event must not hide a newer
                 // canonical room-roster level already loaded for this member.
                 val message=NativeRoomMessage(id,payload.optString("text",""),sender,image,senderId,payload.optLong("createdAt",System.currentTimeMillis()),type,parsedMentions,payload.optString("imageUrl"), senderLevel = maxOf(payloadSenderLevel, rosterSenderLevel).coerceIn(1, 100))
-                // Resolve missing/default chat levels from the canonical MongoDB profile endpoint.
-                // Keep the Socket.IO callback and room-entry rendering non-blocking.
-                if (message.senderLevel <= 1 && senderId.isNotBlank()) {
-                    roomIoScope.launch {
-                        val levelProfile = ProfilePersistence.loadLevelProfile(
-                            TargetUser(
-                                id = senderUid.ifBlank { senderId },
-                                uid = senderUid,
-                                accountId = senderId
-                            )
-                        )
-                        val resolvedLevel = levelProfile?.let { zyoraPublicLevel(it) } ?: 1
-                        if (resolvedLevel > 1) mainHandler.post {
-                            val rowIndex = messages.indexOfFirst { it.id == id }
-                            if (rowIndex >= 0) messages[rowIndex] = messages[rowIndex].copy(senderLevel = resolvedLevel)
-                        }
-                    }
-                }
                 mainHandler.post {
                     // The sender's optimistic local row may already exist with
                     // cached Lv.1. Replace it with the authoritative server echo;
@@ -1297,6 +1279,27 @@ fun RoomPage(
                         )
                     } else {
                         messages.add(message)
+                    }
+                    // Resolve Lv.1 only AFTER the row is present in the list.
+                    // Previously the background request could finish before this
+                    // main-thread insertion, find no row, and silently discard Lv.16.
+                    if (message.senderLevel <= 1 && senderId.isNotBlank()) {
+                        roomIoScope.launch {
+                            val levelProfile = ProfilePersistence.loadLevelProfile(
+                                TargetUser(
+                                    id = senderUid.ifBlank { senderId },
+                                    uid = senderUid,
+                                    accountId = senderId
+                                )
+                            )
+                            val resolvedLevel = levelProfile?.let { zyoraPublicLevel(it) } ?: 1
+                            if (resolvedLevel > 1) mainHandler.post {
+                                val rowIndex = messages.indexOfFirst { it.id == id }
+                                if (rowIndex >= 0) messages[rowIndex] = messages[rowIndex].copy(
+                                    senderLevel = maxOf(messages[rowIndex].senderLevel, resolvedLevel).coerceIn(1, 100)
+                                )
+                            }
+                        }
                     }
                     if(type=="join" && entryToasts.none{it.id==id}) {
                         entryToasts.add(NativeEntryToast(id,sender,image,accountId=senderId))
