@@ -1124,6 +1124,7 @@ fun RoomPage(
 
             val chatListState = androidx.compose.foundation.lazy.rememberLazyListState()
             LaunchedEffect(messages.size, kickNotices.size, imeVisible) { kotlinx.coroutines.delay(50); val lastVisibleIndex = chatListState.layoutInfo.totalItemsCount - 1; if (lastVisibleIndex >= 0) chatListState.animateScrollToItem(lastVisibleIndex, scrollOffset = 0) }
+    val backendRoomUsers=remember{mutableStateListOf<ActiveUserNative>()}
     val roomImagePickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
             val messageId = accountId + "-" + System.currentTimeMillis()
@@ -1185,7 +1186,6 @@ fun RoomPage(
     // Preserve live speaker state across room_seats snapshots.
     val activeVoiceSpeakerIds=remember(roomId){mutableStateSetOf<String>()}
     val activeMusicSpeakerIds=remember(roomId){mutableStateSetOf<String>()}
-    val backendRoomUsers=remember{mutableStateListOf<ActiveUserNative>()}
     val activeRoomUsers = backendRoomUsers.toList()
     // Keep the room socket stable while asynchronously loaded profile/settings state updates.
     // Reading a cached profile must not tear down and reconnect the live room connection.
