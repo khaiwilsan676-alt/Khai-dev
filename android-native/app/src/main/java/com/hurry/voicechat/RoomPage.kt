@@ -1212,6 +1212,25 @@ fun RoomPage(
         val mainHandler = Handler(Looper.getMainLooper())
         // Own room-scoped background work so requests cannot outlive this room instance.
         val roomIoScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
+        // Fetch the signed-in user's canonical MongoDB level when entering the room.
+        // The presence roster and local preference may both be stale/default Lv.1;
+        // chat sends must not rely on either as the only source of truth.
+        roomIoScope.launch {
+            val firebaseUid = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
+            val profile = ProfilePersistence.loadLevelProfile(
+                TargetUser(uid = firebaseUid, id = accountId, accountId = accountId)
+            )
+            val canonicalLevel = profile?.let { zyoraPublicLevel(it) } ?: 1
+            if (canonicalLevel > 1) mainHandler.post {
+                appContext.getSharedPreferences("hurry_auth", android.content.Context.MODE_PRIVATE)
+                    .edit().putInt("level", canonicalLevel).apply()
+                val rosterIndex = backendRoomUsers.indexOfFirst { it.accountId == accountId }
+                if (rosterIndex >= 0) backendRoomUsers[rosterIndex] = backendRoomUsers[rosterIndex].copy(level = canonicalLevel)
+                messages.indices.filter { messages[it].senderAccountId == accountId }.forEach { index ->
+                    messages[index] = messages[index].copy(senderLevel = maxOf(messages[index].senderLevel, canonicalLevel))
+                }
+            }
+        }
         val presenceListener = Emitter.Listener { args ->
             val payload = args.firstOrNull() as? JSONObject
             if (payload != null && payload.optString("roomId") == roomId) {
