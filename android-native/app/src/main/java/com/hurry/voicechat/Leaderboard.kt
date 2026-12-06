@@ -46,11 +46,6 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -515,27 +510,10 @@ private suspend fun loadZyoraLeaderboard(tab: String, period: String): ZyoraLead
                     isRoom = isRoomTab
                 )
             }
-            // The leaderboard payload may omit levelExp or carry a stale Lv.1.
-            // Resolve every displayed row from the same canonical MongoDB snapshot
-            // used by the Level page, so stale payload levels cannot win.
-            val resolvedRows = coroutineScope {
-                val limiter = Semaphore(8)
-                rows.map { row ->
-                    async(Dispatchers.IO) {
-                        val identity = if (isRoomTab) row.ownerId else row.id
-                        if (identity.isBlank()) return@async row
-                        limiter.withPermit {
-                            val profile = runCatching {
-                                ProfilePersistence.loadLevelProfile(
-                                    TargetUser(id = identity, uid = identity, accountId = identity)
-                                )
-                            }.getOrNull()
-                            if (profile == null) row else row.copy(level = zyoraPublicLevel(profile))
-                        }
-                    }
-                }.awaitAll()
-            }
-            ZyoraLeaderboardData(resolvedRows, root.optLong("endsAt"))
+            // The production backend resolves every row from the canonical MongoDB
+            // profile and returns the authoritative level. Avoid one extra HTTP request
+            // per leaderboard user; this keeps the screen responsive on mobile networks.
+            ZyoraLeaderboardData(rows, root.optLong("endsAt"))
         } finally {
             connection.disconnect()
         }
