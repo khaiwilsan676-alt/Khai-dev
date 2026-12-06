@@ -1,9 +1,5 @@
 package com.hurry.voicechat
 
-import android.os.Handler
-import android.os.Looper
-import io.socket.client.Ack
-import io.socket.client.IO
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -83,17 +79,7 @@ fun SearchPage(onBack:()->Unit={},onOpenProfile:(RoomProfileUser)->Unit={},onOpe
     var results by remember { mutableStateOf<List<SearchUserNative>>(emptyList()) }
     var searching by remember { mutableStateOf(false) }
     var hasSearched by remember { mutableStateOf(false) }
-    val searchCache = remember { mutableStateMapOf<String, List<SearchUserNative>>() }
     var requestId by remember { mutableIntStateOf(0) }
-    val searchHandler = remember { Handler(Looper.getMainLooper()) }
-    val searchSocket = remember { runCatching { IO.socket(SocketIOConfig.BASE_URL) }.getOrNull() }
-    DisposableEffect(searchSocket) {
-        searchSocket?.connect()
-        onDispose {
-            searchSocket?.disconnect()
-            searchSocket?.close()
-        }
-    }
 
     // History state - Dummy IDs hata diye, ab ye list khali se start hogi
     val searchHistory = remember { mutableStateListOf<String>() }
@@ -108,19 +94,11 @@ fun SearchPage(onBack:()->Unit={},onOpenProfile:(RoomProfileUser)->Unit={},onOpe
     suspend fun performSearch(qInput:String, requestToken:Int) {
         val q=qInput.trim(); if(q.isBlank()) { results=emptyList(); hasSearched=false; searching=false; return }
 
-        val cacheKey = "$tab:$q"
-        if (tab != "User") {
-            searchCache[cacheKey]?.let { cached ->
-                if (requestToken == requestId) { results=cached; hasSearched=true; searching=false }
-                return
-            }
-        }
-
         if (requestToken == requestId) { searching=true; hasSearched=true }
         val fetched=withContext(Dispatchers.IO) {
             runCatching {
                 val encoded=URLEncoder.encode(q,"UTF-8")
-                val endpoint = if (tab == "Room") "https://zyora-server-emo9.onrender.com/api/rooms?sinceUpdatedAt=0" else "https://zyora-server-emo9.onrender.com/api/users?search=$encoded&accountId=$encoded&q=$encoded"
+                val endpoint = if (tab == "Room") "https://zyora-server-emo9.onrender.com/api/rooms?search=$encoded&limit=50" else "https://zyora-server-emo9.onrender.com/api/users?search=$encoded&accountId=$encoded&q=$encoded"
                 val conn=URL(endpoint).openConnection() as HttpURLConnection
                 conn.connectTimeout=10000; conn.readTimeout=10000
                 conn.setRequestProperty("Accept", "application/json")
@@ -189,7 +167,6 @@ fun SearchPage(onBack:()->Unit={},onOpenProfile:(RoomProfileUser)->Unit={},onOpe
             }.getOrDefault(emptyList())
         }
         if (requestToken == requestId) {
-            searchCache[cacheKey] = fetched
             results = fetched
             searching = false
         }
@@ -199,7 +176,6 @@ fun SearchPage(onBack:()->Unit={},onOpenProfile:(RoomProfileUser)->Unit={},onOpe
         val token = ++requestId
         val q = query.trim()
         if (q.isBlank()) { results=emptyList(); hasSearched=false; searching=false; return@LaunchedEffect }
-        if (tab != "User") searchCache["$tab:$q"]?.let { results=it; hasSearched=true; searching=false; return@LaunchedEffect }
         // Debounce both User and Room lookups so typing an ID does not
         // send a request for every digit; the backend prefix index handles it.
         delay(180)
