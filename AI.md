@@ -2353,3 +2353,8 @@ Current documentation does not certify that all historical features are build-, 
 - `android-native/app/src/main/java/com/hurry/voicechat/PublicProfile.kt`: changed the periodic server-authoritative profile safety refresh from 15 seconds to 60 seconds. Gift, follow, avatar-frame and room-presence Socket.IO events still trigger immediate refreshes.
 - Root cause addressed: one 15-second timer incremented the shared refresh key, causing the public profile to repeat the profile, level and family API reads even when no profile data had changed. The longer safety interval reduces redundant backend traffic and UI refresh churn without introducing local profile caching.
 - Verification: source patch committed; the next native APK workflow must confirm compilation. Live backend load and device responsiveness are not yet measured.
+
+## 2026-12-07 — Homepage room sync startup parallelism
+- `android-native/app/src/main/java/com/hurry/voicechat/HomeScreen.kt`: removed the immediate `join()` on the Room database warm-up job. The previous code started the disk read in a coroutine but then waited for it before starting the independent server room refresh, serializing homepage startup despite the parallelization comment.
+- The cache warm-up already checks `NativeRoomMemoryCache.rooms == null` before publishing, so a server snapshot that arrives first remains authoritative and cannot be overwritten by the slower disk result.
+- Verification: source patch committed; native CI compilation is required. Cold-start timing must still be measured on a real device.
