@@ -179,8 +179,14 @@ class MainActivity : ComponentActivity() {
                     setRequestProperty("Accept", "application/vnd.github+json")
                     setRequestProperty("User-Agent", "Hurry-Native")
                 }
-                val json = connection.inputStream.bufferedReader().use { it.readText() }
-                connection.disconnect()
+                val json = try {
+                    connection.inputStream.bufferedReader().use { it.readText() }
+                } finally {
+                    // Always release the HTTP connection, including non-2xx and
+                    // interrupted reads, so a failed optional update check cannot
+                    // retain sockets while the app is starting.
+                    connection.disconnect()
+                }
 
                 val tag = JSONObject(json).optString("tag_name")
                 val remoteCode = tag.substringAfterLast("-").toIntOrNull() ?: return@runCatching
