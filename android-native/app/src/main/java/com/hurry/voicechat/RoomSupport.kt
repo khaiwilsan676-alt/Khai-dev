@@ -171,14 +171,37 @@ private fun roomSupportAvatarUrl(raw: String): String {
 }
 
 private fun parseRoomSupport(j:JSONObject):RoomSupportSnapshot{
- val c=j.optJSONObject("current")?:JSONObject();val p=j.optJSONObject("last")?:JSONObject();val r=j.optJSONObject("room")?:JSONObject();val a=j.optJSONArray("partners")
- val partners=(0 until (a?.length()?:0)).mapNotNull{i->val x=a?.optJSONObject(i)?:return@mapNotNull null;val id=x.optString("accountId").ifBlank{x.optString("uid")};if(id.isBlank())null else PartnerData(id,x.optString("name","User"),roomSupportAvatarUrl(x.optString("avatarUrl")))}
- val v=c.optInt("visitors");val coins=c.optLong("roomCoins");val lastVisitors=p.optInt("visitors");val lastCoins=p.optLong("roomCoins");val targets=j.optJSONArray("targets")
+ val c=j.optJSONObject("current")?:JSONObject()
+ val p=j.optJSONObject("last")?:JSONObject()
+ val r=j.optJSONObject("room")?:JSONObject()
+ val a=j.optJSONArray("partners")
+ fun number(source:JSONObject,key:String):Long {
+  val raw=source.opt(key)
+  return when(raw) {
+   is Number -> raw.toLong()
+   is String -> raw.replace(",","").trim().toLongOrNull() ?: 0L
+   else -> 0L
+  }.coerceAtLeast(0L)
+ }
+ val partners=(0 until (a?.length()?:0)).mapNotNull{i->
+  val x=a?.optJSONObject(i)?:return@mapNotNull null
+  val id=x.optString("accountId").ifBlank{x.optString("uid")}
+  if(id.isBlank()) null else PartnerData(
+   id,
+   sequenceOf("name","displayName","userName").map{x.optString(it).trim()}.firstOrNull{it.isNotBlank()&&it!="null"}?: "User",
+   roomSupportAvatarUrl(sequenceOf("avatarUrl","image","avatar","photoURL","photo").map{x.optString(it).trim()}.firstOrNull{it.isNotBlank()&&it!="null"}?: "")
+  )
+ }
+ val v=number(c,"visitors").coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+ val coins=number(c,"roomCoins")
+ val lastVisitors=number(p,"visitors").coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+ val lastCoins=number(p,"roomCoins")
+ val targets=j.optJSONArray("targets")
  val targetRows=(0 until (targets?.length()?:0)).mapNotNull{targets?.optJSONObject(it)}
- val currentTargets=targetRows.filter{v>=it.optInt("visitors")&&coins>=it.optLong("roomCoins")}
- val previousTargets=targetRows.filter{lastVisitors>=it.optInt("visitors")&&lastCoins>=it.optLong("roomCoins")}
- // Room Level is determined by the exact visible Target & Reward table below.
- // Both visitor and room-coin requirements must be met for a level.
+ val currentTargets=targetRows.filter{v>=number(it,"visitors")&&coins>=number(it,"roomCoins")}
+ val previousTargets=targetRows.filter{lastVisitors>=number(it,"visitors")&&lastCoins>=number(it,"roomCoins")}
+ // The backend owns the weekly target calculation; use its level fields first.
+ // Fall back to the visible target table only for older backend responses.
  fun targetNumber(raw:String):Long {
   val value=raw.replace("≥","").replace(",","").trim().uppercase()
   val multiplier=when {
@@ -187,16 +210,21 @@ private fun parseRoomSupport(j:JSONObject):RoomSupportSnapshot{
    value.endsWith("K")->1_000.0
    else->1.0
   }
-  val numeric=value.trimEnd('B','M','K').toDoubleOrNull()?:0.0
-  return (numeric*multiplier).toLong()
+  return ((value.trimEnd('B','M','K').toDoubleOrNull()?:0.0)*multiplier).toLong()
  }
  val tableTargets=getTargetRewardData()
- val currentLevel=tableTargets.filter{v>=targetNumber(it.visitors)&&coins>=targetNumber(it.roomCoins)}.maxOfOrNull{it.lv.toIntOrNull()?:0}?:0
- val previousLevel=tableTargets.filter{lastVisitors>=targetNumber(it.visitors)&&lastCoins>=targetNumber(it.roomCoins)}.maxOfOrNull{it.lv.toIntOrNull()?:0}?:0
- val currentSlots=currentTargets.maxOfOrNull{it.optInt("partners")}?:1
- val previousSlots=previousTargets.maxOfOrNull{it.optInt("partners")}?:1
+ val calculatedLevel=tableTargets.filter{v>=targetNumber(it.visitors)&&coins>=targetNumber(it.roomCoins)}.maxOfOrNull{it.lv.toIntOrNull()?:0}?:0
+ val calculatedLastLevel=tableTargets.filter{lastVisitors>=targetNumber(it.visitors)&&lastCoins>=targetNumber(it.roomCoins)}.maxOfOrNull{it.lv.toIntOrNull()?:0}?:0
+ val currentLevel=j.optInt("level",calculatedLevel).coerceIn(0,18).takeIf{it>0}?:calculatedLevel
+ val previousLevel=j.optInt("lastLevel",calculatedLastLevel).coerceIn(0,18).takeIf{it>0}?:calculatedLastLevel
+ val currentSlots=currentTargets.maxOfOrNull{number(it,"partners").toInt()}?:1
+ val previousSlots=previousTargets.maxOfOrNull{number(it,"partners").toInt()}?:1
  val slots=maxOf(1,currentSlots,previousSlots)
- return RoomSupportSnapshot(r.optString("id"),r.optString("name","My Room"),v,coins,lastVisitors,lastCoins,currentLevel,j.optLong("reward"),previousLevel,j.optLong("lastReward"),slots.coerceIn(1,12),partners)
+ return RoomSupportSnapshot(
+  r.optString("id"),r.optString("name","My Room"),v,coins,lastVisitors,lastCoins,
+  currentLevel,j.optLong("reward"),previousLevel,j.optLong("lastReward"),
+  slots.coerceIn(1,12),partners
+ )
 }
 private fun roomSupportCoinLabel(v:Long):String=when{v>=1_000_000_000->String.format(java.util.Locale.US,"%.2fB",v/1_000_000_000.0);v>=1_000_000->String.format(java.util.Locale.US,"%.2fM",v/1_000_000.0);v>=1_000->String.format(java.util.Locale.US,"%.1fK",v/1_000.0);else->v.toString()}
 
