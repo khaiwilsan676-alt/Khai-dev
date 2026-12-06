@@ -2348,3 +2348,8 @@ Current documentation does not certify that all historical features are build-, 
 - The web app already has its own centralized Socket.IO client in `src/lib/socket.ts`; web socket consumers should continue importing that shared client rather than creating independent connections.
 - Login/authentication was deliberately not rewritten: `NativeLoginScreen.kt` uses Firebase Authentication and HTTP API calls and does not create a Socket.IO connection. Its REST API constants are not Socket.IO endpoints. Firebase Google/email sign-in logic and login UI remain untouched.
 - Scope: Socket.IO URL centralization only. Other HTTP REST URLs are not redirected through this Socket.IO config. Build, runtime reconnect, and multi-device realtime verification are still required; no successful build or runtime test is claimed by this source update.
+
+## 2026-12-07 — Public profile refresh load reduction
+- `android-native/app/src/main/java/com/hurry/voicechat/PublicProfile.kt`: changed the periodic server-authoritative profile safety refresh from 15 seconds to 60 seconds. Gift, follow, avatar-frame and room-presence Socket.IO events still trigger immediate refreshes.
+- Root cause addressed: one 15-second timer incremented the shared refresh key, causing the public profile to repeat the profile, level and family API reads even when no profile data had changed. The longer safety interval reduces redundant backend traffic and UI refresh churn without introducing local profile caching.
+- Verification: source patch committed; the next native APK workflow must confirm compilation. Live backend load and device responsiveness are not yet measured.
