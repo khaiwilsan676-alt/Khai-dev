@@ -2761,7 +2761,10 @@ Column(Modifier.fillMaxSize()) { // REMOVED imePadding() FROM HERE TO PREVENT TO
                                         val createdAt=System.currentTimeMillis()
                                         val messageId="$accountId-$createdAt"
                                         val mentions=pendingMentions.filter { text.contains("@${it.name}") }
-                                        val outgoing=NativeRoomMessage(messageId,text,roomDisplayName,roomDisplayImage,accountId,createdAt,"message",mentions,senderLevel = appContext.getSharedPreferences("hurry_auth", android.content.Context.MODE_PRIVATE).getInt("level", 1))
+                                        val liveOwnLevel = backendRoomUsers.firstOrNull { it.accountId == accountId }?.level ?: 1
+                                         val cachedOwnLevel = appContext.getSharedPreferences("hurry_auth", android.content.Context.MODE_PRIVATE).getInt("level", 1)
+                                         val outgoingLevel = maxOf(liveOwnLevel, cachedOwnLevel).coerceIn(1, 100)
+                                         val outgoing=NativeRoomMessage(messageId,text,roomDisplayName,roomDisplayImage,accountId,createdAt,"message",mentions,senderLevel = outgoingLevel)
                                         messages.add(outgoing)
                                         val mentionsJson=JSONArray().apply { mentions.forEach { put(JSONObject().put("accountId",it.accountId).put("name",it.name)) } }
                                         roomSocketRef.value?.takeIf{it.connected()}?.emit(
@@ -2769,7 +2772,7 @@ Column(Modifier.fillMaxSize()) { // REMOVED imePadding() FROM HERE TO PREVENT TO
                                             JSONObject().put("id",messageId).put("roomId",roomId).put("senderId",accountId)
                                                 .put("senderAccountId",accountId).put("senderName",roomDisplayName)
                                                 .put("senderAvatar",roomDisplayImage).put("senderImage",roomDisplayImage)
-                                                .put("text",text).put("mentions",mentionsJson).put("type","message").put("createdAt",createdAt)
+                                                .put("text",text).put("senderLevel",outgoingLevel).put("mentions",mentionsJson).put("type","message").put("createdAt",createdAt)
                                         )
                                         inputValue=TextFieldValue("")
                                         pendingMentions=emptyList()
