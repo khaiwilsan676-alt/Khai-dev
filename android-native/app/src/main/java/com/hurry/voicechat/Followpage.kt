@@ -301,8 +301,9 @@ fun VisitorsPage(onBack:()->Unit, onOpenProfile:(RoomUser)->Unit = {}, onOpenCha
 
     LaunchedEffect(myId,tab) {
         val type=if(tab==0) "received" else "sent"
-        val cached=NativeIndexDatabase(context).loadProfile("visitor_history:"+myId+":"+type)
-        val cachedRows=cached?.optJSONArray("visitors")
+        val cachedRows=withContext(Dispatchers.IO) {
+            NativeIndexDatabase(context).loadProfile("visitor_history:"+myId+":"+type)?.optJSONArray("visitors")
+        }
         if(cachedRows!=null) {
             rows = processVisitorRows(cachedRows) 
         }
