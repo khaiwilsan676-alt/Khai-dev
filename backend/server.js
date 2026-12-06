@@ -839,13 +839,15 @@ app.get("/api/rooms", async (req, res) => {
       const normalizedQuery = roomSearchQuery.toLowerCase();
       const requestedLimit = Number.parseInt(String(req.query.limit || "50"), 10);
       const resultLimit = Number.isFinite(requestedLimit) ? Math.max(1, Math.min(requestedLimit, 50)) : 50;
-      const allRooms = await db.collection("rooms").find({}).toArray();
-      const matchingRooms = allRooms
-        .filter((room) => [
-          room.accountId, room.id, room.roomId, room.name, room.roomName
-        ].some((value) => String(value || "").toLowerCase().includes(normalizedQuery)))
-        .sort((left, right) => Number(right.updatedAt || right.createdAt || 0) - Number(left.updatedAt || left.createdAt || 0))
-        .slice(0, resultLimit);
+      const roomCollection = db.collection("rooms");
+      const matchingRooms = /^\\d+$/.test(roomSearchQuery)
+        ? await roomCollection.findByIdentifierPrefix(roomSearchQuery, ["accountId", "id", "roomId"], resultLimit)
+        : (await roomCollection.find({}).toArray())
+          .filter((room) => [
+            room.accountId, room.id, room.roomId, room.name, room.roomName
+          ].some((value) => String(value || "").toLowerCase().includes(normalizedQuery)))
+          .sort((left, right) => Number(right.updatedAt || right.createdAt || 0) - Number(left.updatedAt || left.createdAt || 0))
+          .slice(0, resultLimit);
       const base = `${req.protocol}://${req.get('host')}`;
       const safeRooms = matchingRooms.map((room) => {
         const safeRoom = { ...room };
