@@ -65,11 +65,20 @@ class Collection {
     if (!forceRefresh && this.cache && now - this.cache.loadedAt < 1500) {
       return { docs: this.cache.docs, sha: this.cache.sha };
     }
+    const previousIndex = this.cache?.identifierPrefixIndex || null;
+    const previousSha = this.cache?.sha ?? null;
     const {r,body}=await request(this.path,{allow404:true});
     const snapshot = r.status===404
       ? {docs:[],sha:null}
       : (() => { const data=dec(body.content); return {docs:Array.isArray(data.docs)?data.docs:[],sha:body.sha}; })();
-    this.cache = { ...snapshot, loadedAt: now, identifierPrefixIndex: null };
+    // Reuse the derived numeric-prefix index while the backing collection blob
+    // is unchanged. GitHub storage is polled after the short document-cache TTL;
+    // rebuilding the O(users × identifier-fields × prefix-length) map on every
+    // poll made repeated ID searches progressively expensive on larger accounts.
+    // save() invalidates the cache after local writes, and a changed blob SHA
+    // invalidates it after an external write.
+    const identifierPrefixIndex = previousSha === snapshot.sha ? previousIndex : null;
+    this.cache = { ...snapshot, loadedAt: now, identifierPrefixIndex };
     return snapshot;
   }
   async save(docs,sha) {
