@@ -60,12 +60,16 @@ internal fun zyoraPublicLevel(profile: JSONObject?): Int {
     if (profile == null) return 1
     val calculated = zyoraLevelProgress(zyoraLevelExp(profile)).level
     fun explicitLevel(source: JSONObject): Int? {
-        for (key in listOf("level", "userLevel", "lv")) {
-            if (!source.has(key) || source.isNull(key)) continue
-            val value = source.optString(key, "").trim().toIntOrNull()
-            if (value != null && value in 1..100) return value
-        }
-        return null
+        // Legacy records can conflict (level=1, userLevel=16). Never let the
+        // first low alias mask a higher valid level in the same document.
+        val direct = listOf("level", "userLevel", "lv").mapNotNull { key ->
+            if (!source.has(key) || source.isNull(key)) null
+            else source.optString(key, "").trim().toIntOrNull()?.takeIf { it in 1..100 }
+        }.maxOrNull()
+        val nested = listOf("profile", "userData", "stats").mapNotNull { key ->
+            source.optJSONObject(key)?.let(::explicitLevel)
+        }.maxOrNull()
+        return listOfNotNull(direct, nested).maxOrNull()
     }
     explicitLevel(profile)?.let { return maxOf(calculated, it) }
     for (key in listOf("profile", "userData", "stats")) {
