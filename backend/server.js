@@ -5418,28 +5418,22 @@ app.post("/api/daily-checkin", async (req, res) => {
     // crediting twice, even if the check-in marker was already written.
     let coinsAwarded = 0;
     if (Number(reward.coins || 0) > 0) {
-      const walletTransactions = db.collection("walletTransactions");
-      const priorCredit = await walletTransactions.findOne({
+      const legacyHistory = db.collection("walletTransactions");
+      const priorCredit = await legacyHistory.findOne({
         userId, type: "daily_checkin", dateKey: today, day
       });
       if (priorCredit) {
-        // Older successful claims wrote this transaction only after wallet credit.
-        // Migrate its idempotency marker without awarding the same reward twice.
+        // Migrate the legacy history row's idempotency marker onto the canonical
+        // user document, then remove that old history row. New claims never write
+        // wallet transaction history to MongoDB.
         await db.collection("users").updateOne(
           walletUserQuery(userId), { $addToSet: { dailyCheckInCredits: creditKey } }
         );
+        await legacyHistory.deleteOne({ _id: priorCredit._id });
       } else {
         const creditedNow = await creditWalletOnce(userId, Number(reward.coins), creditKey);
         if (creditedNow) coinsAwarded = Number(reward.coins);
       }
-      await walletTransactions.updateOne(
-        { userId, type: "daily_checkin", dateKey: today, day },
-        { $setOnInsert: {
-          userId, type: "daily_checkin", amount: Number(reward.coins),
-          day, dateKey: today, creditKey, createdAt: Date.now()
-        } },
-        { upsert: true }
-      );
     }
 
     if (!alreadyClaimed) {
