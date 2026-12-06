@@ -55,32 +55,8 @@ async function attachReceivedGifts(users) {
       { recipientIds: { $in: identities } }
     ]
   }).toArray();
-  const byRecipient = new Map();
-  for (const record of records) {
-    const key = String(record.recipientId || "");
-    if (!byRecipient.has(key)) byRecipient.set(key, []);
-    const count = Array.isArray(record.transferIds) ? record.transferIds.length : Number(record.count || 0);
-    if (count > 0 && String(record.giftImage || "").trim()) {
-      byRecipient.get(key).push({
-        name: String(record.giftName || "Gift"),
-        image: String(record.giftImage),
-        count
-      });
-    }
-  }
-  return users.map((user) => {
-    const ids = [user.uid, user.id, user.appLongId, user.accountId, user.accountNumber, user.displayUserNumber]
-      .map((value) => String(value || "").trim()).filter(Boolean);
-    const gifts = ids.flatMap((id) => byRecipient.get(id) || []);
-    const unique = new Map();
-    gifts.forEach((gift) => {
-      const previous = unique.get(gift.image);
-      unique.set(gift.image, previous
-        ? { ...previous, count: previous.count + gift.count }
-        : gift);
-    });
-    return { ...user, receivedGifts: [...unique.values()] };
-  });
+  const { attachReceivedGiftsToUsers } = require("./received-gifts");
+  return attachReceivedGiftsToUsers(users, records);
 }
 
 app.use(createRateLimiter({ limit: 240, windowMs: 60_000, maxKeys: 10_000 }));
