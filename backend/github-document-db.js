@@ -96,11 +96,11 @@ class Collection {
             const identifier = String(value).trim().toLowerCase();
             // The native ID search is numeric. Keep the index compact by
             // indexing numeric identifiers only; never index long Firebase UIDs.
-            if (!/^\\d+$/.test(identifier)) continue;
+            if (!/^\d+$/.test(identifier)) continue;
             for (let n = 1; n <= Math.min(identifier.length, 32); n++) {
               const key = identifier.slice(0, n);
-              if (seen.has(key + "\\0" + String(doc._id))) continue;
-              seen.add(key + "\\0" + String(doc._id));
+              if (seen.has(key)) continue;
+              seen.add(key);
               if (!index.has(key)) index.set(key, []);
               index.get(key).push(doc);
             }
