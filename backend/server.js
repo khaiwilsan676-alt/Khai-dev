@@ -2313,7 +2313,6 @@ app.post("/api/store/purchase", async (req, res) => {
       { upsert: true }
     );
     inventorySaved = true;
-    await db.collection("walletTransactions").insertOne({ userId, type: "store_purchase", amount: -price, itemId, createdAt: now });
     debited = false;
     res.set("Cache-Control", "no-store");
     return res.json({ success: true, item, balance: await walletBalance(userId) });
@@ -2412,16 +2411,6 @@ app.post("/api/wallet/dragon-battle", async (req, res) => {
     }
     const latest = await db.collection("users").findOne({ _id: user._id });
     const balance = Math.max(0, Number(latest?.coins ?? 0));
-    const transactions = db.collection("walletTransactions");
-    const historyId = `dragon_battle:${transactionId}`;
-    if (!(await transactions.findOne({ _id: historyId }))) {
-      await transactions.insertOne({
-        _id: historyId, userId, game: "dragon_battle",
-        type: action === "bet" ? "dragon_battle_bet" : "dragon_battle_win",
-        amount: action === "bet" ? -amount : amount,
-        transactionId, createdAt: Date.now()
-      });
-    }
     return { success: true, userId, balance, transactionId };
   });
   dragonBattleWalletLocks.set(lockKey, operation);
@@ -2656,7 +2645,6 @@ app.post("/api/wallet/gift-debit", async (req, res) => {
     }
     const debited = await debitWallet(userId, amount);
     if (!debited) return res.status(409).json({ success: false, error: "Insufficient coins", balance: await walletBalance(userId) });
-    await db.collection("walletTransactions").insertOne({ userId, type: "chat_gift_send", amount: -amount, createdAt: Date.now() });
     return res.json({ success: true, balance: await walletBalance(userId) });
   } catch (error) {
     console.error("POST /api/wallet/gift-debit error:", error.message);
@@ -2669,28 +2657,27 @@ app.post("/api/wallet/exchange", async (req, res) => {
     if (!db) return res.status(503).json({ error: "GitHub storage is not connected" });
     const userId = String(req.body?.userId || "").trim();
     const diamonds = Number(req.body?.diamonds);
-    if (!userId || !Number.isSafeInteger(diamonds) || diamonds <= 0) {
-      return res.status(400).json({ error: "Valid userId and diamonds are required" });
+    const transactionId = String(req.body?.transactionId || "").trim();
+    if (!userId || !Number.isSafeInteger(diamonds) || diamonds <= 0 || !transactionId || transactionId.length > 160) {
+      return res.status(400).json({ error: "Valid userId, diamonds and transactionId are required" });
     }
     const coins = Math.floor(diamonds * 33 / 100);
     if (coins <= 0) return res.status(400).json({ error: "Exchange amount is too small" });
     await ensureWalletUser(userId);
+    const appliedField = "walletExchangeIds";
     const result = await db.collection("users").updateOne(
-      { ...walletUserQuery(userId), diamonds: { $gte: diamonds } },
-      { $inc: { diamonds: -diamonds, coins }, $set: { walletUpdatedAt: Date.now() } }
+      { ...walletUserQuery(userId), diamonds: { $gte: diamonds }, [appliedField]: { $ne: transactionId } },
+      { $inc: { diamonds: -diamonds, coins }, $addToSet: { [appliedField]: transactionId }, $set: { walletUpdatedAt: Date.now() } }
     );
-    if (!result.modifiedCount) {
-      const user = await ensureWalletUser(userId);
+    const user = await ensureWalletUser(userId);
+    const alreadyApplied = Array.isArray(user?.[appliedField]) && user[appliedField].includes(transactionId);
+    if (!result.modifiedCount && !alreadyApplied) {
       return res.status(409).json({
         error: "Insufficient diamonds",
         balance: Math.max(0, Number(user?.coins ?? 0)),
         diamonds: Math.max(0, Number(user?.diamonds ?? 0))
       });
     }
-    const user = await ensureWalletUser(userId);
-    await db.collection("walletTransactions").insertOne({
-      userId, type: "diamond_exchange", amount: coins, diamonds: -diamonds, createdAt: Date.now()
-    });
     return res.json({
       success: true,
       balance: Math.max(0, Number(user?.coins ?? 0)),
