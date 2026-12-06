@@ -291,7 +291,10 @@ fun PublicProfileScreen(
 
     LaunchedEffect(profileCacheKeys) {
         while (true) {
-            kotlinx.coroutines.delay(15_000)
+            // Socket events refresh gifts, follows and presence immediately.
+            // Keep a slower safety refresh for level/profile fields to avoid
+            // repeatedly fanning out several MongoDB requests every 15 seconds.
+            kotlinx.coroutines.delay(60_000)
             profileRefreshTick++
         }
     }
