@@ -58,21 +58,59 @@ function apply(doc, update, inserting=false) {
 function projection(doc, p) { if(!p) return doc; const keys=Object.keys(p); if(keys.length && keys.every(k=>!p[k])) { const d={...doc}; keys.forEach(k=>delete d[k]); return d; } const out={}; for(const k of keys) if(p[k] && val(doc,k)!==undefined) setPath(out,k,val(doc,k)); if(doc._id!==undefined && p._id!==0) out._id=doc._id; return out; }
 
 class Collection {
-  constructor(name) { this.name=name; this.path=pathFor(name); this.queue=Promise.resolve(); }
-  async load() {
+  constructor(name) { this.name=name; this.path=pathFor(name); this.queue=Promise.resolve(); this.cache=null; }
+  async load(forceRefresh = false) {
     if(!configured()) throw new Error("Set GITHUB_DATA_TOKEN and grant contents read/write access to the private Zyora-Server repository.");
+    const now = Date.now();
+    if (!forceRefresh && this.cache && now - this.cache.loadedAt < 1500) {
+      return { docs: this.cache.docs, sha: this.cache.sha };
+    }
     const {r,body}=await request(this.path,{allow404:true});
-    if(r.status===404) return {docs:[],sha:null};
-    const data=dec(body.content);
-    return {docs:Array.isArray(data.docs)?data.docs:[],sha:body.sha};
+    const snapshot = r.status===404
+      ? {docs:[],sha:null}
+      : (() => { const data=dec(body.content); return {docs:Array.isArray(data.docs)?data.docs:[],sha:body.sha}; })();
+    this.cache = { ...snapshot, loadedAt: now, identifierPrefixIndex: null };
+    return snapshot;
   }
   async save(docs,sha) {
     const payload={message:"Update Zyora database collection: "+this.name,content:enc({version:1,updatedAt:new Date().toISOString(),docs}),branch:branch(),...(sha?{sha}:{})};
-    try { const {body}=await request(this.path,{method:"PUT",body:JSON.stringify(payload)}); return body; }
+    try { const {body}=await request(this.path,{method:"PUT",body:JSON.stringify(payload)}); this.cache=null; return body; }
     catch(e) { if(e.status===404 && !sha) throw e; throw e; }
   }
-  async mutate(fn) { const run=this.queue.then(async()=>{ for(let n=0;n<4;n++){ const x=await this.load(); const out=await fn(x.docs); try { const saved=await this.save(x.docs,x.sha); return {...out, acknowledged:true, commit:saved.commit&&saved.commit.sha}; } catch(e){if(![409,422].includes(e.status)||n===3) throw e;} } }); this.queue=run.catch(()=>{}); return run; }
+  async mutate(fn) { const run=this.queue.then(async()=>{ for(let n=0;n<4;n++){ const x=await this.load(true); const out=await fn(x.docs); try { const saved=await this.save(x.docs,x.sha); return {...out, acknowledged:true, commit:saved.commit&&saved.commit.sha}; } catch(e){if(![409,422].includes(e.status)||n===3) throw e;} } }); this.queue=run.catch(()=>{}); return run; }
   async findOne(q={},opts={}) { const {docs}=await this.load(); const d=docs.find(x=>matches(x,q)); return d?projection(d,opts.projection||opts):null; }
+  async findByIdentifierPrefix(query, fields, limit = 50) {
+    const prefix = String(query || "").trim().toLowerCase();
+    if (!prefix || !Array.isArray(fields) || fields.length === 0) return [];
+    const { docs } = await this.load();
+    if (!this.cache) this.cache = { docs, sha: null, loadedAt: Date.now(), identifierPrefixIndex: null };
+    if (!this.cache.identifierPrefixIndex) {
+      const index = new Map();
+      for (const doc of docs) {
+        const seen = new Set();
+        for (const field of fields) {
+          const raw = val(doc, field);
+          const values = Array.isArray(raw) ? raw : [raw];
+          for (const value of values) {
+            if (value === null || value === undefined) continue;
+            const identifier = String(value).trim().toLowerCase();
+            if (!identifier) continue;
+            for (let n = 1; n <= Math.min(identifier.length, 32); n++) {
+              const key = identifier.slice(0, n);
+              if (seen.has(key + "\\0" + String(doc._id))) continue;
+              seen.add(key + "\\0" + String(doc._id));
+              if (!index.has(key)) index.set(key, []);
+              index.get(key).push(doc);
+            }
+          }
+        }
+      }
+      this.cache.identifierPrefixIndex = index;
+    }
+    const matchesForPrefix = this.cache.identifierPrefixIndex.get(prefix) || [];
+    return matchesForPrefix.slice(0, Math.max(1, Math.min(Number(limit) || 50, 100)))
+      .map(doc => projection(doc, null));
+  }
   find(q={}) { const c=this; const cursor={q,sortSpec:null,cap:Infinity,proj:null,sort(s){this.sortSpec=s;return this;},limit(n){this.cap=n;return this;},project(p){this.proj=p;return this;},async toArray(){let {docs}=await c.load(); docs=docs.filter(x=>matches(x,this.q)); if(this.sortSpec){const ent=Object.entries(this.sortSpec);docs.sort((a,b)=>{for(const [k,d] of ent){const av=val(a,k),bv=val(b,k);if(equal(av,bv))continue;return (av>bv?1:-1)*d;}return 0;});} return docs.slice(0,this.cap).map(x=>projection(x,this.proj));}}; return cursor; }
   async insertOne(doc) { const d={...doc,_id:doc._id||crypto.randomUUID()}; return this.mutate(docs=>{docs.push(d);return {insertedId:d._id};}); }
   async updateOne(q,update,opts={}) { return this.mutate(docs=>{let i=docs.findIndex(d=>matches(d,q));let inserted=false;if(i<0&&opts.upsert){const base={};for(const [k,v] of Object.entries(q))if(!k.startsWith("$")&&(!v||typeof v!=="object"||v instanceof Date))setPath(base,k,v);base._id=crypto.randomUUID();docs.push(base);i=docs.length-1;inserted=true;}if(i<0)return {matchedCount:0,modifiedCount:0,upsertedId:null};const before=JSON.stringify(docs[i]);docs[i]=apply(docs[i],update,inserted);return {matchedCount:inserted?0:1,modifiedCount:before===JSON.stringify(docs[i])?0:1,upsertedId:inserted?docs[i]._id:null};}); }
