@@ -475,7 +475,9 @@ fun HomeScreen(
                 }
             }
         } else null
-        roomCacheWarmJob?.join()
+        // Do not join the disk warm-up here: the server refresh must start
+        // immediately in parallel. The cache job checks rooms == null before
+        // publishing, so a newer server snapshot can never be overwritten.
 
         // Keep the warm Room DB/memory snapshot visible and persist the sync throttle
         // across app restarts. Incremental requests fetch only changed rooms; a periodic
