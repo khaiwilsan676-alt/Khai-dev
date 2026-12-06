@@ -150,8 +150,10 @@ private suspend fun roomSupportAwaitSignedInUser(): FirebaseUser {
 }
 private suspend fun roomSupportToken():String {
  val user=roomSupportAwaitSignedInUser()
- return Tasks.await(user.getIdToken(false),30,TimeUnit.SECONDS).token
-  ?.takeIf{it.isNotBlank()}?:throw IllegalStateException("Authentication token unavailable")
+ return withContext(Dispatchers.IO) {
+  Tasks.await(user.getIdToken(false),30,TimeUnit.SECONDS).token
+   ?.takeIf{it.isNotBlank()}?:throw IllegalStateException("Authentication token unavailable")
+ }
 }
 private suspend fun roomSupportRequest(method:String,token:String,body:JSONObject?=null):JSONObject=withContext(Dispatchers.IO){
  val endpoint=if(method=="GET")"me" else "partner"
