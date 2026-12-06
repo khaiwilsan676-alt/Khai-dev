@@ -1277,6 +1277,10 @@ app.get("/api/users", async (req, res) => {
             res.set("Cache-Control", "no-store, no-cache, must-revalidate");
             return res.json({ users: enrichedUsers, user: enrichedUsers[0] });
           }
+          // Do not fall back to a collection scan for an online-only numeric ID search.
+          if (isOnlineCheck) {
+            return res.status(404).json({ error: "User not found" });
+          }
         }
       }
 
