@@ -2358,3 +2358,9 @@ Current documentation does not certify that all historical features are build-, 
 - `android-native/app/src/main/java/com/hurry/voicechat/HomeScreen.kt`: removed the immediate `join()` on the Room database warm-up job. The previous code started the disk read in a coroutine but then waited for it before starting the independent server room refresh, serializing homepage startup despite the parallelization comment.
 - The cache warm-up already checks `NativeRoomMemoryCache.rooms == null` before publishing, so a server snapshot that arrives first remains authoritative and cannot be overwritten by the slower disk result.
 - Verification: source patch committed; native CI compilation is required. Cold-start timing must still be measured on a real device.
+
+
+## 2026-12-07 — Backend numeric ID search index cache
+- `backend/github-document-db.js`: preserve the derived numeric-prefix lookup index across the 1.5-second GitHub document refresh when the collection blob SHA is unchanged. Rebuild only after the backing collection changes; normal local writes already invalidate the collection cache.
+- Root cause: each expired document-cache refresh discarded the prefix index, so repeated ID searches rescanned every user document to rebuild it despite unchanged data.
+- Scope: optimization only; no API, search matching, storage, wallet, realtime, or UI behavior changes. Verification pending CI and live backend profiling.
