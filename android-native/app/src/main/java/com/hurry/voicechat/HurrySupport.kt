@@ -131,6 +131,7 @@ fun HurrySupport(onBack: () -> Unit) {
             if (data != null) daisyEnabled = data.optBoolean("enabled", true)
         }
         val replyListener = Emitter.Listener { args ->
+            if (!localChatLoaded) return@Listener
             val data = args.firstOrNull() as? JSONObject ?: return@Listener
             val receiverIds = setOf(data.optString("receiverId"), data.optString("receiverAccountId"))
             if (receiverIds.any { it.isNotBlank() && (it == supportUserId || it == supportUserAccountId) } &&
