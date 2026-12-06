@@ -14,7 +14,7 @@ import okio.Path.Companion.toPath
  * Reuses room avatars, banners and room backgrounds between screens and room re-entry,
  * reducing repeated network downloads, decode work and scrolling stutter.
  *
- * Total disk cache capacity: 40 GiB (four 10 GiB cache tiers).
+ * Total shared disk cache capacity: 256 MiB.
  * Coil manages this as one LRU cache, evicting older entries when the limit is reached.
  */
 class ZyoraApplication : Application(), SingletonImageLoader.Factory {
