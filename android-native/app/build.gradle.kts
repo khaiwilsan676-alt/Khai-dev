@@ -57,6 +57,11 @@ val copyGenderAssets = tasks.register<Copy>("copyGenderAssets") {
     from(rootProject.layout.projectDirectory.dir("../public")) {
         include(
             "file_0000000080788211ba5618b5a485efa2.png", "logo.png", "IMG_20261031_121547.png", "IMG_20261031_121627.png",
+            "1796221810833.png", "IMG_20260912_144404.png", "IMG_20260912_144324.png",
+            "IMG_20260912_144347.png", "file_00000000048882118276c7215012963f.png",
+            "file_0000000076748211956d089fccef8b2d.png", "file_00000000e44c8211a42bb300082ad413.png",
+            "file_0000000033348246b73ea85588488c24.png", "IMG_20260916_002115.png",
+            "file_000000009aac81faa8564416680aba4e.png",
             "IMG_20260804_211013.jpg", "IMG_20260804_211031.jpg",
             "IMG_20260822_143032.png", "1787389350745~2.jpg", "IMG_20260822_143348.png",
             "IMG_20260822_143408.png", "IMG_20260822_143422~2.jpg",
@@ -89,6 +94,16 @@ val copyGenderAssets = tasks.register<Copy>("copyGenderAssets") {
         rename { fileName ->
             when {
                 fileName == "file_0000000080788211ba5618b5a485efa2.png" -> "zyora_splash_only.png"
+                fileName == "1796221810833.png" -> "login_background.png"
+                fileName == "IMG_20260912_144404.png" -> "honour_bg.png"
+                fileName == "IMG_20260912_144324.png" -> "charm_bg.png"
+                fileName == "IMG_20260912_144347.png" -> "room_bg.png"
+                fileName == "file_00000000048882118276c7215012963f.png" -> "home_card_frame.png"
+                fileName == "file_0000000076748211956d089fccef8b2d.png" -> "home_banner_one.png"
+                fileName == "file_00000000e44c8211a42bb300082ad413.png" -> "home_banner_two.png"
+                fileName == "file_0000000033348246b73ea85588488c24.png" -> "home_banner_three.png"
+                fileName == "IMG_20260916_002115.png" -> "home_checkin_decoration.png"
+                fileName == "file_000000009aac81faa8564416680aba4e.png" -> "home_house_icon.png"
                 fileName == "logo.png" -> "zyora_logo.png"
                 fileName in setOf("IMG_20260908_192143.png", "IMG_20260908_192120.png", "IMG_20260908_192203.png", "IMG_20260908_192013.png", "IMG_20260908_192050.png", "IMG_20260908_191941.png", "IMG_20260908_191906.png", "IMG_20260908_191930.png", "IMG_20260910_114515.png", "IMG_20260910_114613.png", "IMG_20260910_114625.png", "file_00000000d0ec820ba666eab8bea30204.png", "file_000000000f0c820b95490c9d927692d9.png", "file_0000000023cc8230baec62632d74e698.png", "file_00000000d9b08211b0304c61b802348b.png", "file_000000003d24821182882f8ca412d2b6.png", "1787413631876~2.jpg", "file_00000000ced481fa9117afc4fa91791e.png", "file_00000000eb0081f4885ade7d7db3bef8.png", "fruit-party-logo.jpg", "file_000000009d808211b8ffb7c2183b4ef5.png", "file_00000000c9e08211ab3e8c4d511b7965.png", "file_000000005f948210bbb51c62a68f797a.png") -> "fp_" + fileName.lowercase().replace("~", "_").replace("-", "_").replace(" ", "_")
                 fileName.startsWith("IMG_20261031") || fileName.startsWith("IMG_20260804") -> fileName.lowercase()
