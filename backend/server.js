@@ -99,48 +99,49 @@ let daisySupportEnabled = true;
 const liveLuckyBagTransactions = new Map();
 
 
-// Discover feed is intentionally volatile server memory (no MongoDB/Redis writes).
-// Each Android client keeps its own SharedPreferences cache; Socket.IO synchronizes
-// live posts, likes and comments between currently connected users.
-const liveDiscoverPosts = new Map();
-const MAX_DISCOVER_POSTS = 20;
+// Discover posts are stored inside each author's existing users document.
+// No separate Discover posts collection or volatile server-only post store.
+const MAX_DISCOVER_POSTS_PER_USER = 20;
 const DISCOVER_POST_TTL_MS = 24 * 60 * 60 * 1000;
-function pruneExpiredDiscoverPosts() {
-  const cutoff = Date.now() - DISCOVER_POST_TTL_MS;
-  for (const [id, post] of liveDiscoverPosts.entries()) {
-    const createdAt = Number(post?.createdAt || 0);
-    if (!createdAt || createdAt < cutoff || createdAt > Date.now() + 5 * 60 * 1000) {
-      liveDiscoverPosts.delete(id);
-    }
-  }
-  while (liveDiscoverPosts.size > MAX_DISCOVER_POSTS) {
-    liveDiscoverPosts.delete(liveDiscoverPosts.keys().next().value);
-  }
-}
-const discoverExpiryTimer = setInterval(pruneExpiredDiscoverPosts, 60 * 1000);
-if (typeof discoverExpiryTimer.unref === "function") discoverExpiryTimer.unref();
+const discoverUserQuery = (userId) => ({ $or: [
+  { uid: String(userId) }, { id: String(userId) }, { appLongId: String(userId) },
+  { accountId: String(userId) }, { accountNumber: String(userId) },
+  { displayUserNumber: String(userId) }
+] });
 function publicDiscoverPost(post) {
   return {
     id: post.id, authorId: post.authorId, authorName: post.authorName,
     authorAvatar: post.authorAvatar, authorGender: post.authorGender,
-    medal: String(post.medal || ''),
-    text: post.text, createdAt: post.createdAt,
+    medal: String(post.medal || ''), text: post.text, createdAt: post.createdAt,
     images: (post.imagesBase64 || []).map((_, index) =>
-      `https://zyora-server-emo9.onrender.com/api/discover-image/${encodeURIComponent(post.id)}/${index}`),
-    likeCount: post.likedBy.size, likedBy: [...post.likedBy],
-    comments: post.comments.slice(-500)
+      `https://zyora-server-emo9.onrender.com/api/discover-image/${encodeURIComponent(post.authorId)}/${encodeURIComponent(post.id)}/${index}`),
+    likeCount: Array.isArray(post.likedBy) ? post.likedBy.length : 0,
+    likedBy: Array.isArray(post.likedBy) ? post.likedBy : [],
+    comments: Array.isArray(post.comments) ? post.comments.slice(-500) : []
   };
 }
-app.get("/api/discover-image/:postId/:index", (req, res) => {
-  const post = liveDiscoverPosts.get(String(req.params.postId || ""));
-  const index = Number(req.params.index);
-  const raw = post?.imagesBase64?.[index];
-  if (!raw || !Number.isInteger(index)) return res.status(404).end();
-  const match = /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/.exec(raw);
-  if (!match) return res.status(404).end();
-  res.setHeader("Content-Type", `image/${match[1]}`);
-  res.setHeader("Cache-Control", "public, max-age=86400, stale-while-revalidate=604800");
-  return res.send(Buffer.from(match[2], "base64"));
+app.get("/api/discover-image/:authorId/:postId/:index", async (req, res) => {
+  try {
+    if (!db) return res.status(503).end();
+    const authorId = String(req.params.authorId || "");
+    const postId = String(req.params.postId || "");
+    const index = Number(req.params.index);
+    if (!Number.isInteger(index) || index < 0) return res.status(404).end();
+    const owner = await db.collection("users").findOne(
+      { ...discoverUserQuery(authorId), "discoverPosts.id": postId },
+      { projection: { discoverPosts: { $elemMatch: { id: postId } } } }
+    );
+    const raw = owner?.discoverPosts?.[0]?.imagesBase64?.[index];
+    if (!raw) return res.status(404).end();
+    const match = /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/.exec(raw);
+    if (!match) return res.status(404).end();
+    res.setHeader("Content-Type", `image/${match[1]}`);
+    res.setHeader("Cache-Control", "public, max-age=86400, stale-while-revalidate=604800");
+    return res.send(Buffer.from(match[2], "base64"));
+  } catch (error) {
+    console.error("Discover image load failed:", error.message);
+    return res.status(500).end();
+  }
 });
 
 const io = new Server(server, {
@@ -3065,84 +3066,129 @@ app.get("/api/rooms/:roomId/contributions", async (req, res) => {
 });
 
 io.on("connection", (socket) => {
-  socket.on("discover_posts_request", (_payload = {}, acknowledge) => {
-    pruneExpiredDiscoverPosts();
-    const posts = [...liveDiscoverPosts.values()]
-      .sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0))
-      .map(publicDiscoverPost);
-    if (typeof acknowledge === "function") acknowledge({ ok: true, posts });
+  socket.on("discover_posts_request", async (_payload = {}, acknowledge) => {
+    const ack = (value) => { if (typeof acknowledge === "function") acknowledge(value); };
+    try {
+      if (!db) return ack({ ok: false, posts: [], error: "Storage unavailable" });
+      const cutoff = Date.now() - DISCOVER_POST_TTL_MS;
+      const owners = await db.collection("users").find(
+        { "discoverPosts.0": { $exists: true } },
+        { projection: { _id: 0, uid: 1, id: 1, appLongId: 1, accountId: 1, accountNumber: 1, displayUserNumber: 1, discoverPosts: 1 } }
+      ).toArray();
+      const posts = owners.flatMap(owner => (Array.isArray(owner.discoverPosts) ? owner.discoverPosts : [])
+        .filter(post => Number(post.createdAt || 0) >= cutoff)
+        .map(publicDiscoverPost))
+        .sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0))
+        .slice(0, 500);
+      ack({ ok: true, posts });
+    } catch (error) {
+      console.error("Discover posts load failed:", error.message);
+      ack({ ok: false, posts: [], error: "Could not load Discover posts" });
+    }
   });
 
-  socket.on("discover_post_publish", (payload = {}, acknowledge) => {
-    pruneExpiredDiscoverPosts();
+  socket.on("discover_post_publish", async (payload = {}, acknowledge) => {
     const ack = (value) => { if (typeof acknowledge === "function") acknowledge(value); };
-    const id = String(payload.id || "").trim().slice(0, 100);
-    const authorId = String(payload.authorId || "").trim().slice(0, 120);
-    const text = String(payload.text || "").trim().slice(0, 300);
-    const imagesBase64 = Array.isArray(payload.imagesBase64)
-      ? payload.imagesBase64.filter((value) =>
-          typeof value === "string" &&
-          /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(value) &&
-          value.length <= 230000).slice(0, 4)
-      : [];
-    if (!id || !authorId || (!text && !imagesBase64.length)) {
-      ack({ ok: false, error: "Post content or user identity is missing." });
-      return;
+    try {
+      if (!db) return ack({ ok: false, error: "Storage unavailable" });
+      const id = String(payload.id || "").trim().slice(0, 100);
+      const authorId = String(payload.authorId || "").trim().slice(0, 120);
+      const text = String(payload.text || "").trim().slice(0, 300);
+      const imagesBase64 = Array.isArray(payload.imagesBase64)
+        ? payload.imagesBase64.filter(value => typeof value === "string" &&
+          /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(value) && value.length <= 230000).slice(0, 4)
+        : [];
+      if (!id || !authorId || (!text && !imagesBase64.length)) return ack({ ok: false, error: "Post content or user identity is missing." });
+      if (imagesBase64.reduce((sum, value) => sum + value.length, 0) > 850000) return ack({ ok: false, error: "Post images are too large. Please select smaller images." });
+      const users = db.collection("users");
+      const owner = await users.findOne(discoverUserQuery(authorId), { projection: { _id: 1, discoverPosts: 1 } });
+      if (!owner) return ack({ ok: false, error: "User account was not found." });
+      const now = Number(payload.createdAt) || Date.now();
+      const post = {
+        id, authorId, authorName: String(payload.authorName || "Zyora User").trim().slice(0, 80),
+        authorAvatar: String(payload.authorAvatar || "").slice(0, 2048),
+        authorGender: String(payload.authorGender || "male").slice(0, 20),
+        medal: String(payload.medal || payload.authorMedal || "").trim().slice(0, 120),
+        text, createdAt: now, imagesBase64, likedBy: [], comments: []
+      };
+      await users.updateOne(
+        { _id: owner._id },
+        { $pull: { discoverPosts: { createdAt: { $lt: now - DISCOVER_POST_TTL_MS } } } }
+      );
+      await users.updateOne(
+        { _id: owner._id },
+        { $pull: { discoverPosts: { id } } }
+      );
+      await users.updateOne(
+        { _id: owner._id },
+        { $push: { discoverPosts: { $each: [post], $slice: -MAX_DISCOVER_POSTS_PER_USER } } }
+      );
+      const result = publicDiscoverPost(post);
+      io.emit("discover_post_created", result);
+      ack({ ok: true, post: result });
+    } catch (error) {
+      console.error("Discover post publish failed:", error.message);
+      ack({ ok: false, error: "Could not publish Discover post" });
     }
-    if (imagesBase64.reduce((sum, value) => sum + value.length, 0) > 850000) {
-      ack({ ok: false, error: "Post images are too large. Please select smaller images." });
-      return;
-    }
-    const post = {
-      id, authorId,
-      authorName: String(payload.authorName || "Zyora User").trim().slice(0, 80),
-      authorAvatar: String(payload.authorAvatar || "").slice(0, 2048),
-      authorGender: String(payload.authorGender || "male").slice(0, 20),
-      medal: String(payload.medal || payload.authorMedal || '').trim().slice(0, 120),
-      text, createdAt: Number(payload.createdAt) || Date.now(),
-      imagesBase64, likedBy: new Set(), comments: []
-    };
-    liveDiscoverPosts.delete(id);
-    liveDiscoverPosts.set(id, post);
-    while (liveDiscoverPosts.size > MAX_DISCOVER_POSTS) {
-      liveDiscoverPosts.delete(liveDiscoverPosts.keys().next().value);
-    }
-    const result = publicDiscoverPost(post);
-    io.emit("discover_post_created", result);
-    ack({ ok: true, post: result });
   });
 
-  socket.on("discover_post_like", (payload = {}, acknowledge) => {
-    pruneExpiredDiscoverPosts();
+  socket.on("discover_post_like", async (payload = {}, acknowledge) => {
     const ack = (value) => { if (typeof acknowledge === "function") acknowledge(value); };
-    const post = liveDiscoverPosts.get(String(payload.postId || ""));
-    const userId = String(payload.userId || "").trim().slice(0, 120);
-    if (!post || !userId) { ack({ ok: false }); return; }
-    if (payload.liked === true) post.likedBy.add(userId);
-    else post.likedBy.delete(userId);
-    const result = publicDiscoverPost(post);
-    io.emit("discover_post_updated", result);
-    ack({ ok: true, post: result });
+    try {
+      if (!db) return ack({ ok: false });
+      const postId = String(payload.postId || "");
+      const userId = String(payload.userId || "").trim().slice(0, 120);
+      if (!postId || !userId) return ack({ ok: false });
+      const users = db.collection("users");
+      const owner = await users.findOne({ "discoverPosts.id": postId }, { projection: { _id: 1 } });
+      if (!owner) return ack({ ok: false });
+      const update = payload.liked === true
+        ? { $addToSet: { "discoverPosts.$.likedBy": userId } }
+        : { $pull: { "discoverPosts.$.likedBy": userId } };
+      await users.updateOne({ _id: owner._id, "discoverPosts.id": postId }, update);
+      const latest = await users.findOne({ _id: owner._id, "discoverPosts.id": postId }, { projection: { discoverPosts: { $elemMatch: { id: postId } } } });
+      const post = latest?.discoverPosts?.[0];
+      if (!post) return ack({ ok: false });
+      const result = publicDiscoverPost(post);
+      io.emit("discover_post_updated", result);
+      ack({ ok: true, post: result });
+    } catch (error) {
+      console.error("Discover post like failed:", error.message);
+      ack({ ok: false });
+    }
   });
 
-  socket.on("discover_post_comment", (payload = {}, acknowledge) => {
-    pruneExpiredDiscoverPosts();
+  socket.on("discover_post_comment", async (payload = {}, acknowledge) => {
     const ack = (value) => { if (typeof acknowledge === "function") acknowledge(value); };
-    const post = liveDiscoverPosts.get(String(payload.postId || ""));
-    const userId = String(payload.authorId || "").trim().slice(0, 120);
-    const text = String(payload.text || "").trim().slice(0, 500);
-    if (!post || !userId || !text) { ack({ ok: false }); return; }
-    post.comments.push({
-      id: String(payload.id || `comment_${Date.now()}_${socket.id}`).slice(0, 120),
-      authorId: userId,
-      authorName: String(payload.authorName || "Zyora User").slice(0, 80),
-      authorAvatar: String(payload.authorAvatar || "").slice(0, 2048),
-      text, createdAt: Number(payload.createdAt) || Date.now()
-    });
-    if (post.comments.length > 500) post.comments.splice(0, post.comments.length - 500);
-    const result = publicDiscoverPost(post);
-    io.emit("discover_post_updated", result);
-    ack({ ok: true, post: result });
+    try {
+      if (!db) return ack({ ok: false });
+      const postId = String(payload.postId || "");
+      const userId = String(payload.authorId || "").trim().slice(0, 120);
+      const text = String(payload.text || "").trim().slice(0, 500);
+      if (!postId || !userId || !text) return ack({ ok: false });
+      const comment = {
+        id: String(payload.id || `comment_${Date.now()}_${socket.id}`).slice(0, 120),
+        authorId: userId, authorName: String(payload.authorName || "Zyora User").slice(0, 80),
+        authorAvatar: String(payload.authorAvatar || "").slice(0, 2048),
+        text, createdAt: Number(payload.createdAt) || Date.now()
+      };
+      const users = db.collection("users");
+      const owner = await users.findOne({ "discoverPosts.id": postId }, { projection: { _id: 1 } });
+      if (!owner) return ack({ ok: false });
+      await users.updateOne(
+        { _id: owner._id, "discoverPosts.id": postId },
+        { $push: { "discoverPosts.$.comments": { $each: [comment], $slice: -500 } } }
+      );
+      const latest = await users.findOne({ _id: owner._id, "discoverPosts.id": postId }, { projection: { discoverPosts: { $elemMatch: { id: postId } } } });
+      const post = latest?.discoverPosts?.[0];
+      if (!post) return ack({ ok: false });
+      const result = publicDiscoverPost(post);
+      io.emit("discover_post_updated", result);
+      ack({ ok: true, post: result });
+    } catch (error) {
+      console.error("Discover post comment failed:", error.message);
+      ack({ ok: false });
+    }
   });
 
   socket.on("game_round_result_update", (payload = {}) => {
