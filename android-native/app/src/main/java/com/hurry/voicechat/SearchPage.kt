@@ -200,7 +200,10 @@ fun SearchPage(onBack:()->Unit={},onOpenProfile:(RoomProfileUser)->Unit={},onOpe
         val q = query.trim()
         if (q.isBlank()) { results=emptyList(); hasSearched=false; searching=false; return@LaunchedEffect }
         if (tab != "User") searchCache["$tab:$q"]?.let { results=it; hasSearched=true; searching=false; return@LaunchedEffect }
-        if (tab == "Room") delay(180)
+        // Debounce both User and Room lookups so typing an ID does not
+        // send a request for every digit; the backend prefix index handles it.
+        delay(180)
+        if (token != requestId) return@LaunchedEffect
         performSearch(q, token)
     }
 
