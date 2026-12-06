@@ -840,7 +840,7 @@ app.get("/api/rooms", async (req, res) => {
       const requestedLimit = Number.parseInt(String(req.query.limit || "50"), 10);
       const resultLimit = Number.isFinite(requestedLimit) ? Math.max(1, Math.min(requestedLimit, 50)) : 50;
       const roomCollection = db.collection("rooms");
-      const matchingRooms = /^\\d+$/.test(roomSearchQuery)
+      const matchingRooms = /^\d+$/.test(roomSearchQuery)
         ? await roomCollection.findByIdentifierPrefix(roomSearchQuery, ["accountId", "id", "roomId"], resultLimit)
         : (await roomCollection.find({}).toArray())
           .filter((room) => [
