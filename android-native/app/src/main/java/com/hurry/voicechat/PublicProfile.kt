@@ -424,10 +424,9 @@ fun PublicProfileScreen(
     val userPhoto = profileAsset(userPhotoRaw)
 
     val avatarPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        uri?.let { picked -> 
-            val saved = ProfilePersistence.imageDataUri(context, picked) ?: picked.toString()
-            uriToCrop = saved 
-        }
+        // Keep the provider content:// URI until Save. Converting it to a data:image URI
+        // and then passing that data URI back to ContentResolver made image decoding fail.
+        uri?.let { picked -> uriToCrop = picked.toString() }
     }
     val coverPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         uri?.let { picked ->
