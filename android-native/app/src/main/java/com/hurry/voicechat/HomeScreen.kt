@@ -19,6 +19,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.border
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
@@ -59,6 +60,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import io.socket.client.IO
@@ -80,10 +82,10 @@ import kotlinx.coroutines.withContext
 // CONSTANTS
 // ═══════════════════════════════════════════════════════
 private const val RAW = "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/"
-private const val HONOUR_BG  = RAW + "IMG_20260912_144404.png"
-private const val CHARM_BG   = RAW + "IMG_20260912_144324.png"
-private const val ROOM_BG    = RAW + "IMG_20260912_144347.png"
-private const val CARD_FRAME = RAW + "file_00000000048882118276c7215012963f.png"
+private val HONOUR_BG = R.drawable.honour_bg
+private val CHARM_BG = R.drawable.charm_bg
+private val ROOM_BG = R.drawable.room_bg
+private val CARD_FRAME = R.drawable.home_card_frame
 
 // MePage wala exact gradient
 private val MePageTopGradient = androidx.compose.ui.graphics.Brush.verticalGradient(
@@ -582,9 +584,9 @@ fun HomeScreen(
         }
     }
     val fallbackBanners = listOf(
-        HomeBanner("https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/file_0000000076748211956d089fccef8b2d.png", ""),
-        HomeBanner("https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/file_00000000e44c8211a42bb300082ad413.png", ""),
-        HomeBanner(RAW + "file_0000000033348246b73ea85588488c24.png", "")
+        HomeBanner("", "", R.drawable.home_banner_one),
+        HomeBanner("", "", R.drawable.home_banner_two),
+        HomeBanner("", "", R.drawable.home_banner_three)
     )
     // Keep repository homepage banners visible; owner-uploaded banners are additional slides.
     val banners = fallbackBanners + remoteBanners
@@ -855,7 +857,7 @@ fun HomeScreen(
                                         pageSpacing = 0.dp
                                     ) { page ->
                                         AsyncImage(
-                                            model = banners[page].imageUrl,
+                                            model = banners[page].imageRes ?: banners[page].imageUrl,
                                             contentDescription = null,
                                             modifier = Modifier.fillMaxSize().clickable(
                                                 indication = null, 
@@ -1005,8 +1007,8 @@ fun HomeScreen(
                 .align(Alignment.BottomEnd)
                 .padding(end = 12.dp, bottom = 110.dp)
         ) {
-            AsyncImage(
-                model = RAW + "IMG_20260916_002115.png",
+            Image(
+                painter = painterResource(id = R.drawable.home_checkin_decoration),
                 contentDescription = "Right Corner Decoration",
                 modifier = Modifier
                     .size(70.dp)
@@ -1296,8 +1298,8 @@ fun RoomListCard(
 // ═══════════════════════════════════════════════════════
 @Composable
 fun HurryHouseIcon(selected: Boolean = false) {
-    AsyncImage(
-        model = RAW + "file_000000009aac81faa8564416680aba4e.png",
+    Image(
+        painter = painterResource(id = R.drawable.home_house_icon),
         contentDescription = null,
         modifier = Modifier.size(68.dp),
         contentScale = ContentScale.Fit
@@ -1388,13 +1390,13 @@ private fun KeptRoomFloatingButton(
 @Composable
 private fun HurryCategoryCard(
     label: String,
-    bg: String,
+    bg: Int,
     topThreeAvatars: List<String>,
     modifier: Modifier = Modifier,
     onClick: () -> Unit = {}
 ) {
     Box(modifier.height(92.dp).clip(RoundedCornerShape(16.dp)).clickable { onClick() }) {
-        AsyncImage(model = bg, contentDescription = label, modifier = Modifier.fillMaxSize().offset(y = 1.dp).graphicsLayer { val s = if (label.equals("Honour", true)) 1.08f else 1.02f; scaleX = s; scaleY = s }, contentScale = ContentScale.Fit)
+        Image(painter = painterResource(id = bg), contentDescription = label, modifier = Modifier.fillMaxSize().offset(y = 1.dp).graphicsLayer { val s = if (label.equals("Honour", true)) 1.08f else 1.02f; scaleX = s; scaleY = s }, contentScale = ContentScale.Fit)
         Text(text = label.uppercase(), modifier = Modifier.fillMaxWidth().padding(top = 16.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center, fontSize = 11.sp, fontWeight = FontWeight.Black, color = Color.White)
         Box(modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(start = 3.dp, end = 3.dp, bottom = 2.dp)) {
             Row(Modifier.matchParentSize().offset(x = (-2).dp, y = 0.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
@@ -1412,7 +1414,7 @@ private fun HurryCategoryCard(
                     if (index != 2) Spacer(Modifier.width(2.dp))
                 }
             }
-            AsyncImage(model = CARD_FRAME, contentDescription = null, modifier = Modifier.fillMaxWidth().wrapContentHeight(), contentScale = ContentScale.FillWidth)
+            Image(painter = painterResource(id = CARD_FRAME), contentDescription = null, modifier = Modifier.fillMaxWidth().wrapContentHeight(), contentScale = ContentScale.FillWidth)
         }
     }
 }
