@@ -2304,6 +2304,20 @@ fun StorePage(onBack: () -> Unit = {}, initialView: String = "store", userId: St
                                                         result.onSuccess { json ->
                                                             balance = json.optLong("balance", balance.toLong()).coerceAtLeast(0L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
                                                             val bought = json.optJSONObject("item")
+                                                            if (!json.optBoolean("_alreadyOwned")) {
+                                                                runCatching {
+                                                                    val transactionTime = System.currentTimeMillis()
+                                                                    NativeIndexDatabase(appContext).saveWalletTransaction(
+                                                                        "store_purchase_${storeUserId}_${item.id}_${transactionTime}",
+                                                                        storeUserId,
+                                                                        "Store Purchase: ${item.name}",
+                                                                        -item.price.toLong(),
+                                                                        java.text.SimpleDateFormat("yyyy.MM.dd HH:mm", java.util.Locale.getDefault()).format(java.util.Date(transactionTime)),
+                                                                        transactionTime,
+                                                                        "coin"
+                                                                    )
+                                                                }.onFailure { android.util.Log.w("StorePage", "Local wallet history write deferred", it) }
+                                                            }
                                                             if (!ownedIds.contains(item.id)) ownedIds.add(item.id)
                                                             if (bought != null) {
                                                                 upsertNativeStoreCachedItem(appContext, storeInventoryUserId, bought)
