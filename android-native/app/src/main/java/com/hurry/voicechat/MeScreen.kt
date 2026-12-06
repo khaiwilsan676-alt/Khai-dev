@@ -142,18 +142,31 @@ fun MeScreen(onOpen: (String) -> Unit = {}, onPublicProfile: (RoomProfileUser) -
     // Keep the seller flag stable while the rest of the profile refreshes.
     // Its authoritative value is loaded by the lightweight seller-status endpoint.
     var sellerCenterActive by remember(uid) { mutableStateOf(false) }
-    val initialFollowSnapshot = remember(visitorUserId) { SocialFollowApi.cachedSnapshot(context, visitorUserId) }
-    // Visitor totals are hydrated from the local cache asynchronously below.
+    // Keep SQLite reads off the Compose/main thread. The previous remember{} call
+    // opened NativeIndexDatabase during composition and could stall the Me tab.
     var visitorCount by remember(visitorUserId, uid) { mutableIntStateOf(0) }
-    var fansCount by remember(uid) { mutableIntStateOf(initialFollowSnapshot?.followers ?: 0) }
-    var friendsCount by remember(uid) { mutableIntStateOf(initialFollowSnapshot?.friends ?: 0) }
-    var followingCount by remember(uid) { mutableIntStateOf(initialFollowSnapshot?.followingCount ?: 0) }
-    var followCountsReady by remember(uid) { mutableStateOf(initialFollowSnapshot != null) }
+    var fansCount by remember(uid) { mutableIntStateOf(0) }
+    var friendsCount by remember(uid) { mutableIntStateOf(0) }
+    var followingCount by remember(uid) { mutableIntStateOf(0) }
+    var followCountsReady by remember(uid) { mutableStateOf(false) }
     val visitorIdentityAliases = remember(visitorUserId, uid) { setOf(visitorUserId, uid, prefs.getString("id", "").orEmpty()).filter { it.isNotBlank() }.toSet() }
     LaunchedEffect(visitorUserId) {
         if (visitorUserId.isNotBlank()) {
-            SocialFollowApi.cachedSnapshot(context, visitorUserId)?.let { fansCount=it.followers; followingCount=it.followingCount; friendsCount=it.friends; followCountsReady=true }
-            SocialFollowApi.snapshot(context, visitorUserId, visitorUserId)?.let { fansCount=it.followers; followingCount=it.followingCount; friendsCount=it.friends; followCountsReady=true }
+            val cachedSnapshot = withContext(Dispatchers.IO) {
+                SocialFollowApi.cachedSnapshot(context, visitorUserId)
+            }
+            cachedSnapshot?.let {
+                fansCount=it.followers
+                followingCount=it.followingCount
+                friendsCount=it.friends
+                followCountsReady=true
+            }
+            SocialFollowApi.snapshot(context, visitorUserId, visitorUserId)?.let {
+                fansCount=it.followers
+                followingCount=it.followingCount
+                friendsCount=it.friends
+                followCountsReady=true
+            }
         }
     }
     val followScope = rememberCoroutineScope()

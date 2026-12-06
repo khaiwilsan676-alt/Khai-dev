@@ -1398,21 +1398,25 @@ fun PublicProfileScreen(
                             val previousCount = followersCount
                             val next = !previousFollowing
                             val optimisticCount = if (previousCount >= 0) (previousCount + if (next) 1 else -1).coerceAtLeast(0) else previousCount
-                            val cached = SocialFollowApi.cachedSnapshot(context, targetFollowIdentity)
                             isFollowing = next
                             if (optimisticCount >= 0) followersCount = optimisticCount
-                            SocialFollowApi.cacheSnapshot(
-                                context, targetFollowIdentity,
-                                SocialFollowSnapshot(
-                                    followers = optimisticCount,
-                                    followingCount = cached?.followingCount ?: 0,
-                                    friends = cached?.friends ?: 0,
-                                    isFollowing = next
-                                )
-                            )
                             followBusy = true
                             coroutineScope.launch {
                                 try {
+                                    val cached = withContext(Dispatchers.IO) {
+                                        SocialFollowApi.cachedSnapshot(context, targetFollowIdentity)
+                                    }
+                                    withContext(Dispatchers.IO) {
+                                        SocialFollowApi.cacheSnapshot(
+                                            context, targetFollowIdentity,
+                                            SocialFollowSnapshot(
+                                                followers = optimisticCount,
+                                                followingCount = cached?.followingCount ?: 0,
+                                                friends = cached?.friends ?: 0,
+                                                isFollowing = next
+                                            )
+                                        )
+                                    }
                                     val result = SocialFollowApi.toggle(context, myFollowIdentity, targetFollowIdentity, next)
                                     if (result != null) {
                                         isFollowing = result.isFollowing
@@ -1420,10 +1424,12 @@ fun PublicProfileScreen(
                                     } else {
                                         isFollowing = previousFollowing
                                         followersCount = previousCount
-                                        SocialFollowApi.cacheSnapshot(
-                                            context, targetFollowIdentity,
-                                            cached ?: SocialFollowSnapshot(followers = previousCount, isFollowing = previousFollowing)
-                                        )
+                                        withContext(Dispatchers.IO) {
+                                            SocialFollowApi.cacheSnapshot(
+                                                context, targetFollowIdentity,
+                                                cached ?: SocialFollowSnapshot(followers = previousCount, isFollowing = previousFollowing)
+                                            )
+                                        }
                                     }
                                 } finally {
                                     followBusy = false

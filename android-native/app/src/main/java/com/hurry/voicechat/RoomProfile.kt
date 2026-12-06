@@ -681,20 +681,23 @@ fun RoomProfile(
                                                 )
                                                 isFollowing = next
                                                 followersCount = optimistic.followers
-                                                SocialFollowApi.cacheSnapshot(context, targetFollowId, optimistic)
                                                 followBusy = true
                                                 coroutineScope.launch {
                                                     try {
+                                                        withContext(Dispatchers.IO) {
+                                                            SocialFollowApi.cacheSnapshot(context, targetFollowId, optimistic)
+                                                        }
                                                         val result = SocialFollowApi.toggle(context, myFollowId, targetFollowId, next)
                                                         if (result != null) {
                                                             isFollowing = result.isFollowing
                                                             followersCount = result.followers
-                                                            SocialFollowApi.cacheSnapshot(context, targetFollowId, result)
                                                             onFollow()
                                                         } else {
                                                             isFollowing = previousFollowing
                                                             followersCount = previousCount
-                                                            SocialFollowApi.cacheSnapshot(context, targetFollowId, SocialFollowSnapshot(followers = previousCount, isFollowing = previousFollowing))
+                                                            withContext(Dispatchers.IO) {
+                                                                SocialFollowApi.cacheSnapshot(context, targetFollowId, SocialFollowSnapshot(followers = previousCount, isFollowing = previousFollowing))
+                                                            }
                                                         }
                                                     } finally {
                                                         followBusy = false
