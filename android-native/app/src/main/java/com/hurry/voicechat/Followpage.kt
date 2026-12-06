@@ -174,12 +174,14 @@ fun OtherSocialPages(type: String, onBack: () -> Unit, onOpenProfile:(RoomUser)-
             val context = LocalContext.current
             val prefs = remember(context) { context.getSharedPreferences("hurry_auth", Context.MODE_PRIVATE) }
             val myId = prefs.getString("accountId", "").orEmpty().ifBlank { prefs.getString("uid", "").orEmpty() }
-            var rows by remember(type, myId) {
-                mutableStateOf(SocialFollowApi.cachedList(context, myId, type.lowercase()))
-            }
+            var rows by remember(type, myId) { mutableStateOf(emptyList<SocialFollowUser>()) }
             LaunchedEffect(type, myId) {
-                // Render the last saved list immediately; refresh silently in the background.
-                rows = SocialFollowApi.cachedList(context, myId, type.lowercase())
+                // Read SQLite on IO; cachedList() is synchronous and must not run
+                // from remember{} or any other main-thread Compose code.
+                rows = withContext(Dispatchers.IO) {
+                    SocialFollowApi.cachedList(context, myId, type.lowercase())
+                }
+                // Refresh from the server after the local snapshot is available.
                 rows = SocialFollowApi.list(context, myId, type.lowercase())
             }
             when {
