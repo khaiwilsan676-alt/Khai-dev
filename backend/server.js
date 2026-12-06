@@ -1248,20 +1248,20 @@ app.get("/api/users", async (req, res) => {
       const numericQ = /^\d+$/.test(q) ? Number(q) : null;
       if (numericQ !== null) {
         const officialUid = OFFICIAL_UID_BY_ACCOUNT_ID[q];
-        const exactConditions = [
-          { accountId: q }, { accountNumber: q }, { "Account Number": q }, { "Account ID": q },
-          { displayAccountNumber: q }, { displayUserNumber: q }, { uid: q }, { id: q }, { appLongId: q },
-          ...(officialUid ? [{ uid: officialUid }, { id: officialUid }, { appLongId: officialUid }] : []),
-          { accountId: numericQ }, { accountNumber: numericQ }, { "Account ID": numericQ },
-          { displayAccountNumber: numericQ }, { displayUserNumber: numericQ }, { uid: q }, { id: q }
-        ];
         const identifierFields = [
           "accountId", "accountNumber", "Account Number", "Account ID",
           "displayAccountNumber", "displayUserNumber", "uid", "id", "appLongId"
         ];
-        const exactMatches = await users.findByIdentifierPrefix(q, identifierFields, 20);
-        // Numeric IDs use the in-memory prefix index; do not fall through to
-        // a full collection scan when there is no indexed identifier match.
+        let exactMatches = await users.findByIdentifierPrefix(q, identifierFields, 20);
+        // Preserve the four reserved official accounts whose legacy records
+        // may have only a Firebase UID and no stored numeric account field.
+        if (!exactMatches.length && officialUid) {
+          const officialUser = await users.findOne({
+            $or: [{ uid: officialUid }, { id: officialUid }, { appLongId: officialUid }]
+          });
+          if (officialUser) exactMatches = [officialUser];
+        }
+        // A numeric lookup with no indexed match must not trigger a full scan.
         if (!exactMatches.length) {
           return res.status(404).json({ error: "User not found" });
         }
