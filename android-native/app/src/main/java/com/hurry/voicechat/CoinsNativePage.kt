@@ -1860,18 +1860,16 @@ private fun PaySheet(
                 .background(Color.White)
                 .padding(bottom = 8.dp)
         ) {
-            Row(
-                Modifier.fillMaxWidth().padding(vertical = 16.dp, horizontal = 16.dp),
-                verticalAlignment = Alignment.CenterVertically
+            Box(
+                Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
+                contentAlignment = Alignment.Center
             ) {
-                Spacer(Modifier.weight(1f))
-                Text("Choose payment method", Modifier.weight(2f),
-                    textAlign = TextAlign.Center, fontSize = 17.sp,
-                    fontWeight = FontWeight.Bold, color = Color(0xFF111827))
-                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-                    Text("×", Modifier.size(28.dp).clickable { onClose() },
-                        fontSize = 24.sp, color = Color(0xFF111827), textAlign = TextAlign.Center)
-                }
+                Text(
+                    "Payment Method",
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFF111827)
+                )
             }
             Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
                 Row(
