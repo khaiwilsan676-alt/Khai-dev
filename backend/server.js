@@ -3024,7 +3024,9 @@ app.get("/api/rooms/:roomId/contributions", async (req, res) => {
       const name = roomCupProfileValue(profile, ["name", "displayName", "userName", "nickname", "profile.name"], entry.name || "User");
       const image = roomCupProfileValue(profile, ["image", "avatar", "photoURL", "photo", "profileImageUrl", "dp", "profile.image"], entry.image || "");
       const gender = roomCupProfileValue(profile, ["gender", "sex", "profile.gender"], entry.gender);
-      const level = Math.max(1, Math.min(100, Number(profile?.level ?? profile?.userLevel ?? entry.level) || 1));
+      // Use the same EXP-authoritative level calculation as Public Profile and the Level page.
+      // Reading only profile.level silently downgraded users whose canonical data stores levelExp/exp.
+      const level = roomLevelFromProfile(profile, entry.level);
       return { userId: entry.userId, name, image, coins: entry.coins, giftCount: entry.giftCount, count: entry.giftCount, gender, level, aliases: [...entry.aliases] };
     }).sort((a, b) => b.coins - a.coins || b.giftCount - a.giftCount || a.userId.localeCompare(b.userId));
     publicEntries.forEach((entry, index) => { entry.rank = index + 1; });
