@@ -1255,7 +1255,16 @@ app.get("/api/users", async (req, res) => {
           { accountId: numericQ }, { accountNumber: numericQ }, { "Account ID": numericQ },
           { displayAccountNumber: numericQ }, { displayUserNumber: numericQ }, { uid: q }, { id: q }
         ];
-        const exactMatches = await users.find({ $or: exactConditions }).limit(20).toArray();
+        const identifierFields = [
+          "accountId", "accountNumber", "Account Number", "Account ID",
+          "displayAccountNumber", "displayUserNumber", "uid", "id", "appLongId"
+        ];
+        const exactMatches = await users.findByIdentifierPrefix(q, identifierFields, 20);
+        // Numeric IDs use the in-memory prefix index; do not fall through to
+        // a full collection scan when there is no indexed identifier match.
+        if (!exactMatches.length) {
+          return res.status(404).json({ error: "User not found" });
+        }
         if (exactMatches.length) {
           let exactUsers = exactMatches.map(normalizeUser);
           if (isOnlineCheck) {
