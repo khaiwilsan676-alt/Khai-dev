@@ -1087,7 +1087,7 @@ private fun RewardItemBox(item: RewardItemData, onClick: (String, String, Boolea
 
 // BLACK BACKGROUND REMOVER VIDEO PLAYER FOR FRAME VIDEOS
 @Composable
-private fun FamilyBlackKeyVideo(url: String, modifier: Modifier = Modifier) {
+internal fun FamilyBlackKeyVideo(url: String, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val player = remember(url) {
         ExoPlayer.Builder(context).build().apply {
