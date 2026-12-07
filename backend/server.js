@@ -532,7 +532,7 @@ function addUserToRoom(roomId, userId, userData = {}) {
       existing.image ||
       "/default-avatar.png";
     existing.email = userData.email || existing.email || "";
-    if (userData.level) existing.level = Math.min(100, Math.max(1, Number(userData.level) || 1));
+    if (userData.level !== undefined && userData.level !== null) existing.level = Math.min(100, Math.max(0, Number(userData.level) || 0));
     if (userData.profile) existing.profile = userData.profile;
     if (userData.accountId) existing.accountId = String(userData.accountId);
     if (userData.userId) existing.userId = String(userData.userId);
