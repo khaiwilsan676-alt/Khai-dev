@@ -4237,10 +4237,7 @@ private fun RoomChatMessages(
                                                 AsyncImage(model = "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/IMG_20261101_125212.png", contentDescription = "Purple ID", contentScale = ContentScale.Fit, modifier = Modifier.height(16.dp).widthIn(min = 14.dp, max = 22.dp))
                                             }
                                             
-                                            Box(modifier = Modifier.height(16.dp).width(36.dp), contentAlignment = Alignment.CenterEnd) {
-                                                AsyncImage(model = "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/" + zyoraLevelBadgeAsset(message.senderLevel), contentDescription = "Level", contentScale = ContentScale.FillBounds, modifier = Modifier.fillMaxSize(), colorFilter = zyoraLevelColorFilter(message.senderLevel))
-                                                Text("Lv." + message.senderLevel, color = Color.White, fontSize = if (message.senderLevel >= 10) 7.sp else 8.sp, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.CenterEnd).offset(x = 2.dp, y = (-3).dp).padding(end = 5.dp))
-                                            }
+
                                         }
                                         Text("Enter the room",color=Color.White,fontSize=12.sp,fontWeight=FontWeight.Bold, modifier=Modifier.padding(start=2.dp).clickable { onSelectMessage(message) })
                                     }
@@ -4664,10 +4661,7 @@ private object NativeRoomMessageProfileRefresh {
                 if (showPurpleIdImage) {
                     AsyncImage(model = "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/IMG_20261101_125212.png", contentDescription = "Purple ID", contentScale = ContentScale.Fit, modifier = Modifier.height(16.dp).widthIn(min = 14.dp, max = 22.dp))
                 }
-                Box(modifier = Modifier.height(16.dp).width(36.dp), contentAlignment = Alignment.CenterEnd) {
-                    AsyncImage(model = "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/" + zyoraLevelBadgeAsset(m.senderLevel), contentDescription = "Level", contentScale = ContentScale.FillBounds, modifier = Modifier.fillMaxSize())
-                    Text("Lv." + m.senderLevel, color = Color.White, fontSize = 8.sp, fontWeight = FontWeight.Bold, modifier = Modifier.offset(x = 2.dp, y = (-3).dp).padding(end = 5.dp))
-                }
+
             }
             if (officialHeadTag || officialTag || adminTag) {
                 Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(3.dp)){
