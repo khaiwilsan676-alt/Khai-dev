@@ -184,7 +184,25 @@ fun RoomCupSheet(roomId:String,userId:String,userName:String,userImage:String,on
                         )
                     }
                     val a=j.optJSONArray("leaderboard")
-                    (0 until (a?.length()?:0)).mapNotNull{a?.optJSONObject(it)?.let(::parse)} to j.optJSONObject("currentUser")?.let(::parse)
+                    val rawEntries=(0 until (a?.length()?:0)).mapNotNull{a?.optJSONObject(it)?.let(::parse)}
+                    val levelEntries = kotlinx.coroutines.coroutineScope {
+                        val limiter = kotlinx.coroutines.sync.Semaphore(4)
+                        rawEntries.map { entry -> async {
+                            limiter.withPermit {
+                                val profile = ProfilePersistence.loadLevelProfile(
+                                    TargetUser(id=entry.id, uid=entry.id, accountId=entry.id)
+                                )
+                                val actualLevel = profile?.optInt("level", profile.optInt("userLevel", profile.optInt("lv", 0))) ?: 0
+                                entry.copy(level=actualLevel.coerceAtLeast(0))
+                            }
+                        } }.map { it.await() }
+                    }
+                    val rawMine=j.optJSONObject("currentUser")?.let(::parse)
+                    val resolvedMine = rawMine?.let { entry ->
+                        val profile=ProfilePersistence.loadLevelProfile(TargetUser(id=entry.id,uid=entry.id,accountId=entry.id))
+                        entry.copy(level=(profile?.optInt("level",profile.optInt("userLevel",profile.optInt("lv",0))) ?: 0).coerceAtLeast(0))
+                    }
+                    levelEntries to resolvedMine
                 }
             } finally { c.disconnect() }
         }.getOrNull() }
@@ -293,14 +311,24 @@ fun RoomCupSheet(roomId:String,userId:String,userName:String,userImage:String,on
                                             nested?.optString("sex", "").orEmpty(),
                                             user.gender
                                         ).map(::valid).firstOrNull { it.isNotBlank() }.orEmpty()
-                                        val level = sequenceOf(
+                                        // Generic profile responses may omit level. Resolve the
+                                        // canonical MongoDB level instead of silently displaying Lv.1.
+                                        val levelProfile = runCatching {
+                                            ProfilePersistence.loadLevelProfile(
+                                                TargetUser(id=user.accountId, uid=user.accountId, accountId=user.accountId)
+                                            )
+                                        }.getOrNull()
+                                        val level = levelProfile?.optInt(
+                                            "level",
+                                            levelProfile.optInt("userLevel", levelProfile.optInt("lv", 0))
+                                        ) ?: sequenceOf(
                                             remote?.optInt("level", 0) ?: 0,
                                             remote?.optInt("userLevel", 0) ?: 0,
                                             remote?.optInt("lv", 0) ?: 0,
                                             nested?.optInt("level", 0) ?: 0,
                                             user.level
-                                        ).firstOrNull { it > 0 } ?: 1
-                                        user.copy(name = name, image = image, gender = gender, level = level)
+                                        ).firstOrNull { it > 0 } ?: 0
+                                        user.copy(name = name, image = image, gender = gender, level = level.coerceAtLeast(0))
                                     }
                                 }
                             }.map { it.await() }
