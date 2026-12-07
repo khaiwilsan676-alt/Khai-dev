@@ -1319,7 +1319,9 @@ fun NativeAvatarFrameOverlay(
     gemshineOffsetY: Dp = 4.dp,
     ninjaNeoSizeAdjustment: Dp = 0.dp,
     gemshineSizeAdjustment: Dp = 0.dp,
-    loveBeatSizeAdjustment: Dp = 0.dp
+    loveBeatSizeAdjustment: Dp = 0.dp,
+    officialHostSizeAdjustment: Dp = 0.dp,
+    officialHostOffsetY: Dp = 0.dp
 ) {
     val appContext = LocalContext.current.applicationContext
     val lookupIds = remember(userId, fallbackUserIds) { (listOf(userId) + fallbackUserIds).filter { it.isNotBlank() }.distinct() }
@@ -1383,9 +1385,10 @@ fun NativeAvatarFrameOverlay(
             val videoUrl = if (video.startsWith("http://", true) || video.startsWith("https://", true)) video else nativeStoreAssetUrl(NativeStoreItem(frameId, "", "", "Avatar Frame", 0, 0, ""), video)
             val frameModifier = modifier.graphicsLayer {
                 // Frame must visibly extend beyond the avatar, not sit inside its bounds.
-                scaleX = 1.28f
-                scaleY = 1.28f
-                translationY = if (frameId == "official-host" || frameId == "a9") -2.dp.toPx() else -5.dp.toPx()
+                val hostScale = if (frameId == "official-host" && size.minDimension > 0f) (size.minDimension + officialHostSizeAdjustment.toPx()) / size.minDimension else 1f
+                scaleX = 1.28f * hostScale
+                scaleY = 1.28f * hostScale
+                translationY = (if (frameId == "official-host") -2.dp else if (frameId == "a9") -2.dp else -5.dp).toPx() + if (frameId == "official-host") officialHostOffsetY.toPx() else 0f
             }
             val isFamilyRewardFrame = frameId in setOf("fr1f", "fr2f", "fr3f", "fr410f") ||
                 selected.optString("type").equals("Family Reward", ignoreCase = true) ||
@@ -1420,13 +1423,16 @@ fun NativeAvatarFrameOverlay(
                         else -> 0.dp
                     }
                     val adjustmentScale = if (size.minDimension > 0f) (size.minDimension + sizeAdjustment.toPx()) / size.minDimension else 1f
-                    scaleX = frameScale * adjustmentScale
-                    scaleY = frameScale * adjustmentScale
+                    val hostScale = if (frameId == "official-host" && size.minDimension > 0f) (size.minDimension + officialHostSizeAdjustment.toPx()) / size.minDimension else 1f
+                    scaleX = frameScale * adjustmentScale * hostScale
+                    scaleY = frameScale * adjustmentScale * hostScale
                     if (isAdjustedFrame) {
                         translationX = gemshineOffsetX.toPx()
                         translationY = -gemshineOffsetY.toPx()
                     } else if (frameId == "a9") {
                         translationY = -3.dp.toPx()
+                    } else if (frameId == "official-host") {
+                        translationY = officialHostOffsetY.toPx()
                     }
                 }, contentScale = ContentScale.Fit)
         }
