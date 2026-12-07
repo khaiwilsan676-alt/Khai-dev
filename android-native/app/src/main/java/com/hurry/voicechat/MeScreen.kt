@@ -831,7 +831,7 @@ private fun MeMenuIcon(type: MeIconType) {
                             fontSize = 10.sp, 
                             fontWeight = FontWeight.Normal, // Text ko normal kar diya
                             color = Color.White, // White color rakha hai
-                            modifier = Modifier.padding(end = 6.dp) // Right side se padding di hai taaki image ke andar fit rahe
+                            modifier = Modifier.padding(end = if (level >= 10) 5.dp else 6.dp) // Lv.1-9 unchanged; two-digit levels 1dp right
                         )
                     }
                 }
