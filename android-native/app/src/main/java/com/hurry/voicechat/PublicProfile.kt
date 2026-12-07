@@ -219,6 +219,7 @@ fun PublicProfileScreen(
     }
     var liveRoomId by remember(targetPresenceId) { mutableStateOf("") }
     var profileRefreshTick by remember(targetPresenceIds) { mutableIntStateOf(0) }
+    var followRefreshTick by remember(targetPresenceIds) { mutableIntStateOf(0) }
     DisposableEffect(targetPresenceId) {
         if (targetPresenceId.isBlank()) return@DisposableEffect onDispose { }
         val presenceSocket = IO.socket(SocketIOConfig.BASE_URL, IO.Options().apply {
@@ -252,7 +253,7 @@ fun PublicProfileScreen(
             val payload = args.firstOrNull() as? JSONObject ?: return@Listener
             val changedTarget = payload.optString("targetUid").trim()
             if (changedTarget.isNotBlank() && changedTarget in targetPresenceIds) {
-                mainHandler.post { profileRefreshTick++ }
+                mainHandler.post { followRefreshTick++ }
             }
         }
         val giftsListener = Emitter.Listener { args ->
@@ -289,15 +290,9 @@ fun PublicProfileScreen(
     // Public profile data is server-authoritative; never hydrate it from a device cache.
     var cachedProfile by remember(profileCacheKeys) { mutableStateOf<JSONObject?>(null) }
 
-    LaunchedEffect(profileCacheKeys) {
-        while (true) {
-            // Socket events refresh gifts, follows and presence immediately.
-            // Keep a slower safety refresh for level/profile fields to avoid
-            // repeatedly fanning out several MongoDB requests every 15 seconds.
-            kotlinx.coroutines.delay(60_000)
-            profileRefreshTick++
-        }
-    }
+    // Do not poll/reload the entire profile while it is open. Socket events below
+    // refresh only the data domains that actually changed; opening a profile performs
+    // one authoritative fetch and leaving/re-entering it performs the next fetch.
 
     val profileAsset: (String) -> String = { rawPath ->
         val path = rawPath.trim()
@@ -464,7 +459,7 @@ fun PublicProfileScreen(
     val followPrefs = remember(context) { context.getSharedPreferences("hurry_auth", Context.MODE_PRIVATE) }
     val myFollowIdentity = followPrefs.getString("accountId", "").orEmpty().ifBlank { followPrefs.getString("uid", "").orEmpty() }
     val targetFollowIdentity = targetUser?.accountId?.takeIf { it.isNotBlank() } ?: targetUser?.uid?.takeIf { it.isNotBlank() } ?: targetUser?.id.orEmpty()
-    LaunchedEffect(myFollowIdentity, targetFollowIdentity, profileRefreshTick) {
+    LaunchedEffect(myFollowIdentity, targetFollowIdentity, followRefreshTick) {
         if (myFollowIdentity.isNotBlank() && targetFollowIdentity.isNotBlank()) {
             val isOwnProfile = myFollowIdentity == targetFollowIdentity
             SocialFollowApi.snapshot(context, myFollowIdentity, targetFollowIdentity)?.let {
