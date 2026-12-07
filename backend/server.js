@@ -427,7 +427,7 @@ function clearUserSeatGracefully(roomId, userId, delayMs = 5000, socketId = null
 }
 
 
-function roomLevelFromProfile(profile, fallback = 1) {
+function roomLevelFromProfile(profile, fallback = 0) {
   const readExp = (value) => {
     if (!value || typeof value !== "object") return null;
     for (const key of ["levelExp", "exp"]) {
@@ -449,7 +449,7 @@ function roomLevelFromProfile(profile, fallback = 1) {
       .map((key) => {
         const raw = value[key];
         const level = Number(raw);
-        return Number.isFinite(level) && level >= 1 && level <= 100 &&
+        return Number.isFinite(level) && level >= 0 && level <= 100 &&
           raw !== null && raw !== "" ? Math.floor(level) : null;
       })
       .filter((level) => level !== null);
@@ -462,7 +462,7 @@ function roomLevelFromProfile(profile, fallback = 1) {
   const explicitLevel = readExplicitLevel(profile);
   const totalExp = readExp(profile);
   if (totalExp === null) {
-    return explicitLevel ?? Math.min(100, Math.max(1, Number(fallback) || 1));
+    return explicitLevel ?? Math.min(100, Math.max(0, Number(fallback) || 0));
   }
   const requiredAtLevel = (level) => {
     if (level === 1) return 20000;
@@ -486,15 +486,15 @@ function roomLevelFromProfile(profile, fallback = 1) {
     return 1500000000000;
   };
   let remaining = totalExp;
-  let level = 1;
-  while (level < 100 && remaining >= requiredAtLevel(level)) {
-    remaining -= requiredAtLevel(level);
+  let level = 0;
+  while (level < 100 && remaining >= requiredAtLevel(level + 1)) {
+    remaining -= requiredAtLevel(level + 1);
     level += 1;
   }
   // MongoDB legacy records can contain level=16 alongside levelExp=0.
   // EXP is authoritative when it has advanced the account, but a zero/empty
   // EXP field must never downgrade an explicit saved level.
-  return Math.max(level, explicitLevel || 1);
+  return Math.max(level, explicitLevel ?? 0);
 }
 
 function getRoomUsers(roomId) {
@@ -507,7 +507,7 @@ function getRoomUsers(roomId) {
     name: data?.name || "User",
     image: data?.image || "/default-avatar.png",
     email: data?.email || "",
-    level: roomLevelFromProfile(data?.profile, data?.level || 1),
+    level: roomLevelFromProfile(data?.profile, data?.level ?? 0),
   }));
 }
 
@@ -1177,7 +1177,7 @@ app.get("/api/level/profile", async (req, res) => {
     const levelExp = Number.isFinite(Number(levelExpValue)) && levelExpValue !== null && levelExpValue !== ""
       ? Math.max(0, Number(levelExpValue))
       : null;
-    const level = roomLevelFromProfile(user, 1);
+    const level = roomLevelFromProfile(user, 0);
     const publicUser = {
       uid: String(user.uid || user.id || user.appLongId || ""),
       id: String(user.id || user.uid || user.appLongId || ""),
