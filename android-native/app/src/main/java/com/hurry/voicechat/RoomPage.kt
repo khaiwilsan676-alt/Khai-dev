@@ -238,6 +238,21 @@ fun RoomPage(
     val accountId=currentUser.accountId.ifBlank{currentUser.uid.ifBlank{currentUser.id.ifBlank{"guest"}}}
     val clipboard = LocalClipboardManager.current
     val appContext = LocalContext.current
+    // Shared by room socket callbacks and the chat composer; keep these in the
+    // RoomPage composition scope rather than inside DisposableEffect.
+    val roomAuthPrefs = remember(appContext) {
+        appContext.getSharedPreferences("hurry_auth", android.content.Context.MODE_PRIVATE)
+    }
+    val cachedLevelExp = remember(accountId) {
+        roomAuthPrefs.getLong("levelExp", 0L).coerceAtLeast(0L)
+    }
+    val canonicalOwnLevel = remember(accountId) {
+        val cachedLevel = maxOf(
+            roomAuthPrefs.getInt("level", 1).coerceIn(1, 100),
+            zyoraLevelProgress(cachedLevelExp).level
+        )
+        java.util.concurrent.atomic.AtomicInteger(cachedLevel)
+    }
     // Keep only the last selected room song across process/app restarts.
     // The room session itself is deliberately not restored.
     val lastMusicPrefs = remember { appContext.getSharedPreferences("zyora_last_room_music", android.content.Context.MODE_PRIVATE) }
@@ -1212,13 +1227,6 @@ fun RoomPage(
         val mainHandler = Handler(Looper.getMainLooper())
         // Keep one monotonic level snapshot for this room session. Room presence can
         // arrive before the MongoDB profile request and may contain a default Lv.1.
-        val roomAuthPrefs = appContext.getSharedPreferences("hurry_auth", android.content.Context.MODE_PRIVATE)
-        val cachedLevelExp = roomAuthPrefs.getLong("levelExp", 0L).coerceAtLeast(0L)
-        val cachedLevel = maxOf(
-            roomAuthPrefs.getInt("level", 1).coerceIn(1, 100),
-            zyoraLevelProgress(cachedLevelExp).level
-        )
-        val canonicalOwnLevel = java.util.concurrent.atomic.AtomicInteger(cachedLevel)
         // Own room-scoped background work so requests cannot outlive this room instance.
         val roomIoScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
         // Resolve the authoritative MongoDB profile independently of room presence.
