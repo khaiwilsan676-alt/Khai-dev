@@ -320,6 +320,10 @@ fun MeScreen(onOpen: (String) -> Unit = {}, onPublicProfile: (RoomProfileUser) -
     }
     val phone = prefs.getString("phone", "") ?: ""
     val displayPhoto = photo
+    // Match the shared level system used by the Level page and room/profile UI.
+    // Prefer authoritative profile EXP/legacy level, with the last server-refreshed
+    // level as a temporary fallback while the profile request is in flight.
+    val displayedLevel = maxOf(zyoraPublicLevel(cachedProfile), prefs.getInt("level", 1)).coerceIn(1, 100)
     var profileCountry by remember(uid, cachedProfile) { mutableStateOf(sequenceOf(cachedProfile?.optString("countryName", ""), cachedProfile?.optString("country", ""), cachedProfile?.optString("countryCode", "")).map { it?.trim().orEmpty() }.firstOrNull { it.isNotBlank() && it != "null" }.orEmpty()) }
     // Do not wait for the full profile endpoint (which also aggregates gift history)
     // to decide whether the Seller Center row belongs below Bag.
@@ -483,6 +487,7 @@ fun MeScreen(onOpen: (String) -> Unit = {}, onPublicProfile: (RoomProfileUser) -
         item {
             MenuCard(
                 items = topItems,
+                level = displayedLevel,
                 onOpen = { label ->
                     if (label == "CD-Key") {
                         showCdKeySheet = true
@@ -774,7 +779,7 @@ private fun MeMenuIcon(type: MeIconType) {
     Image(painter = painterResource(imageRes), contentDescription = null, modifier = modifier.clip(RoundedCornerShape(8.dp)), contentScale = ContentScale.Crop)
 }
 
-@Composable private fun MenuCard(items: List<MeMenu>, onOpen: (String) -> Unit, modifier: Modifier = Modifier) {
+@Composable private fun MenuCard(items: List<MeMenu>, level: Int, onOpen: (String) -> Unit, modifier: Modifier = Modifier) {
     Column(modifier.padding(horizontal = 16.dp, vertical = 0.dp).clip(RoundedCornerShape(6.dp)).background(Color.White)) {
         items.forEach { item ->
             Row(Modifier.fillMaxWidth().clickable { onOpen(item.label) }.padding(horizontal = 16.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -820,7 +825,7 @@ private fun MeMenuIcon(type: MeIconType) {
                             contentScale = ContentScale.Fit
                         )
                         Text(
-                            text = "Lv.0",
+                            text = "Lv.$level",
                             fontSize = 10.sp, 
                             fontWeight = FontWeight.Normal, // Text ko normal kar diya
                             color = Color.White, // White color rakha hai
