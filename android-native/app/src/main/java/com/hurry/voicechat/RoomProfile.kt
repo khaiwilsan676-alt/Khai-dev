@@ -150,6 +150,8 @@ fun RoomProfile(
         ?: user.id.orEmpty()
     var roomProfileLevel by remember(roomProfileIdentity) { mutableIntStateOf(user.level.coerceIn(0, 100)) }
     var roomLevelRefreshSignal by remember(roomProfileIdentity) { mutableIntStateOf(0) }
+    val profileCacheKeys = listOfNotNull(user.uid, user.id, user.accountId).filter { it.isNotBlank() }.distinct()
+    var loadedProfile by remember(profileCacheKeys) { mutableStateOf<org.json.JSONObject?>(null) }
     DisposableEffect(roomProfileIdentity) {
         if (roomProfileIdentity.isBlank()) return@DisposableEffect onDispose { }
         val socket = io.socket.client.IO.socket(SocketIOConfig.BASE_URL)
@@ -193,8 +195,6 @@ fun RoomProfile(
         }
     }
     val coroutineScope = rememberCoroutineScope()
-    val profileCacheKeys = listOfNotNull(user.uid, user.id, user.accountId).filter { it.isNotBlank() }.distinct()
-    var loadedProfile by remember(profileCacheKeys) { mutableStateOf<org.json.JSONObject?>(null) }
 
     var displayName by remember(user.uid, user.id, user.accountId, user.name) { mutableStateOf(user.name.ifBlank { "User" }) }
     var displayImage by remember(user.uid, user.id, user.accountId, user.image) { mutableStateOf(user.image) }
