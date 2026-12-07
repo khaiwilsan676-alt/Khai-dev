@@ -480,7 +480,7 @@ fun PrivateMessageInboxSync() {
             inboxScope.launch {
                 runCatching {
                     val messageId = payload.optString("id").ifBlank { "level-reward-" + payload.optInt("level") }
-                    val body = payload.optString("text").ifBlank { "You Receive Level Rewards\nYou reached:Level " + payload.optInt("level", 1) }
+                    val body = payload.optString("text").ifBlank { "You Receive Level Rewards\nYou reached:Level " + payload.optInt("level", 0) }
                     val peerId = "hurry_system_official"
                     val chatKey = "chat_" + accountId + "_" + peerId
                     val history = org.json.JSONArray(indexDb.loadChat(chatKey) ?: "[]")
@@ -919,7 +919,7 @@ fun NativeChatScreen(
         authPrefs.getString("name", "").orEmpty()
     ).firstOrNull { it.isNotBlank() && it != "null" } ?: "Zyora User"
     val currentAccountId = currentAccountIdOverride.ifBlank { authPrefs.getString("accountId", prefs.getString("accountId", currentUserId)).orEmpty() }.ifBlank { currentUserId }
-    var currentLevel by remember(currentAccountId) { mutableIntStateOf(1) }
+    var currentLevel by remember(currentAccountId) { mutableIntStateOf(0) }
     LaunchedEffect(currentAccountId, currentUserId) {
         if (currentAccountId.isNotBlank()) {
             val profile = withContext(Dispatchers.IO) {
