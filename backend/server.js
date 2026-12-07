@@ -3816,6 +3816,20 @@ io.on("connection", (socket) => {
         socket.roomId === room &&
         socket.roomAccountId === accId
       ) {
+        // A same-room room_join is also used as a silent profile/presence refresh.
+        // Refresh the existing roster record instead of returning a stale Lv.1
+        // snapshot without updating roomUsers.
+        const existingRoomUser = roomUsers.get(room)?.get(accId);
+        if (existingRoomUser) {
+          existingRoomUser.name = roomProfileName || existingRoomUser.name || "User";
+          existingRoomUser.image = roomProfileImage || existingRoomUser.image || "/default-avatar.png";
+          existingRoomUser.level = Math.max(
+            1,
+            Math.min(100, Number(existingRoomUser.level) || 1, 100),
+            Math.min(100, Number(roomProfileLevel) || 1)
+          );
+          if (roomProfileData) existingRoomUser.profile = roomProfileData;
+        }
         const users = getRoomUsers(room);
 
         socket.emit("room_presence", {
