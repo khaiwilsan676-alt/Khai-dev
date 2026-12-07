@@ -1431,7 +1431,7 @@ fun NativeOwnedFrameShowcase(userId: String, onDataLoaded: ((Boolean) -> Unit)? 
         })
     }
     var showcaseClock by remember(userId) { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(userId) { while (true) { showcaseClock = System.currentTimeMillis(); delay(1000L) } }
+    LaunchedEffect(userId) { while (true) { showcaseClock = System.currentTimeMillis(); delay(60_000L) } }
     val refreshVersion = nativeAvatarFrameRefreshVersions[userId] ?: 0L
     LaunchedEffect(userId, refreshVersion) {
         if (userId.isNotBlank()) withContext(Dispatchers.IO) {
@@ -1540,7 +1540,7 @@ fun NativeOwnedMedalShowcase(userId: String, onDataLoaded: ((Boolean) -> Unit)? 
         })
     }
     var clock by remember(userId) { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(userId) { while (true) { clock = System.currentTimeMillis(); delay(1000L) } }
+    LaunchedEffect(userId) { while (true) { clock = System.currentTimeMillis(); delay(60_000L) } }
     LaunchedEffect(userId) {
         if (userId.isNotBlank()) withContext(Dispatchers.IO) {
             runCatching {
@@ -1615,7 +1615,7 @@ fun NativeOwnedVehicleShowcase(userId: String, onDataLoaded: ((Boolean) -> Unit)
         })
     }
     var showcaseClock by remember(userId) { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(userId) { while (true) { showcaseClock = System.currentTimeMillis(); delay(1000L) } }
+    LaunchedEffect(userId) { while (true) { showcaseClock = System.currentTimeMillis(); delay(60_000L) } }
     LaunchedEffect(userId) {
         if (userId.isNotBlank()) withContext(Dispatchers.IO) {
             runCatching {
