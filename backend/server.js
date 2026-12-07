@@ -427,6 +427,21 @@ function clearUserSeatGracefully(roomId, userId, delayMs = 5000, socketId = null
 }
 
 
+function rebindUserSeatToSocket(roomId, userId, socketId) {
+  const room = roomSeats.get(String(roomId));
+  if (!room) return false;
+  let rebound = false;
+  for (const [number, seat] of room.entries()) {
+    const seatUserId = String(seat?.user?.accountId || seat?.user?.userId || "");
+    if (seat?.isOccupied && seatUserId === String(userId)) {
+      room.set(number, { ...seat, socketId: String(socketId) });
+      rebound = true;
+    }
+  }
+  return rebound;
+}
+
+
 function roomLevelFromProfile(profile, fallback = 0) {
   const readExp = (value) => {
     if (!value || typeof value !== "object") return null;
@@ -3909,6 +3924,13 @@ io.on("connection", (socket) => {
           profile: roomProfileData,
         });
 
+        // A silent reconnect is the same logical room session. Rebind the
+        // retained occupied seat to this new transport before the old socket's
+        // disconnect cleanup can run; its socket-id guard then protects it.
+        if (suppressEntry && rebindUserSeatToSocket(room, accId, socket.id)) {
+          emitRoomSeats(room);
+        }
+
         const users = getRoomUsers(room);
 
         socket.emit("room_presence", {
@@ -4537,6 +4559,32 @@ io.on("connection", (socket) => {
       roomId: room,
       seats: getRoomSeats(room),
     });
+  });
+
+  // Explicit navigation out of a room is authoritative and releases
+  // presence/seat immediately. Transport disconnects are handled separately
+  // with a short grace window so mobile WebSocket reconnects do not drop seats.
+  socket.on("room_leave", (data = {}) => {
+    const roomId = String(data.roomId || "");
+    const actorId = String(data.accountId || data.userId || "");
+    if (!roomId || !socketIsInRoom(socket, roomId) ||
+        !actorId || !socketOwnsIdentity(socket, actorId)) return;
+
+    const presenceId = String(socket.roomPresenceKey || socket.roomAccountId || actorId);
+    cancelPendingSeatDisconnect(roomId, presenceId);
+    if (clearUserSeat(roomId, presenceId)) emitRoomSeats(roomId);
+    removeUserFromRoom(roomId, presenceId);
+    socket.to(`room:${roomId}`).emit("room_user_offline", {
+      roomId, userId: presenceId
+    });
+    socket.leave(`room:${roomId}`);
+    socket.roomId = null;
+    socket.roomAccountId = null;
+    socket.roomUserId = null;
+    socket.roomPresenceKey = null;
+    emitRoomPresence(roomId);
+    emitGlobalRoomPresence();
+    emitUserRoomStatus(actorId, presenceId);
   });
 
   socket.on("room_seat_action", async (data = {}) => {
@@ -5289,24 +5337,19 @@ io.on("connection", (socket) => {
       socket.userId;
 
     if (room && userId) {
-      // Closing the app/socket ends the room session and releases this user's
-      // seat immediately. The socket-id guard prevents an older connection's
-      // delayed disconnect from clearing a seat already rebound to a new socket.
-      if (clearUserSeat(String(room), String(userId), String(socket.id))) {
-        emitRoomSeats(String(room));
-      }
+      // Mobile WebSocket drops are often transient. Keep the seat for a
+      // 15-second reconnect window; a silent room_join rebinds its socketId
+      // and cancels this cleanup. Explicit room_leave still clears immediately.
+      clearUserSeatGracefully(String(room), String(userId), 15000, String(socket.id));
 
-      removeUserFromRoom(
-        String(room),
-        String(userId)
-      );
-
-      socket
-        .to(`room:${room}`)
-        .emit("room_user_offline", {
+      removeUserFromRoom(String(room), String(userId));
+      const roomStillHasUser = Boolean(roomUsers.get(String(room))?.has(String(userId)));
+      if (!roomStillHasUser) {
+        socket.to(`room:${room}`).emit("room_user_offline", {
           roomId: String(room),
           userId: String(userId),
         });
+      }
 
       emitRoomPresence(room);
       emitUserRoomStatus(socket.roomUserId || userId, socket.roomAccountId || userId);
