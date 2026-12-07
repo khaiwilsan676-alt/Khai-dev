@@ -2828,9 +2828,9 @@ Column(Modifier.fillMaxSize()) { // REMOVED imePadding() FROM HERE TO PREVENT TO
                                         val createdAt=System.currentTimeMillis()
                                         val messageId="$accountId-$createdAt"
                                         val mentions=pendingMentions.filter { text.contains("@${it.name}") }
-                                        val liveOwnLevel = backendRoomUsers.firstOrNull { it.accountId == accountId }?.level ?: 1
+                                        val liveOwnLevel = backendRoomUsers.firstOrNull { it.accountId == accountId }?.level ?: 0
                                          val cachedOwnLevel = appContext.getSharedPreferences("hurry_auth", android.content.Context.MODE_PRIVATE).getInt("level", 0)
-                                         val outgoingLevel = maxOf(liveOwnLevel, cachedOwnLevel).coerceIn(1, 100)
+                                         val outgoingLevel = maxOf(liveOwnLevel, cachedOwnLevel).coerceIn(0, 100)
                                          val outgoing=NativeRoomMessage(messageId,text,roomDisplayName,roomDisplayImage,accountId,createdAt,"message",mentions,senderLevel = outgoingLevel)
                                         messages.add(outgoing)
                                         val mentionsJson=JSONArray().apply { mentions.forEach { put(JSONObject().put("accountId",it.accountId).put("name",it.name)) } }
