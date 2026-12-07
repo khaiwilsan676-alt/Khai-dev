@@ -309,7 +309,10 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
                 onLogout()
                 break
             }
-            kotlinx.coroutines.delay(8000)
+            // Ban status is also enforced by protected server actions. Polling every 8 seconds
+            // created 7.5 background requests per minute per active account; keep a bounded
+            // 30-second safety check without tying it to screen rendering or tab navigation.
+            kotlinx.coroutines.delay(30_000L)
         }
     }
     // Isolate the local Mine-room cache by Firebase UID when multiple Google accounts use one device.
