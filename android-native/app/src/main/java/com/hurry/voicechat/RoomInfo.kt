@@ -592,8 +592,7 @@ fun RoomInfo(
                                 ?: roomOwner.accountId.ifBlank { roomOwner.id.ifBlank { roomOwner.uid } },
                             "Owner", ownerCountry, ownerGender,
                             vipId = ownerVipId,
-                            showVipIdBadge = ownerVipBadge && ownerVipId.isNotBlank(),
-                            level = ownerLevel
+                            showVipIdBadge = ownerVipBadge && ownerVipId.isNotBlank()
                         ) {
                             onOpenProfile(RoomInfoFollower(roomOwner.accountId.ifBlank { roomOwner.id.ifBlank { roomOwner.uid } }, ownerDisplayName, ownerDisplayImage, ownerCountry, ownerGender))
                         }
@@ -610,7 +609,7 @@ fun RoomInfo(
                     val allMembers = orderedAdmins + regularMembers
                     items(allMembers, key = { "member-${it.accountId}" }) { f ->
                         val profile = memberProfiles[f.accountId] ?: f.copy(country = "")
-                        MemberRow(profile.name, profile.image, profile.accountId, if (profile.accountId in adminIds) "Admin" else "", profile.country, profile.gender, level = profile.level) { onOpenProfile(profile) }
+                        MemberRow(profile.name, profile.image, profile.accountId, if (profile.accountId in adminIds) "Admin" else "", profile.country, profile.gender) { onOpenProfile(profile) }
                     }
                 }
             }
@@ -743,7 +742,6 @@ private fun MemberRow(
     role: String,
     country: String,
     gender: String = "",
-    level: Int = 0,
     vipId: String = "",
     showVipIdBadge: Boolean = false,
     onClick: () -> Unit
@@ -789,40 +787,9 @@ private fun MemberRow(
                         CustomGenderIcon(isFemale = isFemale, modifier = Modifier.size(8.dp))
                     }
                 }
-                Box(Modifier.height(16.dp).width(36.dp)) {
-                    AsyncImage(model="https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/" + zyoraLevelBadgeAsset(level),
-                        contentDescription="Level", 
-                        contentScale=ContentScale.FillBounds, modifier=Modifier.fillMaxSize(), colorFilter=zyoraLevelColorFilter(level))
-                    
-                    // Yahan LV.1 kar diya aur offset(1.dp, -3.dp) lagaya (1dp right, 3dp up)
-                    Text("Lv." + level, color=Color.White, fontSize=8.sp, fontWeight=FontWeight.Bold,
-                        modifier = Modifier
-                            .align(Alignment.CenterEnd)
-                            .padding(end = 4.dp)
-                            .offset(x = 1.dp, y = (-3).dp)
-                    )
-                }
+                CountryFlagImage(country = country, modifier = Modifier.size(width = 20.dp, height = 14.dp))
             }
         }
     }
 }
 
-private fun countryFlagEmoji(country: String): String {
-    val raw = country.trim()
-    if (raw.isNotEmpty() && raw.codePoints().toArray().all { it in 0x1F1E6..0x1F1FF }) return raw
-    val code = when (raw.lowercase()) {
-        "india", "indian" -> "IN"
-        "united states", "usa", "us" -> "US"
-        "united kingdom", "uk", "britain" -> "GB"
-        "pakistan" -> "PK"
-        "bangladesh" -> "BD"
-        "nepal" -> "NP"
-        "sri lanka" -> "LK"
-        "uae", "united arab emirates" -> "AE"
-        "saudi arabia" -> "SA"
-        "canada" -> "CA"
-        "australia" -> "AU"
-        else -> country.trim().uppercase().takeIf { it.length == 2 } ?: return ""
-    }
-    return code.map { String(Character.toChars(0x1F1E6 + it.code - 65)) }.joinToString("")
-}
