@@ -157,7 +157,7 @@ private suspend fun roomSupportToken():String {
 }
 private suspend fun roomSupportRequest(method:String,token:String,body:JSONObject?=null):JSONObject=withContext(Dispatchers.IO){
  val endpoint=if(method=="GET")"me" else "partner"
- val c=(URL("https://zyora-server-emo9.onrender.com/api/room-support/"+endpoint).openConnection() as HttpURLConnection).apply{requestMethod=method;connectTimeout=60000;readTimeout=75000;useCaches=false;setRequestProperty("Authorization","Bearer "+token);setRequestProperty("Accept","application/json");setRequestProperty("Cache-Control","no-cache, no-store");setRequestProperty("Pragma","no-cache");if(body!=null){doOutput=true;setRequestProperty("Content-Type","application/json; charset=utf-8")}}
+ val c=(URL("https://zyora-server-emo9.onrender.com/api/room-support/"+endpoint).openConnection() as HttpURLConnection).apply{requestMethod=method;connectTimeout=15000;readTimeout=30000;useCaches=false;setRequestProperty("Authorization","Bearer "+token);setRequestProperty("Accept","application/json");setRequestProperty("Cache-Control","no-cache, no-store");setRequestProperty("Pragma","no-cache");if(body!=null){doOutput=true;setRequestProperty("Content-Type","application/json; charset=utf-8")}}
  try{if(body!=null)c.outputStream.use{it.write(body.toString().toByteArray(Charsets.UTF_8))};val code=c.responseCode;val raw=(if(code in 200..299)c.inputStream else c.errorStream)?.bufferedReader()?.use{it.readText()}.orEmpty();val j=if(raw.isBlank())JSONObject()else JSONObject(raw);if(code !in 200..299||!j.optBoolean("success",false))throw IllegalStateException(j.optString("error").ifBlank{"Room Support request failed ("+code+")"});j}finally{c.disconnect()}
 }
 
@@ -243,16 +243,18 @@ fun RoomSupportContent(bgColor:Color,onShowPopup:(String)->Unit,onBack:()->Unit)
   try{
    token=roomSupportToken()
    data=parseRoomSupport(roomSupportRequest("GET",token))
-   loading=false
-   while(true){
-    delay(15_000)
-    try{
-     data=parseRoomSupport(roomSupportRequest("GET",token))
-    }catch(_:Exception){ /* Keep current screen state until the next live API refresh. */ }
-   }
   }catch(e:Exception){
    onShowPopup(e.message?:"Could not load your room")
   }finally{loading=false}
+  while(true){
+   delay(30_000)
+   try{
+    // Refresh the Firebase token when needed; the SDK reuses a valid token
+    // and renews an expired one before the next authenticated request.
+    token=roomSupportToken()
+    data=parseRoomSupport(roomSupportRequest("GET",token))
+   }catch(_:Exception){ /* Keep the last good snapshot and retry next cycle. */ }
+  }
  }
  Column(Modifier.fillMaxSize().verticalScroll(scroll)){
   Box(Modifier.fillMaxWidth()){
