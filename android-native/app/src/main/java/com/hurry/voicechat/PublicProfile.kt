@@ -57,6 +57,7 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.DialogProperties
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.async
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
@@ -473,7 +474,7 @@ fun PublicProfileScreen(
         // Fetch independent server snapshots concurrently. Serial requests made every
         // time this screen is opened multiplied backend latency and made the profile
         // appear to reload repeatedly when returning from Me.
-        val profileRequest = kotlinx.coroutines.async { ProfilePersistence.load(profileRequestTarget) }
+        val profileRequest = async { ProfilePersistence.load(profileRequestTarget) }
         val levelRequest = kotlinx.coroutines.async {
             runCatching { ProfilePersistence.loadLevelProfile(profileRequestTarget) }.getOrNull()
         }
