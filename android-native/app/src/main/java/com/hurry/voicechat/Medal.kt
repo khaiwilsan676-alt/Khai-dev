@@ -238,6 +238,8 @@ fun MedalScreen(onBack: () -> Unit) {
     }
     var serverMedalInventory by remember(medalUserId) { mutableStateOf(JSONArray()) }
     var medalInventoryLoading by remember { mutableStateOf(false) }
+    // Declare this state before the effect that observes it.
+    var showUnequipped by remember { mutableStateOf(false) }
     LaunchedEffect(medalUserId, showUnequipped) {
         if (!showUnequipped || medalUserId.isBlank()) return@LaunchedEffect
         medalInventoryLoading = true
@@ -270,7 +272,6 @@ fun MedalScreen(onBack: () -> Unit) {
     var activeTier by remember { mutableIntStateOf(0) }
 
     var showObtained by remember { mutableStateOf(false) }
-    var showUnequipped by remember { mutableStateOf(false) }
     var activeSlotIndex by remember { mutableIntStateOf(-1) }
     var showRules by remember { mutableStateOf(false) }
 
