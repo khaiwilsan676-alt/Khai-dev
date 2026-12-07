@@ -171,24 +171,24 @@ fun RoomProfile(
     }
     LaunchedEffect(roomProfileIdentity, roomLevelRefreshSignal) {
         if (roomProfileIdentity.isNotBlank()) {
-            while (true) {
-                val profile = withContext(Dispatchers.IO) {
-                    runCatching {
-                        ProfilePersistence.loadLevelProfile(
-                            TargetUser(
-                                id = user.id.orEmpty().ifBlank { roomProfileIdentity },
-                                uid = user.uid.orEmpty().ifBlank { roomProfileIdentity },
-                                name = user.name,
-                                accountId = roomProfileIdentity,
-                                displayAccountNumber = roomProfileIdentity,
-                                photo = user.image,
-                                image = user.image
-                            )
+            val profile = withContext(Dispatchers.IO) {
+                runCatching {
+                    ProfilePersistence.loadLevelProfile(
+                        TargetUser(
+                            id = user.id.orEmpty().ifBlank { roomProfileIdentity },
+                            uid = user.uid.orEmpty().ifBlank { roomProfileIdentity },
+                            name = user.name,
+                            accountId = roomProfileIdentity,
+                            displayAccountNumber = roomProfileIdentity,
+                            photo = user.image,
+                            image = user.image
                         )
-                    }.getOrNull()
-                }
-                if (profile != null) roomProfileLevel = zyoraPublicLevel(profile)
-                kotlinx.coroutines.delay(10_000)
+                    )
+                }.getOrNull()
+            }
+            if (profile != null) {
+                loadedProfile = profile
+                roomProfileLevel = zyoraPublicLevel(profile)
             }
         }
     }
@@ -206,21 +206,6 @@ fun RoomProfile(
     var displayAge by remember(user.uid, user.id, user.accountId, user.age) { mutableIntStateOf(user.age) }
     var displayBio by remember(user.uid, user.id, user.accountId, user.bio) { mutableStateOf(user.bio) }
     var displayCountry by remember(user.uid, user.id, user.accountId, user.country) { mutableStateOf(sequenceOf(user.country, user.countryCode, user.flag).map { it?.trim().orEmpty() }.firstOrNull { it.isNotBlank() && it != "null" }.orEmpty()) }
-
-    LaunchedEffect(user.uid, user.id, user.accountId) {
-        val remote = ProfilePersistence.loadLevelProfile(TargetUser(
-            id = user.id, uid = user.uid, accountId = user.accountId,
-            name = user.name, photo = user.image, image = user.image,
-            gender = user.gender, age = user.age, bio = user.bio, country = user.country, countryCode = user.countryCode
-        )) ?: return@LaunchedEffect
-        loadedProfile = remote
-        sequenceOf("name", "displayName", "userName", "nickname").map { remote.optString(it, "").trim() }.firstOrNull { it.isNotBlank() && it != "null" && !it.equals("User", ignoreCase = true) }?.let { displayName = it }
-        sequenceOf("image", "dp", "photo", "photoURL", "photoUrl", "avatar", "avatarUrl", "profileImage", "profileImageUrl", "profile_image", "imageUrl", "picture").map { remote.optString(it, "").trim() }.firstOrNull { it.isNotBlank() && it != "null" && it != "undefined" }?.let { displayImage = it }
-        sequenceOf("country", "countryName", "countryCode", "country_code", "nationality", "location").map { remote.optString(it, "").trim() }.firstOrNull { it.isNotBlank() && it != "null" }?.let { displayCountry = it }
-        remote.optString("gender").takeIf { it.isNotBlank() && it != "null" }?.let { displayGender = it }
-        if (remote.has("age")) displayAge = remote.optInt("age", displayAge)
-        remote.optString("bio").takeIf { it != "null" }?.let { displayBio = it }
-    }
 
     val isCoreOfficialAccount = user.accountId == "100002" || user.accountId == "100003" || user.id == "100002" || user.id == "100003"
     val isRedOfficialAccount = user.accountId == "500001" || user.id == "500001"
@@ -430,9 +415,11 @@ fun RoomProfile(
                                 Text(
                                     text = "Lv." + roomProfileLevel,
                                     color = Color.White,
-                                    fontSize = 10.sp,
+                                    fontSize = if (roomProfileLevel >= 10) 9.sp else 10.sp,
                                     fontWeight = FontWeight.Normal,
-                                    modifier = Modifier.padding(end = 4.dp)
+                                    modifier = if (roomProfileLevel >= 10) {
+                                        Modifier.offset(x = 1.dp, y = 1.dp).padding(end = 4.dp)
+                                    } else Modifier.padding(end = 4.dp)
                                 )
                             }
                             roomProfileTags.take(3).forEach { (image, description, height) ->
