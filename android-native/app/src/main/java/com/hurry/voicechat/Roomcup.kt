@@ -290,11 +290,16 @@ fun RoomCupSheet(roomId:String,userId:String,userName:String,userImage:String,on
                                             it.isNotBlank() && it != "null" && !it.equals("undefined", true) &&
                                                 !it.equals("default-avatar.png", true) && !it.endsWith("/default-avatar.png", true)
                                         }.orEmpty()
-                                        val remote = runCatching {
+                                        val needsProfile = valid(user.name).isBlank() ||
+                                            valid(user.image).isBlank() || valid(user.gender).isBlank() || user.level <= 0
+                                        // Room presence already carries most profile fields. Avoid a
+                                        // network profile lookup for every online member on every
+                                        // sheet open when the socket snapshot is complete.
+                                        val remote = if (needsProfile) runCatching {
                                             ProfilePersistence.load(
                                                 TargetUser(id = user.accountId, uid = user.accountId, accountId = user.accountId)
                                             )
-                                        }.getOrNull()
+                                        }.getOrNull() else null
                                         val nested = remote?.optJSONObject("profile")
                                             ?: remote?.optJSONObject("userData")
                                             ?: remote?.optJSONObject("user")
@@ -328,16 +333,20 @@ fun RoomCupSheet(roomId:String,userId:String,userName:String,userImage:String,on
                                             nested?.optString("sex", "").orEmpty(),
                                             user.gender
                                         ).map(::valid).firstOrNull { it.isNotBlank() }.orEmpty()
-                                        // Use level already returned with the active-user/profile payload.
-                                        // A second level-profile request for every online user doubled
-                                        // network traffic whenever the Online Users tab was opened.
-                                        val level = sequenceOf(
+                                        // Prefer the live presence/profile payload. Resolve MongoDB level
+                                        // only when both sources genuinely omit it.
+                                        val payloadLevel = sequenceOf(
                                             remote?.optInt("level", 0) ?: 0,
                                             remote?.optInt("userLevel", 0) ?: 0,
                                             remote?.optInt("lv", 0) ?: 0,
                                             nested?.optInt("level", 0) ?: 0,
                                             user.level
                                         ).firstOrNull { it > 0 } ?: 0
+                                        val level = if (payloadLevel > 0) payloadLevel else runCatching {
+                                            ProfilePersistence.loadLevelProfile(
+                                                TargetUser(id=user.accountId, uid=user.accountId, accountId=user.accountId)
+                                            )?.let { it.optInt("level", it.optInt("userLevel", it.optInt("lv", 0))) }
+                                        }.getOrNull()?.coerceAtLeast(0) ?: 0
                                         user.copy(name = name, image = image, gender = gender, level = level.coerceAtLeast(0))
                                     }
                                 }
