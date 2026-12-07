@@ -148,7 +148,7 @@ fun RoomProfile(
     val roomProfileIdentity = user.accountId?.takeIf { it.isNotBlank() }
         ?: user.uid?.takeIf { it.isNotBlank() }
         ?: user.id.orEmpty()
-    var roomProfileLevel by remember(roomProfileIdentity) { mutableIntStateOf(user.level.coerceIn(1, 100)) }
+    var roomProfileLevel by remember(roomProfileIdentity) { mutableIntStateOf(user.level.coerceIn(0, 100)) }
     var roomLevelRefreshSignal by remember(roomProfileIdentity) { mutableIntStateOf(0) }
     DisposableEffect(roomProfileIdentity) {
         if (roomProfileIdentity.isBlank()) return@DisposableEffect onDispose { }
