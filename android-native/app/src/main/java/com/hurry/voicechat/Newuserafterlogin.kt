@@ -393,6 +393,8 @@ fun Newuserafterlogin(onBack: () -> Unit, onComplete: () -> Unit) {
                                 .put("image", finalAvatar).put("avatar", finalAvatar).put("photo", finalAvatar)
                                 .put("country", selectedCountryData.name).put("countryName", selectedCountryData.name).put("countryCode", selectedCountryData.code)
                                 .put("birthday", birthday).put("age", age).put("gender", gender)
+                                // New accounts start at Lv.0 until the first 20,000 EXP threshold.
+                                .put("level", 0).put("levelExp", 0).put("exp", 0)
                             
                             withContext(Dispatchers.IO) {
                                 val conn = (URL("$NEW_USER_API/api/users").openConnection() as HttpURLConnection).apply {
