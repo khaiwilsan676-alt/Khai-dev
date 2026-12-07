@@ -238,7 +238,7 @@ fun RoomSettingPage(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val authPrefs = remember(context) { context.getSharedPreferences("hurry_auth", Context.MODE_PRIVATE) }
-    var currentUserLevel by remember { mutableIntStateOf(1) }
+    var currentUserLevel by remember { mutableIntStateOf(0) }
     LaunchedEffect(currentUserId) {
         val accountId = currentUserId.ifBlank { authPrefs.getString("accountId", "").orEmpty() }
         if (accountId.isNotBlank()) {
