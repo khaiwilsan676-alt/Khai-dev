@@ -282,8 +282,8 @@ fun HomeScreen(
     // Homepage room cards are driven only by the server's live Socket.IO presence.
     // A full server snapshot is sent immediately after register and refreshed on every
     // room join/leave/disconnect; never infer online members from Room DB or cache.
-    LaunchedEffect(selectedTab, mine, checkInUserId) {
-        if (selectedTab != HurryTab.HOME || mine || checkInUserId.isBlank()) {
+    LaunchedEffect(mine, checkInUserId) {
+        if (mine || checkInUserId.isBlank()) {
             NativeRoomMemoryCache.liveRoomCounts = emptyMap()
             return@LaunchedEffect
         }
@@ -447,8 +447,8 @@ fun HomeScreen(
     }
 
 
-    LaunchedEffect(selectedTab) {
-        if (selectedTab != HurryTab.HOME) return@LaunchedEffect
+    LaunchedEffect(mine, checkInUserId) {
+        if (mine || checkInUserId.isBlank()) return@LaunchedEffect
         // Warm Room DB immediately after the first frame; never hold homepage room data
         // behind an artificial delay. The memory/Room snapshot renders as soon as ready.
         withFrameNanos { }
@@ -578,8 +578,7 @@ fun HomeScreen(
     }
 
     var remoteBanners by remember { mutableStateOf<List<HomeBanner>>(emptyList()) }
-    LaunchedEffect(selectedTab) {
-        if (selectedTab != HurryTab.HOME) return@LaunchedEffect
+    LaunchedEffect(Unit) {
         while (true) {
             HurryApi.fetchHomeBanners()?.let { remoteBanners = it }
             kotlinx.coroutines.delay(60_000L)
@@ -593,8 +592,7 @@ fun HomeScreen(
     // Keep repository homepage banners visible; owner-uploaded banners are additional slides.
     val banners = fallbackBanners + remoteBanners
     val pager = rememberPagerState(pageCount = { banners.size })
-    LaunchedEffect(pager, banners.size, selectedTab) {
-        if (selectedTab != HurryTab.HOME) return@LaunchedEffect
+    LaunchedEffect(pager, banners.size) {
         if (pager.currentPage >= banners.size) pager.scrollToPage(0)
         while (true) {
             kotlinx.coroutines.delay(5_000L)
