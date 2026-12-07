@@ -1385,7 +1385,7 @@ fun NativeAvatarFrameOverlay(
                 // Frame must visibly extend beyond the avatar, not sit inside its bounds.
                 scaleX = 1.28f
                 scaleY = 1.28f
-                translationY = -5.dp.toPx()
+                translationY = if (frameId == "official-host") -2.dp.toPx() else -5.dp.toPx()
             }
             val isFamilyRewardFrame = frameId in setOf("fr1f", "fr2f", "fr3f", "fr410f") ||
                 selected.optString("type").equals("Family Reward", ignoreCase = true) ||
