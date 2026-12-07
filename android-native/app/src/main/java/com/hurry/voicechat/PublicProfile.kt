@@ -983,7 +983,7 @@ fun PublicProfileScreen(
                     // --- EDITED: Lv.1 Ke side Family tag aur Name Center ---
                     Row(modifier = Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         Box(contentAlignment = Alignment.CenterEnd, modifier = Modifier.height(24.dp).width(48.dp)) {
-                            AsyncImage(model = profileAsset("/" + zyoraLevelBadgeAsset(publicLevel)), contentDescription = "Level", contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+                            AsyncImage(model = profileAsset("/" + zyoraLevelBadgeAsset(publicLevel)), contentDescription = "Level", contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize(), colorFilter = zyoraLevelColorFilter(publicLevel))
                             Text(
                                 text = "Lv." + publicLevel,
                                 color = Color.White,
