@@ -66,6 +66,9 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -394,31 +397,34 @@ fun PrivateMessageInboxSync() {
         if (authUid.isBlank() || accountId.isBlank()) return@DisposableEffect onDispose { }
         val options = IO.Options().apply { transports = arrayOf("websocket"); reconnection = true; reconnectionAttempts = Int.MAX_VALUE }
         val socket = IO.socket(SocketIOConfig.BASE_URL, options)
-        val mainHandler = Handler(Looper.getMainLooper())
+        // Socket inbox persistence is serialized off the UI thread. The previous
+        // mainHandler callbacks performed SQLite reads/writes on the main thread,
+        // which could freeze Compose while several messages arrived together.
+        val inboxScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
         val incoming = Emitter.Listener { args ->
             val payload = args.firstOrNull() as? JSONObject ?: return@Listener
             val receiverIds = setOf(authUid, accountId)
             if (payload.optString("receiverId") !in receiverIds && payload.optString("receiverAccountId") !in receiverIds) return@Listener
             val peerId = payload.optString("senderAccountId").ifBlank { payload.optString("senderId") }
             if (peerId.isBlank()) return@Listener
-            val messageId = payload.optString("id")
-            val isVoice = payload.optString("type") == "voice"
-            val body = if (isVoice) VoiceMessageStore.saveIncoming(context, payload) ?: ("VOICE::" + payload.optLong("durationSec", 1))
-                else when (payload.optString("type")) {
-                    "image" -> "IMAGE::" + payload.optString("imageUrl")
-                    "gift" -> "🎁 " + payload.optString("giftName", "Gift")
-                    "room_invitation" -> "ROOM_INVITE::" + (payload.optJSONObject("roomData")?.toString() ?: "{}")
-                    "family_invite" -> "FAMILY_INVITE::" + (payload.optJSONObject("familyInvite")?.toString() ?: "{}")
-                    else -> payload.optString("text")
-                }
-            val preview = when {
-                isVoice -> "🎤 Voice message"
-                payload.optString("type") == "image" -> "📷 Image"
-                payload.optString("type") == "room_invitation" -> "Room invitation"
-                else -> body
-            }
-            mainHandler.post {
+            inboxScope.launch {
                 runCatching {
+                    val messageId = payload.optString("id")
+                    val isVoice = payload.optString("type") == "voice"
+                    val body = if (isVoice) VoiceMessageStore.saveIncoming(context, payload) ?: ("VOICE::" + payload.optLong("durationSec", 1))
+                        else when (payload.optString("type")) {
+                            "image" -> "IMAGE::" + payload.optString("imageUrl")
+                            "gift" -> "🎁 " + payload.optString("giftName", "Gift")
+                            "room_invitation" -> "ROOM_INVITE::" + (payload.optJSONObject("roomData")?.toString() ?: "{}")
+                            "family_invite" -> "FAMILY_INVITE::" + (payload.optJSONObject("familyInvite")?.toString() ?: "{}")
+                            else -> payload.optString("text")
+                        }
+                    val preview = when {
+                        isVoice -> "🎤 Voice message"
+                        payload.optString("type") == "image" -> "📷 Image"
+                        payload.optString("type") == "room_invitation" -> "Room invitation"
+                        else -> body
+                    }
                     val chatKey = "chat_" + accountId + "_" + peerId
                     val history = org.json.JSONArray(indexDb.loadChat(chatKey) ?: "[]")
                     val alreadySaved = (0 until history.length()).any { i ->
@@ -427,21 +433,19 @@ fun PrivateMessageInboxSync() {
                     if (!alreadySaved) {
                         history.put(JSONObject().put("id", messageId).put("mine", false).put("text", body))
                         indexDb.saveChat(chatKey, history.toString())
-                        // Publish only after the message is safely persisted; duplicate socket deliveries
-                        // therefore cannot create repeated top banners.
-                        ZyoraMessageBannerState.current = ZyoraIncomingMessageBanner(
-                            messageId = messageId,
-                            senderId = peerId,
-                            senderName = payload.optString("senderName", "User").ifBlank { "User" },
-                            senderAvatar = payload.optString("senderPhoto", ""),
-                            messageText = preview.ifBlank { "New message" }
-                        )
-                        
-                        // User-specific unread count logic update
                         val unreadPrefs = context.getSharedPreferences("zyora_unread_messages", Context.MODE_PRIVATE)
                         val unreadKey = "unread_" + accountId + "_" + peerId
                         unreadPrefs.edit().putInt(unreadKey, unreadPrefs.getInt(unreadKey, 0) + 1).apply()
-                        refreshTotalUnreadCount(context, accountId)
+                        withContext(Dispatchers.Main.immediate) {
+                            ZyoraMessageBannerState.current = ZyoraIncomingMessageBanner(
+                                messageId = messageId,
+                                senderId = peerId,
+                                senderName = payload.optString("senderName", "User").ifBlank { "User" },
+                                senderAvatar = payload.optString("senderPhoto", ""),
+                                messageText = preview.ifBlank { "New message" }
+                            )
+                            refreshTotalUnreadCount(context, accountId)
+                        }
                     }
                     val timestamp = payload.optLong("timestamp", System.currentTimeMillis())
                     val time = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(timestamp))
@@ -457,24 +461,26 @@ fun PrivateMessageInboxSync() {
             val payload = args.firstOrNull() as? JSONObject ?: return@Listener
             val peerId = payload.optString("receiverAccountId").ifBlank { payload.optString("receiverId") }
             if (peerId.isBlank()) return@Listener
-            val body = payload.optString("previewText").ifBlank { payload.optString("text") }
-            val preview = if (payload.optString("type") == "voice") "🎤 Voice message"
-                else body.ifBlank { if (payload.optString("type") == "image") "📷 Image" else "" }
-            mainHandler.post {
-                val timestamp = payload.optLong("timestamp", System.currentTimeMillis())
-                val time = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(timestamp))
-                val saved = JSONObject().put("peerId", peerId).put("peerName", payload.optString("receiverName", "User"))
-                    .put("peerPhoto", payload.optString("receiverPhoto", "")).put("lastMessage", preview)
-                    .put("timestamp", timestamp).put("time", time)
-                indexDb.saveConversation("conversation_" + accountId + "_" + peerId, peerId, saved)
+            inboxScope.launch {
+                runCatching {
+                    val body = payload.optString("previewText").ifBlank { payload.optString("text") }
+                    val preview = if (payload.optString("type") == "voice") "🎤 Voice message"
+                        else body.ifBlank { if (payload.optString("type") == "image") "📷 Image" else "" }
+                    val timestamp = payload.optLong("timestamp", System.currentTimeMillis())
+                    val time = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(timestamp))
+                    val saved = JSONObject().put("peerId", peerId).put("peerName", payload.optString("receiverName", "User"))
+                        .put("peerPhoto", payload.optString("receiverPhoto", "")).put("lastMessage", preview)
+                        .put("timestamp", timestamp).put("time", time)
+                    indexDb.saveConversation("conversation_" + accountId + "_" + peerId, peerId, saved)
+                }.onFailure { android.util.Log.e("ZyoraInboxSync", "Could not persist sent message", it) }
             }
         }
         val levelRewardMessage = Emitter.Listener { args ->
             val payload = args.firstOrNull() as? JSONObject ?: return@Listener
-            val messageId = payload.optString("id").ifBlank { "level-reward-" + payload.optInt("level") }
-            val body = payload.optString("text").ifBlank { "You Receive Level Rewards\nYou reached:Level " + payload.optInt("level", 1) }
-            mainHandler.post {
+            inboxScope.launch {
                 runCatching {
+                    val messageId = payload.optString("id").ifBlank { "level-reward-" + payload.optInt("level") }
+                    val body = payload.optString("text").ifBlank { "You Receive Level Rewards\nYou reached:Level " + payload.optInt("level", 1) }
                     val peerId = "hurry_system_official"
                     val chatKey = "chat_" + accountId + "_" + peerId
                     val history = org.json.JSONArray(indexDb.loadChat(chatKey) ?: "[]")
@@ -488,14 +494,16 @@ fun PrivateMessageInboxSync() {
                         val unreadPrefs = context.getSharedPreferences("zyora_unread_messages", Context.MODE_PRIVATE)
                         val unreadKey = "unread_" + accountId + "_" + peerId
                         unreadPrefs.edit().putInt(unreadKey, unreadPrefs.getInt(unreadKey, 0) + 1).apply()
-                        refreshTotalUnreadCount(context, accountId)
-                        ZyoraMessageBannerState.current = ZyoraIncomingMessageBanner(
-                            messageId = messageId,
-                            senderId = peerId,
-                            senderName = "Zyora System",
-                            senderAvatar = "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/file_00000000a66881f8aa9e15d2fe2b9a0c.png",
-                            messageText = body
-                        )
+                        withContext(Dispatchers.Main.immediate) {
+                            refreshTotalUnreadCount(context, accountId)
+                            ZyoraMessageBannerState.current = ZyoraIncomingMessageBanner(
+                                messageId = messageId,
+                                senderId = peerId,
+                                senderName = "Zyora System",
+                                senderAvatar = "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/file_00000000a66881f8aa9e15d2fe2b9a0c.png",
+                                messageText = body
+                            )
+                        }
                     }
                     val timestamp = payload.optLong("timestamp", System.currentTimeMillis())
                     val saved = JSONObject().put("peerId", peerId).put("peerName", "Zyora System")
@@ -512,6 +520,7 @@ fun PrivateMessageInboxSync() {
         socket.on(Socket.EVENT_CONNECT) { socket.emit("register", JSONObject().put("userId", authUid).put("accountId", accountId).put("deviceName", "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}")) }
         socket.connect()
         onDispose {
+            inboxScope.cancel()
             socket.off("private_message", incoming); socket.off("private_message_sent", sent); socket.off("zyora_system_message", levelRewardMessage)
             socket.disconnect(); socket.close()
         }
