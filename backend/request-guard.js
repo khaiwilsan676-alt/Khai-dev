@@ -40,6 +40,11 @@ function createRateLimiter({ limit = 240, windowMs = 60_000, maxKeys = 10_000, n
     }
 
     if (entry.count > limit) {
+      const retryAfterSeconds = Math.max(
+        1,
+        Math.ceil((entry.startedAt + windowMs - timestamp) / 1000)
+      );
+      res.setHeader?.("Retry-After", String(retryAfterSeconds));
       return res.status(429).json({ error: "Too many requests" });
     }
     return next();
