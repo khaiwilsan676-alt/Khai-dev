@@ -1238,7 +1238,7 @@ fun RoomPage(
                 TargetUser(uid = firebaseUid, id = accountId, accountId = accountId)
             )
             if (profile != null) {
-                val remoteLevel = zyoraPublicLevel(profile).coerceIn(1, 100)
+                val remoteLevel = zyoraPublicLevel(profile).coerceIn(0, 100)
                 val remoteExp = zyoraLevelExp(profile)
                 val resolvedLevel = maxOf(canonicalOwnLevel.get(), remoteLevel).coerceIn(1, 100)
                 canonicalOwnLevel.set(resolvedLevel)
@@ -2094,7 +2094,7 @@ fun RoomPage(
             // Join the room immediately after the WebSocket handshake. Profile cache
             // persistence is useful metadata work, but must never sit on the critical
             // room-entry path and delay the authoritative seat/presence snapshots.
-            val joinPayload = JSONObject().put("roomId",roomId).put("userId",currentUser.uid.ifBlank{currentUser.id.ifBlank{accountId}}).put("accountId",accountId).put("roomOwnerId",roomOwner.uid.ifBlank{roomOwner.id.ifBlank{roomOwner.accountId.ifBlank{roomId}}}).put("name",latestRoomDisplayName).put("dp",latestRoomDisplayImage).put("roomName",latestRoomName).put("roomImage",latestRoomImage).put("level", maxOf(canonicalOwnLevel.get(), roomAuthPrefs.getInt("level", 1))).put("suppressEntry", joinMessageSent)
+            val joinPayload = JSONObject().put("roomId",roomId).put("userId",currentUser.uid.ifBlank{currentUser.id.ifBlank{accountId}}).put("accountId",accountId).put("roomOwnerId",roomOwner.uid.ifBlank{roomOwner.id.ifBlank{roomOwner.accountId.ifBlank{roomId}}}).put("name",latestRoomDisplayName).put("dp",latestRoomDisplayImage).put("roomName",latestRoomName).put("roomImage",latestRoomImage).put("level", maxOf(canonicalOwnLevel.get(), roomAuthPrefs.getInt("level", 0))).put("suppressEntry", joinMessageSent)
             roomSocket.emit("room_join",joinPayload)
             roomIoScope.launch {
                 runCatching {
@@ -2829,7 +2829,7 @@ Column(Modifier.fillMaxSize()) { // REMOVED imePadding() FROM HERE TO PREVENT TO
                                         val messageId="$accountId-$createdAt"
                                         val mentions=pendingMentions.filter { text.contains("@${it.name}") }
                                         val liveOwnLevel = backendRoomUsers.firstOrNull { it.accountId == accountId }?.level ?: 1
-                                         val cachedOwnLevel = appContext.getSharedPreferences("hurry_auth", android.content.Context.MODE_PRIVATE).getInt("level", 1)
+                                         val cachedOwnLevel = appContext.getSharedPreferences("hurry_auth", android.content.Context.MODE_PRIVATE).getInt("level", 0)
                                          val outgoingLevel = maxOf(liveOwnLevel, cachedOwnLevel).coerceIn(1, 100)
                                          val outgoing=NativeRoomMessage(messageId,text,roomDisplayName,roomDisplayImage,accountId,createdAt,"message",mentions,senderLevel = outgoingLevel)
                                         messages.add(outgoing)
