@@ -1782,12 +1782,14 @@ fun StorePage(onBack: () -> Unit = {}, initialView: String = "store", userId: St
             if (sendItem != null && searchQuery.trim() == query) giftSearchUsers.addAll(found)
         }
     }
-    // Refresh only the Bag countdown once per second; Store cards stay unchanged.
+    // Bag labels display days and hours, so a one-minute tick is sufficient.
+    // Exact expiry removal is handled independently by the expiry scheduler below.
+    // Avoid a 1-second state update that recomposes the full Bag grid unnecessarily.
     LaunchedEffect(currentView) {
         if (currentView == "bag") {
             while (true) {
                 clockNow = System.currentTimeMillis()
-                delay(1000L)
+                delay(60_000L)
             }
         }
     }
