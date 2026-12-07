@@ -1808,8 +1808,11 @@ fun StorePage(onBack: () -> Unit = {}, initialView: String = "store", userId: St
             delay((nextExpiry - now).coerceAtLeast(1L))
         }
     }
-    // Reload the authoritative inventory whenever the user changes Store/Bag category.
-    LaunchedEffect(storeUserId, storeInventoryUserId, currentView, activeTab) {
+    // Load the authoritative inventory once per signed-in account. Store/Bag view and
+    // category switches are local presentation changes; re-fetching here caused a
+    // full inventory + wallet round-trip on every tab tap and made the Store feel slow.
+    // Purchases and equip actions update the in-memory snapshot from server responses.
+    LaunchedEffect(storeUserId, storeInventoryUserId) {
         if (storeUserId.isBlank() || storeInventoryUserId.isBlank()) return@LaunchedEffect
         withContext(Dispatchers.IO) {
             runCatching {
