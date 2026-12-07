@@ -847,6 +847,8 @@ fun PublicProfileScreen(
                     NativeAvatarFrameOverlay(
                         userId = targetUser?.accountId?.takeIf { it.isNotBlank() } ?: targetUser?.uid?.takeIf { it.isNotBlank() } ?: targetUser?.id.orEmpty(),
                         modifier = Modifier.align(Alignment.BottomStart).padding(start = 16.dp).offset(y = (-27).dp).size(90.dp),
+                        officialHostSizeAdjustment = 3.dp,
+                        officialHostOffsetY = 3.dp,
                         gemshineOffsetX = (-2).dp, gemshineOffsetY = 0.dp,
                         gemshineSizeAdjustment = 5.dp,
                         loveBeatSizeAdjustment = 5.dp,
