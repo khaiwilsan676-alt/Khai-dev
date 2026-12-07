@@ -1381,22 +1381,32 @@ fun NativeAvatarFrameOverlay(
             val frameId = selected.optString("itemId", "")
             val frameMute = frameId == "a8"
             val videoUrl = if (video.startsWith("http://", true) || video.startsWith("https://", true)) video else nativeStoreAssetUrl(NativeStoreItem(frameId, "", "", "Avatar Frame", 0, 0, ""), video)
-            StoreVideoPreview(
-                url = videoUrl,
-                modifier = modifier.graphicsLayer {
-                    // Frame must visibly extend beyond the avatar, not sit inside its bounds.
-                    scaleX = 1.28f
-                    scaleY = 1.28f
-                    translationY = -5.dp.toPx()
-                },
-                pause = false,
-                topFade = 0f,
-                bottomFade = 0f,
-                removeGreenScreen = true,
-                removeBlackBackground = true,
-                mute = frameMute,
-                cacheVideo = true
-            )
+            val frameModifier = modifier.graphicsLayer {
+                // Frame must visibly extend beyond the avatar, not sit inside its bounds.
+                scaleX = 1.28f
+                scaleY = 1.28f
+                translationY = -5.dp.toPx()
+            }
+            val isFamilyRewardFrame = frameId in setOf("fr1f", "fr2f", "fr3f", "fr410f") ||
+                selected.optString("type").equals("Family Reward", ignoreCase = true) ||
+                selected.optString("category").equals("Family Reward", ignoreCase = true)
+            if (isFamilyRewardFrame) {
+                // Reuse the exact Family page GL black-key shader (peak brightness 0.06–0.24).
+                FamilyBlackKeyVideo(url = videoUrl, modifier = frameModifier)
+            } else {
+                // Store's own green-screen removal remains the source of truth for normal frames.
+                StoreVideoPreview(
+                    url = videoUrl,
+                    modifier = frameModifier,
+                    pause = false,
+                    topFade = 0f,
+                    bottomFade = 0f,
+                    removeGreenScreen = true,
+                    removeBlackBackground = false,
+                    mute = frameMute,
+                    cacheVideo = true
+                )
+            }
         } else {
             val image = selected.optString("image", selectedItem?.image.orEmpty()).ifBlank { selectedItem?.image.orEmpty() }
             if (image.isNotBlank()) AsyncImage(model = nativeStoreAssetUrl(NativeStoreItem(selected.optString("itemId"), "", "", "Avatar Frame", 0, 0, ""), image), contentDescription = "Equipped avatar frame", modifier = modifier.graphicsLayer {
