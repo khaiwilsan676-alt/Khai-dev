@@ -787,30 +787,6 @@ fun SellerCenter(
                             color = SellerText
                         )
                     }
-
-                    // 5-8. Sales Method, User ID, Amount & Transfer Button
-                    SellerRechargeFormSection(
-                        userId = userId,
-                        balance = balance,
-                        onBalanceUpdated = { updated ->
-                            balance = updated
-                            walletCachePrefs.edit().putLong("balance_$userId", updated)
-                                .putLong("last_sync_$userId", System.currentTimeMillis()).apply()
-                        },
-                        targetId = targetId,
-                        onTargetIdChange = { targetId = it },
-                        amount = amount,
-                        onAmountChange = { amount = it },
-                        selectedUser = selectedUser,
-                        onSelectedUserChange = { selectedUser = it },
-                        isChecking = isChecking,
-                        onIsCheckingChange = { isChecking = it },
-                        isTransferring = isTransferring,
-                        onIsTransferringChange = { isTransferring = it },
-                        statusMessage = statusMessage,
-                        onStatusMessageChange = { statusMessage = it },
-                        scope = scope
-                    )
                 }
             }
         }
