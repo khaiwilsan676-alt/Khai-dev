@@ -214,7 +214,7 @@ data class RoomPageOwner(val id:String="",val uid:String="",val accountId:String
 data class RoomPageCurrentUser(val id:String="",val uid:String="",val accountId:String="",val name:String="User",val image:String="")
 data class NativeRoomSeat(val number:Int,val occupied:Boolean=false,val locked:Boolean=false,val muted:Boolean=false,val selfMuted:Boolean=false,val speaking:Boolean=false,val userName:String="",val userImage:String="",val accountId:String="",val gifSrc:String="",val gifTimestamp:Long=0L,val gifDurationMs:Long=5000L,val gifScale:Float=0.8f)
 data class NativeMention(val accountId: String, val name: String)
-data class NativeRoomMessage(val id:String,val text:String,val sender:String,val senderImage:String,val senderAccountId:String="",val timestamp:Long=System.currentTimeMillis(),val type:String="message",val mentions: List<NativeMention> = emptyList(),val imageUrl:String="",val giftName:String="",val giftMultiplier:Int=1,val giftWinAmount:Long=0L,val senderLevel:Int=1)
+data class NativeRoomMessage(val id:String,val text:String,val sender:String,val senderImage:String,val senderAccountId:String="",val timestamp:Long=System.currentTimeMillis(),val type:String="message",val mentions: List<NativeMention> = emptyList(),val imageUrl:String="",val giftName:String="",val giftMultiplier:Int=1,val giftWinAmount:Long=0L,val senderLevel:Int=0)
 data class NativeEntryToast(val id:String,val name:String,val image:String,val vehicleVideo:String="",val accountId:String="",val vehicleItemId:String="")
 data class NativeRoomKickNotice(val id:String,val targetName:String,val targetImage:String,val actorName:String,val actorImage:String,val actorRole:String,val timestamp:Long=System.currentTimeMillis())
 
@@ -248,7 +248,7 @@ fun RoomPage(
     }
     val canonicalOwnLevel = remember(accountId) {
         val cachedLevel = maxOf(
-            roomAuthPrefs.getInt("level", 1).coerceIn(1, 100),
+            roomAuthPrefs.getInt("level", 0).coerceIn(0, 100),
             zyoraLevelProgress(cachedLevelExp).level
         )
         java.util.concurrent.atomic.AtomicInteger(cachedLevel)
@@ -1149,9 +1149,9 @@ fun RoomPage(
                 if (!imageUrl.isNullOrBlank() && activeRoomSocket?.connected() == true) {
                     val createdAt = System.currentTimeMillis()
                     val imageLevel = maxOf(
-                        backendRoomUsers.firstOrNull { it.accountId == accountId }?.level ?: 1,
-                        appContext.getSharedPreferences("hurry_auth", android.content.Context.MODE_PRIVATE).getInt("level", 1)
-                    ).coerceIn(1, 100)
+                        backendRoomUsers.firstOrNull { it.accountId == accountId }?.level ?: 0,
+                        appContext.getSharedPreferences("hurry_auth", android.content.Context.MODE_PRIVATE).getInt("level", 0)
+                    ).coerceIn(0, 100)
                     val imageMessage = NativeRoomMessage(
                         id = messageId, text = "📷 Image", sender = roomDisplayName,
                         senderImage = roomDisplayImage, senderAccountId = accountId,
@@ -1281,9 +1281,9 @@ fun RoomPage(
                     val user = usersJson.optJSONObject(index) ?: continue
                     val userId = user.optString("accountId", user.optString("userId"))
                     if (userId.isNotBlank()) {
-                        val incomingLevel = user.optInt("level", 1).coerceIn(1, 100)
+                        val incomingLevel = user.optInt("level", 0).coerceIn(0, 100)
                         val liveLevel = if (userId == accountId) {
-                            val preserved = maxOf(incomingLevel, canonicalOwnLevel.get(), roomAuthPrefs.getInt("level", 1))
+                            val preserved = maxOf(incomingLevel, canonicalOwnLevel.get(), roomAuthPrefs.getInt("level", 0))
                                 .coerceIn(1, 100)
                             canonicalOwnLevel.set(preserved)
                             roomAuthPrefs.edit().putInt("level", preserved).apply()
@@ -1333,9 +1333,9 @@ fun RoomPage(
                 }
                 val mentionJson = payload.optJSONArray("mentions") ?: JSONArray()
                 val parsedMentions = (0 until mentionJson.length()).mapNotNull { index -> mentionJson.optJSONObject(index)?.let { mention -> val targetId = mention.optString("accountId").trim(); val targetName = mention.optString("name").trim(); if (targetId.isNotBlank() && targetName.isNotBlank()) NativeMention(targetId, targetName) else null } }
-                val rosterSenderLevel = backendRoomUsers.firstOrNull { it.accountId == senderId }?.level ?: 1
-                val selfKnownLevel = if (senderId == accountId) canonicalOwnLevel.get() else 1
-                val payloadSenderLevel = payload.optInt("senderLevel", 1).coerceIn(1, 100)
+                val rosterSenderLevel = backendRoomUsers.firstOrNull { it.accountId == senderId }?.level ?: 0
+                val selfKnownLevel = if (senderId == accountId) canonicalOwnLevel.get() else 0
+                val payloadSenderLevel = payload.optInt("senderLevel", 0).coerceIn(0, 100)
                 // A stale senderLevel=1 in a chat event must not hide a newer
                 // canonical room-roster level already loaded for this member.
                 val message=NativeRoomMessage(id,payload.optString("text",""),sender,image,senderId,payload.optLong("createdAt",System.currentTimeMillis()),type,parsedMentions,payload.optString("imageUrl"), senderLevel = maxOf(payloadSenderLevel, rosterSenderLevel, selfKnownLevel).coerceIn(1, 100))
@@ -1364,8 +1364,8 @@ fun RoomPage(
                                     accountId = senderId
                                 )
                             )
-                            val resolvedLevel = levelProfile?.let { zyoraPublicLevel(it) } ?: 1
-                            if (resolvedLevel > 1) mainHandler.post {
+                            val resolvedLevel = levelProfile?.let { zyoraPublicLevel(it) } ?: 0
+                            if (resolvedLevel > 0) mainHandler.post {
                                 val rowIndex = messages.indexOfFirst { it.id == id }
                                 if (rowIndex >= 0) messages[rowIndex] = messages[rowIndex].copy(
                                     senderLevel = maxOf(messages[rowIndex].senderLevel, resolvedLevel).coerceIn(1, 100)
