@@ -424,7 +424,8 @@ fun RoomProfile(
                                     model = zyoraLevelBadgeAsset(roomProfileLevel).fullUrl(),
                                     contentDescription = "Level",
                                     modifier = Modifier.height(22.dp),
-                                    contentScale = ContentScale.Fit
+                                    contentScale = ContentScale.Fit,
+                                    colorFilter = zyoraLevelColorFilter(roomProfileLevel)
                                 )
                                 Text(
                                     text = "Lv." + roomProfileLevel,
