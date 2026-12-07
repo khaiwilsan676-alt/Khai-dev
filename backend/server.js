@@ -442,17 +442,22 @@ function roomLevelFromProfile(profile, fallback = 1) {
   };
   const readExplicitLevel = (value) => {
     if (!value || typeof value !== "object") return null;
-    for (const key of ["level", "userLevel", "lv"]) {
-      const level = Number(value[key]);
-      if (Number.isFinite(level) && level >= 1 && level <= 100 && value[key] !== null && value[key] !== "") {
-        return Math.floor(level);
-      }
-    }
-    for (const key of ["profile", "userData", "stats"]) {
-      const nested = readExplicitLevel(value[key]);
-      if (nested !== null) return nested;
-    }
-    return null;
+    // Legacy MongoDB rows may contain conflicting aliases (for example
+    // level=1 and userLevel=16). Inspect every valid alias and nested profile;
+    // never let the first low/default field mask the account's real level.
+    const directLevels = ["level", "userLevel", "lv"]
+      .map((key) => {
+        const raw = value[key];
+        const level = Number(raw);
+        return Number.isFinite(level) && level >= 1 && level <= 100 &&
+          raw !== null && raw !== "" ? Math.floor(level) : null;
+      })
+      .filter((level) => level !== null);
+    const nestedLevels = ["profile", "userData", "stats"]
+      .map((key) => readExplicitLevel(value[key]))
+      .filter((level) => level !== null);
+    const candidates = [...directLevels, ...nestedLevels];
+    return candidates.length ? Math.max(...candidates) : null;
   };
   const explicitLevel = readExplicitLevel(profile);
   const totalExp = readExp(profile);
