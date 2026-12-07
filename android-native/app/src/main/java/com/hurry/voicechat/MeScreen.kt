@@ -818,9 +818,9 @@ private fun MeMenuIcon(type: MeIconType) {
                         modifier = Modifier.padding(end = 8.dp),
                         contentAlignment = Alignment.CenterEnd // Yaha se text right side shift ho jayega image ke andar
                     ) {
-                        Image(
-                            painter = painterResource(R.drawable.wp_img_20261028_004355),
-                            contentDescription = null,
+                        AsyncImage(
+                            model = RAW_ME + zyoraLevelTierBadge(level),
+                            contentDescription = "Level $level badge",
                             modifier = Modifier.height(25.dp),
                             contentScale = ContentScale.Fit
                         )
