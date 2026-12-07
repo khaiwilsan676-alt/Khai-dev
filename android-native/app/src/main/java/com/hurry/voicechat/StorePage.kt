@@ -48,7 +48,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -1382,25 +1381,11 @@ fun NativeAvatarFrameOverlay(
             val frameId = selected.optString("itemId", "")
             val frameMute = frameId == "a8"
             val videoUrl = if (video.startsWith("http://", true) || video.startsWith("https://", true)) video else nativeStoreAssetUrl(NativeStoreItem(frameId, "", "", "Avatar Frame", 0, 0, ""), video)
-            // Measure the video at its final displayed size instead of scaling a
-            // smaller 84dp TextureView afterwards. Post-render graphicsLayer scaling
-            // enlarged the already-rendered video and softened its edges on profiles.
-            // This keeps the same 1.28x frame footprint and vertical placement while
-            // giving TextureView the full output dimensions used by the Store preview.
-            val frameModifier = modifier.layout { measurable, constraints ->
-                val baseWidth = constraints.maxWidth
-                val baseHeight = constraints.maxHeight
-                val targetWidth = (baseWidth * 1.28f).roundToInt().coerceAtLeast(1)
-                val targetHeight = (baseHeight * 1.28f).roundToInt().coerceAtLeast(1)
-                val placeable = measurable.measure(
-                    androidx.compose.ui.unit.Constraints.fixed(targetWidth, targetHeight)
-                )
-                layout(baseWidth, baseHeight) {
-                    placeable.place(
-                        x = (baseWidth - targetWidth) / 2,
-                        y = (baseHeight - targetHeight) / 2 - 5.dp.roundToPx()
-                    )
-                }
+            val frameModifier = modifier.graphicsLayer {
+                // Frame must visibly extend beyond the avatar, not sit inside its bounds.
+                scaleX = 1.28f
+                scaleY = 1.28f
+                translationY = -5.dp.toPx()
             }
             val isFamilyRewardFrame = frameId in setOf("fr1f", "fr2f", "fr3f", "fr410f") ||
                 selected.optString("type").equals("Family Reward", ignoreCase = true) ||
@@ -3031,6 +3016,12 @@ fun StoreVideoPreview(
                     textureView.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
                         override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
                             try {
+                                // Keep the TextureView's layout bounds unchanged, but request a
+                                // denser backing buffer so the profile's existing 1.28x visual
+                                // scale does not magnify a low-resolution surface.
+                                if (width > 0 && height > 0) {
+                                    surface.setDefaultBufferSize(width * 2, height * 2)
+                                }
                                 outputSurface = Surface(surface)
                                 mediaPlayer.setSurface(outputSurface)
                                 mediaPlayer.setDataSource(ctx, Uri.parse(playbackUrl))
