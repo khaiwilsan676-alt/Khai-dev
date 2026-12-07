@@ -78,6 +78,29 @@ import java.util.Locale
 
 private const val RAW_MSG = "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/"
 
+/**
+ * Avoid re-fetching every existing chat peer profile whenever a new conversation
+ * is added to the inbox. A short process-wide throttle keeps the inbox responsive
+ * while still allowing profile photos/names to refresh periodically.
+ */
+private object ChatPeerProfileRefreshThrottle {
+    private const val RETRY_WINDOW_MS = 60_000L
+    private val lastAttemptAt = mutableMapOf<String, Long>()
+
+    @Synchronized
+    fun begin(userId: String, peerId: String, now: Long = System.currentTimeMillis()): Boolean {
+        val key = "$userId:$peerId"
+        val previous = lastAttemptAt[key] ?: 0L
+        if (previous > 0L && now - previous in 0 until RETRY_WINDOW_MS) return false
+        lastAttemptAt[key] = now
+        if (lastAttemptAt.size > 2_000) {
+            val cutoff = now - RETRY_WINDOW_MS
+            lastAttemptAt.entries.removeAll { it.value < cutoff }
+        }
+        return true
+    }
+}
+
 
 private fun containsProhibitedChatText(value: String): Boolean {
     val words = value.lowercase(Locale.ROOT)
@@ -681,6 +704,9 @@ fun MessageScreen(onChat: (String, String, String) -> Unit, embeddedSheet: Boole
             val peerIds = savedConversations.map { it.optString("peerId") }
                 .filter { it.isNotBlank() && !it.startsWith("hurry_") }.distinct()
             peerIds.forEach { peerId ->
+                // Only refresh a peer periodically. Without this guard, adding one
+                // conversation caused every older peer profile to be fetched again.
+                if (!ChatPeerProfileRefreshThrottle.begin(currentUserId, peerId)) return@forEach
                 val profile = fetchLatestChatProfile(peerId) ?: return@forEach
                 val latestName = sequenceOf(
                     profile.optString("name"), profile.optString("displayName"), profile.optString("userName")
