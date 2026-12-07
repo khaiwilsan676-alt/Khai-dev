@@ -83,7 +83,7 @@ internal fun zyoraPublicLevel(profile: JSONObject?): Int {
 
 /** Minimum cumulative EXP represented by an explicit legacy level. */
 internal fun zyoraLevelExpAtStart(level: Int): Long =
-    (1 until level.coerceIn(1, 100)).sumOf { zyoraExpRequiredAtLevel(it) }
+    (1..level.coerceIn(0, 100)).sumOf { zyoraExpRequiredAtLevel(it) }
 
 internal fun zyoraLevelProgress(totalExp: Long): ZyoraLevelProgress {
     var remaining = totalExp.coerceAtLeast(0L)
@@ -116,7 +116,7 @@ internal fun zyoraLevelColorFilter(level: Int): ColorFilter? =
     if (level <= 0) ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) }) else null
 
 internal fun zyoraLevelBadgeAsset(level: Int): String = when (level.coerceIn(0, 100)) {
-    in 1..10 -> "IMG_20261028_004355.png"
+    in 0..10 -> "IMG_20261028_004355.png"
     in 11..20 -> "IMG_20261028_004435.png"
     in 21..30 -> "IMG_20261028_004507.png"
     in 31..40 -> "IMG_20261028_004536.png"
