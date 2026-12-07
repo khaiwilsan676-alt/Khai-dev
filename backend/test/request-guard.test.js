@@ -8,13 +8,15 @@ function invoke(middleware, ip) {
   let nextCalls = 0;
   let statusCode = 200;
   let body;
+  const headers = {};
   const req = { ip, socket: { remoteAddress: ip } };
   const res = {
     status(code) { statusCode = code; return this; },
+    setHeader(name, value) { headers[name.toLowerCase()] = value; },
     json(value) { body = value; return this; }
   };
   middleware(req, res, () => { nextCalls += 1; });
-  return { nextCalls, statusCode, body };
+  return { nextCalls, statusCode, body, headers };
 }
 
 test("allows requests up to the configured limit and rejects the next request", () => {
@@ -25,6 +27,7 @@ test("allows requests up to the configured limit and rejects the next request", 
   const rejected = invoke(limiter, "192.0.2.1");
   assert.equal(rejected.statusCode, 429);
   assert.equal(rejected.body.error, "Too many requests");
+  assert.equal(rejected.headers["retry-after"], "1");
   time += 1000;
   assert.equal(invoke(limiter, "192.0.2.1").nextCalls, 1);
 });
