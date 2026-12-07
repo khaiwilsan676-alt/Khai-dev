@@ -340,7 +340,7 @@ fun RoomInfo(
         val cachedGender = cachedValue(listOf("gender", "sex"))
         val cachedOwnerLevel = cachedValue(listOf("levelExp", "exp")).toLongOrNull()
             ?.let { zyoraLevelProgress(it).level }
-            ?: cachedValue(listOf("level")).toIntOrNull()?.coerceIn(1, 100) ?: 1
+            ?: cachedValue(listOf("level")).toIntOrNull()?.coerceIn(0, 100) ?: 0
 
         withContext(kotlinx.coroutines.Dispatchers.Main) {
             if (!isLogoOwner) {
@@ -743,7 +743,7 @@ private fun MemberRow(
     role: String,
     country: String,
     gender: String = "",
-    level: Int = 1,
+    level: Int = 0,
     vipId: String = "",
     showVipIdBadge: Boolean = false,
     onClick: () -> Unit
