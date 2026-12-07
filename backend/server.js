@@ -3038,7 +3038,7 @@ app.get("/api/rooms/:roomId/contributions", async (req, res) => {
       const current = grouped.get(senderId) || {
         userId: senderId, name: String(record.senderName || "User"),
         image: String(record.senderImage || ""), coins: 0, giftCount: 0,
-        gender: String(record.gender || ""), level: Math.max(1, Number(record.level) || 1),
+        gender: String(record.gender || ""), level: Math.max(0, Number(record.level) || 0),
         aliases: new Set([senderId])
       };
       current.coins += amount;
@@ -3771,7 +3771,7 @@ io.on("connection", (socket) => {
       // after an official account has changed its nickname.
       let roomProfileName = String(name || "").trim();
       let roomProfileImage = String(dp || "").trim();
-    let roomProfileLevel = Math.min(100, Math.max(1, Number(clientLevel) || 1));
+    let roomProfileLevel = Math.min(100, Math.max(0, Number(clientLevel) || 0));
     let roomProfileData = null;
       if (db) {
         try {
@@ -3829,9 +3829,9 @@ io.on("connection", (socket) => {
           existingRoomUser.name = roomProfileName || existingRoomUser.name || "User";
           existingRoomUser.image = roomProfileImage || existingRoomUser.image || "/default-avatar.png";
           existingRoomUser.level = Math.max(
-            1,
-            Math.min(100, Number(existingRoomUser.level) || 1, 100),
-            Math.min(100, Number(roomProfileLevel) || 1)
+            0,
+            Math.min(100, Number(existingRoomUser.level) || 0, 100),
+            Math.min(100, Number(roomProfileLevel) || 0)
           );
           if (roomProfileData) existingRoomUser.profile = roomProfileData;
         }
@@ -4268,7 +4268,7 @@ io.on("connection", (socket) => {
               senderAliases: [...new Set([...senderAliases, canonicalSenderId])],
               senderName: canonicalName, senderImage: canonicalImage,
               gender: String(senderProfile?.gender || senderProfile?.sex || senderUser?.gender || ""),
-              level: Math.max(1, Number(senderProfile?.level || senderProfile?.userLevel || senderUser?.level) || 1),
+              level: Math.max(0, Number(senderProfile?.level ?? senderProfile?.userLevel ?? senderUser?.level) || 0),
               giftName: String(giftName || "Gift").trim().slice(0, 100),
               giftImage: String(giftImage || "").trim().slice(0, 2048),
               giftType: String(giftType || "").slice(0, 40),
