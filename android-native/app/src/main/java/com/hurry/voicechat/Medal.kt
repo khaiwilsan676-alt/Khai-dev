@@ -301,7 +301,7 @@ fun MedalScreen(onBack: () -> Unit) {
     }
 
     // Sirf wahi medals jo rewards me receive hue hain Wear Badge sheet me show honge
-    val wearableMedals = remember(medalUserId, showUnequipped, equippedSlots.toList()) {
+    val wearableMedals = remember(medalUserId, showUnequipped, equippedSlots.toList(), serverMedalInventory) {
         loadReceivedRewardMedals(
             context = context,
             userId = medalUserId,
