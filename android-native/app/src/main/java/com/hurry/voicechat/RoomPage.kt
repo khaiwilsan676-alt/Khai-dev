@@ -1240,7 +1240,7 @@ fun RoomPage(
             if (profile != null) {
                 val remoteLevel = zyoraPublicLevel(profile).coerceIn(0, 100)
                 val remoteExp = zyoraLevelExp(profile)
-                val resolvedLevel = maxOf(canonicalOwnLevel.get(), remoteLevel).coerceIn(1, 100)
+                val resolvedLevel = maxOf(canonicalOwnLevel.get(), remoteLevel).coerceIn(0, 100)
                 canonicalOwnLevel.set(resolvedLevel)
                 mainHandler.post {
                     roomAuthPrefs.edit()
@@ -2659,8 +2659,8 @@ Column(Modifier.fillMaxSize()) { // REMOVED imePadding() FROM HERE TO PREVENT TO
                                         val createdAt=System.currentTimeMillis()
                                         val messageId="$accountId-$createdAt"
                                         val mentions=pendingMentions.filter { text.contains("@${it.name}") }
-                                        val liveOwnLevel = backendRoomUsers.firstOrNull { it.accountId == accountId }?.level ?: 1
-                                        val cachedOwnLevel = roomAuthPrefs.getInt("level", 1)
+                                        val liveOwnLevel = backendRoomUsers.firstOrNull { it.accountId == accountId }?.level ?: 0
+                                        val cachedOwnLevel = roomAuthPrefs.getInt("level", 0)
                                         val outgoingLevel = maxOf(liveOwnLevel, cachedOwnLevel, canonicalOwnLevel.get()).coerceIn(1, 100)
                                         val outgoing=NativeRoomMessage(messageId,text,roomDisplayName,roomDisplayImage,accountId,createdAt,"message",mentions,senderLevel = outgoingLevel)
                                         messages.add(outgoing)
