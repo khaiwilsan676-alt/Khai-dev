@@ -415,10 +415,10 @@ fun RoomProfile(
                                 Text(
                                     text = "Lv." + roomProfileLevel,
                                     color = Color.White,
-                                    fontSize = if (roomProfileLevel >= 10) 9.sp else 10.sp,
+                                    fontSize = if (roomProfileLevel >= 10) 8.sp else 10.sp,
                                     fontWeight = FontWeight.Normal,
                                     modifier = if (roomProfileLevel >= 10) {
-                                        Modifier.offset(x = 1.dp, y = 1.dp).padding(end = 4.dp)
+                                        Modifier.offset(x = 1.dp, y = 0.dp).padding(end = 4.dp)
                                     } else Modifier.padding(end = 4.dp)
                                 )
                             }
