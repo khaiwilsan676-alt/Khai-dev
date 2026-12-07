@@ -328,17 +328,10 @@ fun RoomCupSheet(roomId:String,userId:String,userName:String,userImage:String,on
                                             nested?.optString("sex", "").orEmpty(),
                                             user.gender
                                         ).map(::valid).firstOrNull { it.isNotBlank() }.orEmpty()
-                                        // Generic profile responses may omit level. Resolve the
-                                        // canonical MongoDB level instead of silently displaying Lv.1.
-                                        val levelProfile = runCatching {
-                                            ProfilePersistence.loadLevelProfile(
-                                                TargetUser(id=user.accountId, uid=user.accountId, accountId=user.accountId)
-                                            )
-                                        }.getOrNull()
-                                        val level = levelProfile?.optInt(
-                                            "level",
-                                            levelProfile.optInt("userLevel", levelProfile.optInt("lv", 0))
-                                        ) ?: sequenceOf(
+                                        // Use level already returned with the active-user/profile payload.
+                                        // A second level-profile request for every online user doubled
+                                        // network traffic whenever the Online Users tab was opened.
+                                        val level = sequenceOf(
                                             remote?.optInt("level", 0) ?: 0,
                                             remote?.optInt("userLevel", 0) ?: 0,
                                             remote?.optInt("lv", 0) ?: 0,
