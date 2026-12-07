@@ -69,7 +69,14 @@ class Collection {
     const snapshot = r.status===404
       ? {docs:[],sha:null}
       : (() => { const data=dec(body.content); return {docs:Array.isArray(data.docs)?data.docs:[],sha:body.sha}; })();
-    this.cache = { ...snapshot, loadedAt: now, identifierPrefixIndex: null };
+    // Reuse the expensive numeric prefix index when GitHub confirms that the
+    // collection blob is unchanged. The short document freshness window should
+    // not force an O(N) index rebuild for every search keystroke.
+    const previousCache = this.cache;
+    const identifierPrefixIndex = previousCache && previousCache.sha === snapshot.sha
+      ? previousCache.identifierPrefixIndex
+      : null;
+    this.cache = { ...snapshot, loadedAt: now, identifierPrefixIndex };
     return snapshot;
   }
   async save(docs,sha) {
