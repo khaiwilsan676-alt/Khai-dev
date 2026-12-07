@@ -986,7 +986,7 @@ fun PublicProfileScreen(
                                 color = Color.White,
                                 fontSize = if (publicLevel >= 10) 8.sp else 9.sp,
                                 fontWeight = FontWeight.Normal,
-                                modifier = Modifier.padding(end = if (publicLevel >= 10) 4.dp else 6.dp)
+                                modifier = Modifier.padding(end = if (publicLevel >= 10) 4.dp else 6.dp).offset(y = if (publicLevel >= 10) 1.dp else 0.dp)
                             )
                         }
                         if (hasFamilyMembership) {
