@@ -1392,7 +1392,7 @@ fun NativeAvatarFrameOverlay(
                 pause = false,
                 topFade = 0f,
                 bottomFade = 0f,
-                removeGreenScreen = false,
+                removeGreenScreen = true,
                 removeBlackBackground = true,
                 mute = frameMute,
                 cacheVideo = true
