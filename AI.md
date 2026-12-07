@@ -2358,3 +2358,10 @@ Current documentation does not certify that all historical features are build-, 
 - `android-native/app/src/main/java/com/hurry/voicechat/HomeScreen.kt`: removed the immediate `join()` on the Room database warm-up job. The previous code started the disk read in a coroutine but then waited for it before starting the independent server room refresh, serializing homepage startup despite the parallelization comment.
 - The cache warm-up already checks `NativeRoomMemoryCache.rooms == null` before publishing, so a server snapshot that arrives first remains authoritative and cannot be overwritten by the slower disk result.
 - Verification: source patch committed; native CI compilation is required. Cold-start timing must still be measured on a real device.
+
+
+## 2026-12-07 — Room Cup contributor-level request fan-out
+- `android-native/app/src/main/java/com/hurry/voicechat/Roomcup.kt`: the contribution response's existing level value is now treated as authoritative when present. Individual `/api/level/profile` lookups run only for entries whose contribution payload has no positive level, rather than unconditionally for every leaderboard row and current user on every refresh.
+- Root cause: the sheet added up to 21 serial/concurrent profile HTTP requests to every contribution refresh, despite the contribution payload already containing level fields. This inflated network work and could delay Room Cup rendering on slow connections / older devices.
+- Preserved the existing API contract, display, polling interval, socket event, and fallback-to-profile behavior when the contribution response omits level.
+- Status: **Implemented in repository**. Native APK CI, real-device Room Cup level accuracy, and backend payload coverage still require verification. This is a targeted fix, not a completed app-wide performance audit.
