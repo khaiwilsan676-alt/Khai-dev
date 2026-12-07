@@ -282,8 +282,10 @@ fun HomeScreen(
     // Homepage room cards are driven only by the server's live Socket.IO presence.
     // A full server snapshot is sent immediately after register and refreshed on every
     // room join/leave/disconnect; never infer online members from Room DB or cache.
-    LaunchedEffect(mine, checkInUserId, selectedTab) {
-        if (selectedTab != HurryTab.HOME || mine || checkInUserId.isBlank()) {
+    // Keep the live-presence socket connected while Home is retained off-screen.
+    // Re-keying by selectedTab disconnected it, cleared counts, then reconnected on return.
+    LaunchedEffect(mine, checkInUserId) {
+        if (mine || checkInUserId.isBlank()) {
             NativeRoomMemoryCache.liveRoomCounts = emptyMap()
             return@LaunchedEffect
         }
@@ -447,8 +449,10 @@ fun HomeScreen(
     }
 
 
-    LaunchedEffect(mine, checkInUserId, selectedTab) {
-        if (selectedTab != HurryTab.HOME || mine || checkInUserId.isBlank()) return@LaunchedEffect
+    // Keep room synchronization alive while this retained HomeScreen is behind other tabs.
+    // selectedTab here used to cancel/restart the room polling loop on every tab switch.
+    LaunchedEffect(mine, checkInUserId) {
+        if (mine || checkInUserId.isBlank()) return@LaunchedEffect
         // Warm Room DB immediately after the first frame; never hold homepage room data
         // behind an artificial delay. The memory/Room snapshot renders as soon as ready.
         withFrameNanos { }
