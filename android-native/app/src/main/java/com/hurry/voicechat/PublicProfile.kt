@@ -470,15 +470,24 @@ fun PublicProfileScreen(
     }
 
     LaunchedEffect(profileRequestTarget?.uid, profileRequestTarget?.id, profileRequestTarget?.accountId, profileCacheKey, profileRefreshTick) {
-        // Always fetch the latest public profile from the main server on open and every 15 seconds.
-        val remote = ProfilePersistence.load(profileRequestTarget)
+        // Fetch independent server snapshots concurrently. Serial requests made every
+        // time this screen is opened multiplied backend latency and made the profile
+        // appear to reload repeatedly when returning from Me.
+        val profileRequest = kotlinx.coroutines.async { ProfilePersistence.load(profileRequestTarget) }
+        val levelRequest = kotlinx.coroutines.async {
+            runCatching { ProfilePersistence.loadLevelProfile(profileRequestTarget) }.getOrNull()
+        }
+        val familyRequest = kotlinx.coroutines.async {
+            if (!isOtherUser) runCatching { FamilyProfileApi.mine() }.getOrNull() else null
+        }
+        val remote = profileRequest.await()
         // Level progress is stored/read through the dedicated MongoDB level endpoint.
         // /api/users may omit these fields, so relying on that response alone silently
         // forces every public profile to display Lv.1.
-        val levelSnapshot = runCatching { ProfilePersistence.loadLevelProfile(profileRequestTarget) }.getOrNull()
+        val levelSnapshot = levelRequest.await()
         // Resolve the signed-in member once and keep this authoritative Family snapshot
         // through the remainder of the profile merge; later legacy checks must not clear it.
-        val ownFamilySnapshot = if (!isOtherUser) runCatching { FamilyProfileApi.mine() }.getOrNull() else null
+        val ownFamilySnapshot = familyRequest.await()
         // Restore membership from MongoDB even if the public profile family fields were deleted.
         ownFamilySnapshot?.let { myFamily ->
             if (myFamily.id.isNotBlank()) {
