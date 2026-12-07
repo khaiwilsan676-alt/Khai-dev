@@ -38,7 +38,7 @@ import java.util.TimeZone
 import io.socket.client.Socket
 import io.socket.emitter.Emitter
 
-private data class CupEntry(val id:String,val name:String,val image:String,val coins:Long,val rank:Int,val level:Int=1,val gender:String="",val giftCount:Long=0L)
+private data class CupEntry(val id:String,val name:String,val image:String,val coins:Long,val rank:Int,val level:Int=0,val gender:String="",val giftCount:Long=0L)
 
 private fun formatCupCoins(value: Long): String {
     val amount = value.coerceAtLeast(0L).toDouble()
@@ -178,7 +178,7 @@ fun RoomCupSheet(roomId:String,userId:String,userName:String,userImage:String,on
                             firstNonBlank("image", "dp", "avatar", "avatarUrl", "photoURL", "photoUrl", "profileImage", "imageUrl"),
                             o.optLong("coins", o.optLong("amount", 0L)),
                             o.optInt("rank"),
-                            o.optInt("level", o.optInt("userLevel", o.optInt("lv", 1))).coerceAtLeast(1),
+                            o.optInt("level", o.optInt("userLevel", o.optInt("lv", 0))).coerceAtLeast(0),
                             firstNonBlank("gender", "sex"),
                             o.optLong("giftCount", o.optLong("count", o.optLong("quantity", 0L)))
                         )
@@ -407,7 +407,7 @@ fun RoomCupSheet(roomId:String,userId:String,userName:String,userImage:String,on
                     Column(Modifier.weight(1f).padding(start=10.dp),verticalArrangement=Arrangement.spacedBy(2.dp)) {
                         Text(userName.ifBlank{"User"},color=Color.White,fontSize=14.sp,fontWeight=FontWeight.SemiBold,maxLines=1)
                         Row(verticalAlignment=Alignment.CenterVertically) {
-                            AsyncImage(model="https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/" + zyoraLevelBadgeAsset(mine?.level ?: 1),contentDescription="Level",modifier=Modifier.width(36.dp).height(16.dp),contentScale=ContentScale.FillBounds)
+                            AsyncImage(model="https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/" + zyoraLevelBadgeAsset(mine?.level ?: 0),contentDescription="Level",modifier=Modifier.width(36.dp).height(16.dp),contentScale=ContentScale.FillBounds,colorFilter=zyoraLevelColorFilter(mine?.level ?: 0))
                             // 1dp Right (x=-23.dp se x=-22.dp)
                             Text("Lv." + (mine?.level ?: 1),color=Color.White,fontSize=8.sp,fontWeight=FontWeight.Bold,modifier=Modifier.offset(x=(-22).dp))
                         }
