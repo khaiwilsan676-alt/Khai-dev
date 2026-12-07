@@ -20,7 +20,9 @@ permissions:
 
 concurrency:
   group: zyora-native-2-apk-${{ github.ref }}
-  cancel-in-progress: true
+  # Queue newer commits instead of cancelling an active APK build.
+  # This guarantees the latest main commit eventually gets a complete build.
+  cancel-in-progress: false
 
 jobs:
   build-native-apk:
