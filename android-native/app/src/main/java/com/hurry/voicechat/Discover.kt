@@ -346,12 +346,12 @@ fun DiscoverPage(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.White)
+            .background(Color(0xFFF5F5F5))
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.White)
+                .background(Color(0xFFF5F5F5))
         ) {
             // ═══════════ SAME HOMEPAGE BLUE TOP HEADER & STATUS BAR AREA ═══════════
             Column(
@@ -395,7 +395,7 @@ fun DiscoverPage(
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.White),
+                    .background(Color(0xFFF5F5F5)),
                 contentPadding = PaddingValues(top = 10.dp, bottom = 110.dp)
             ) {
                 items(
