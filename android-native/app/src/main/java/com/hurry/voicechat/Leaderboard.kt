@@ -80,7 +80,8 @@ private fun LeaderboardLevelBadge(level: Int, raw: String) {
             contentDescription = "Level",
             colorFilter = zyoraLevelColorFilter(level),
             contentScale = ContentScale.Fit,
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier.fillMaxSize(),
+            colorFilter = zyoraLevelColorFilter(level)
         )
         Box(
             modifier = Modifier
