@@ -282,8 +282,8 @@ fun HomeScreen(
     // Homepage room cards are driven only by the server's live Socket.IO presence.
     // A full server snapshot is sent immediately after register and refreshed on every
     // room join/leave/disconnect; never infer online members from Room DB or cache.
-    LaunchedEffect(mine, checkInUserId) {
-        if (mine || checkInUserId.isBlank()) {
+    LaunchedEffect(mine, checkInUserId, selectedTab) {
+        if (selectedTab != HurryTab.HOME || mine || checkInUserId.isBlank()) {
             NativeRoomMemoryCache.liveRoomCounts = emptyMap()
             return@LaunchedEffect
         }
@@ -332,8 +332,8 @@ fun HomeScreen(
     }
 
     var followingRooms by remember { mutableStateOf<List<HurryRoom>>(emptyList()) }
-    LaunchedEffect(checkInUserId, mine) {
-        if (!mine || checkInUserId.isBlank()) return@LaunchedEffect
+    LaunchedEffect(checkInUserId, mine, selectedTab) {
+        if (selectedTab != HurryTab.HOME || !mine || checkInUserId.isBlank()) return@LaunchedEffect
         val cacheKey = "home_following_rooms:$checkInUserId"
         val cacheDb = NativeIndexDatabase(context)
         val cachedPayload = withContext(Dispatchers.IO) {
@@ -447,8 +447,8 @@ fun HomeScreen(
     }
 
 
-    LaunchedEffect(mine, checkInUserId) {
-        if (mine || checkInUserId.isBlank()) return@LaunchedEffect
+    LaunchedEffect(mine, checkInUserId, selectedTab) {
+        if (selectedTab != HurryTab.HOME || mine || checkInUserId.isBlank()) return@LaunchedEffect
         // Warm Room DB immediately after the first frame; never hold homepage room data
         // behind an artificial delay. The memory/Room snapshot renders as soon as ready.
         withFrameNanos { }
@@ -578,7 +578,8 @@ fun HomeScreen(
     }
 
     var remoteBanners by remember { mutableStateOf<List<HomeBanner>>(emptyList()) }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(selectedTab) {
+        if (selectedTab != HurryTab.HOME) return@LaunchedEffect
         while (true) {
             HurryApi.fetchHomeBanners()?.let { remoteBanners = it }
             kotlinx.coroutines.delay(60_000L)
@@ -592,7 +593,8 @@ fun HomeScreen(
     // Keep repository homepage banners visible; owner-uploaded banners are additional slides.
     val banners = fallbackBanners + remoteBanners
     val pager = rememberPagerState(pageCount = { banners.size })
-    LaunchedEffect(pager, banners.size) {
+    LaunchedEffect(pager, banners.size, selectedTab) {
+        if (selectedTab != HurryTab.HOME) return@LaunchedEffect
         if (pager.currentPage >= banners.size) pager.scrollToPage(0)
         while (true) {
             kotlinx.coroutines.delay(5_000L)
@@ -600,7 +602,8 @@ fun HomeScreen(
         }
     }
     val dailyTopThreeAvatars = NativeLeaderboardAvatarCache.avatars
-    LaunchedEffect(Unit) {
+    LaunchedEffect(selectedTab) {
+        if (selectedTab != HurryTab.HOME) return@LaunchedEffect
         // Start all three leaderboard avatar requests immediately after the first frame.
         // Existing in-memory avatars remain visible while fresh data is fetched in parallel.
         withFrameNanos { }

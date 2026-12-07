@@ -1691,7 +1691,7 @@ fun NativeOwnedVehicleShowcase(userId: String, onDataLoaded: ((Boolean) -> Unit)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun StorePage(onBack: () -> Unit = {}, initialView: String = "store", userId: String = "") {
+fun StorePage(onBack: () -> Unit = {}, initialView: String = "store", userId: String = "", isActive: Boolean = true) {
     var currentView by remember { mutableStateOf(if (initialView.equals("bag", true)) "bag" else "store") }
     var activeTab by remember { mutableStateOf(if (initialView.equals("bag", true)) "Avatar Frame" else "Vehicle") }
     val appContext = LocalContext.current
@@ -1785,8 +1785,8 @@ fun StorePage(onBack: () -> Unit = {}, initialView: String = "store", userId: St
     // Bag labels display days and hours, so a one-minute tick is sufficient.
     // Exact expiry removal is handled independently by the expiry scheduler below.
     // Avoid a 1-second state update that recomposes the full Bag grid unnecessarily.
-    LaunchedEffect(currentView) {
-        if (currentView == "bag") {
+    LaunchedEffect(currentView, isActive) {
+        if (isActive && currentView == "bag") {
             while (true) {
                 clockNow = System.currentTimeMillis()
                 delay(60_000L)
@@ -1794,7 +1794,8 @@ fun StorePage(onBack: () -> Unit = {}, initialView: String = "store", userId: St
         }
     }
     // Remove expired items from the local Bag as soon as their expiry is reached.
-    LaunchedEffect(expiryById.toMap()) {
+    LaunchedEffect(expiryById.toMap(), isActive) {
+        if (!isActive) return@LaunchedEffect
         while (true) {
             val now = System.currentTimeMillis()
             val expiredIds = expiryById.filterValues { it <= now }.keys.toList()
@@ -1885,8 +1886,8 @@ fun StorePage(onBack: () -> Unit = {}, initialView: String = "store", userId: St
     }
     // Wallet balance stays fresh while avoiding a five-second HTTP poll loop.
     // Purchases/equips still update local state immediately from their server response.
-    LaunchedEffect(storeUserId) {
-        if (storeUserId.isBlank()) return@LaunchedEffect
+    LaunchedEffect(storeUserId, isActive) {
+        if (!isActive || storeUserId.isBlank()) return@LaunchedEffect
         while (true) {
             delay(10_000L)
             val latest = withContext(Dispatchers.IO) {
