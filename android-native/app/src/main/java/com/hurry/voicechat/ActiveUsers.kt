@@ -33,7 +33,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.sync.withPermit
 
-data class ActiveUserNative(val accountId:String,val name:String,val image:String,val country:String="",val level:Int=1,val gender:String="")
+data class ActiveUserNative(val accountId:String,val name:String,val image:String,val country:String="",val level:Int=0,val gender:String="")
 
 // Persist resolved countries locally with no expiry so reopening the sheet or
 // restarting the app does not trigger the same profile lookup again.
@@ -139,7 +139,7 @@ fun ActiveUsers(
         }
         Box(Modifier.height(16.dp).width(36.dp),contentAlignment=Alignment.CenterEnd){
          AsyncImage(model="https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/" + zyoraLevelBadgeAsset(user.level),contentDescription="Level",
-          contentScale=ContentScale.FillBounds,modifier=Modifier.fillMaxSize())
+          contentScale=ContentScale.FillBounds,modifier=Modifier.fillMaxSize(),colorFilter=zyoraLevelColorFilter(user.level))
          Text("Lv." + user.level,color=Color.White,fontSize=8.sp,fontWeight=FontWeight.Bold,modifier=Modifier.offset(x=2.dp,y=(-3).dp).padding(end=5.dp))
         }
        }
