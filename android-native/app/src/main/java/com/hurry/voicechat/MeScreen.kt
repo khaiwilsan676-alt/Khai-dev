@@ -323,7 +323,7 @@ fun MeScreen(onOpen: (String) -> Unit = {}, onPublicProfile: (RoomProfileUser) -
     // Match the shared level system used by the Level page and room/profile UI.
     // Prefer authoritative profile EXP/legacy level, with the last server-refreshed
     // level as a temporary fallback while the profile request is in flight.
-    val displayedLevel = maxOf(zyoraPublicLevel(cachedProfile), prefs.getInt("level", 1)).coerceIn(1, 100)
+    val displayedLevel = maxOf(zyoraPublicLevel(cachedProfile), prefs.getInt("level", 0)).coerceIn(0, 100)
     var profileCountry by remember(uid, cachedProfile) { mutableStateOf(sequenceOf(cachedProfile?.optString("countryName", ""), cachedProfile?.optString("country", ""), cachedProfile?.optString("countryCode", "")).map { it?.trim().orEmpty() }.firstOrNull { it.isNotBlank() && it != "null" }.orEmpty()) }
     // Do not wait for the full profile endpoint (which also aggregates gift history)
     // to decide whether the Seller Center row belongs below Bag.
