@@ -46,7 +46,7 @@ data class RoomUser(
     val age: Int = 0,
     val country: String = "",
     val countryCode: String = "",
-    val level: Int = 1,
+    val level: Int = 0,
     val flag: String = "",
     val bio: String = "",
     val followers: Int = 0,
