@@ -1881,10 +1881,12 @@ fun StorePage(onBack: () -> Unit = {}, initialView: String = "store", userId: St
             }.onFailure { purchaseMessage = it.message ?: "Wallet unavailable" }
         }
     }
+    // Wallet balance stays fresh while avoiding a five-second HTTP poll loop.
+    // Purchases/equips still update local state immediately from their server response.
     LaunchedEffect(storeUserId) {
         if (storeUserId.isBlank()) return@LaunchedEffect
         while (true) {
-            delay(5000L)
+            delay(10_000L)
             val latest = withContext(Dispatchers.IO) {
                 runCatching {
                     val idToken = SocketIOConfig.getFirebaseIdToken() ?: error("Please sign in again.")
