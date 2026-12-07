@@ -3016,12 +3016,6 @@ fun StoreVideoPreview(
                     textureView.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
                         override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
                             try {
-                                // Keep the TextureView's layout bounds unchanged, but request a
-                                // denser backing buffer so the profile's existing 1.28x visual
-                                // scale does not magnify a low-resolution surface.
-                                if (width > 0 && height > 0) {
-                                    surface.setDefaultBufferSize(width * 2, height * 2)
-                                }
                                 outputSurface = Surface(surface)
                                 mediaPlayer.setSurface(outputSurface)
                                 mediaPlayer.setDataSource(ctx, Uri.parse(playbackUrl))
