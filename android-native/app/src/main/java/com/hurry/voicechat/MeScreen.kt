@@ -828,10 +828,10 @@ private fun MeMenuIcon(type: MeIconType) {
                         )
                         Text(
                             text = "Lv.$level",
-                            fontSize = 10.sp, 
-                            fontWeight = FontWeight.Normal, // Text ko normal kar diya
-                            color = Color.White, // White color rakha hai
-                            modifier = Modifier.padding(end = if (level >= 10) 5.dp else 6.dp) // Lv.1-9 unchanged; two-digit levels 1dp right
+                            fontSize = if (level >= 10) 9.sp else 10.sp,
+                            fontWeight = FontWeight.Normal,
+                            color = Color.White,
+                            modifier = if (level >= 10) Modifier.offset(x = 1.dp, y = 1.dp).padding(end = 5.dp) else Modifier.padding(end = 6.dp)
                         )
                     }
                 }
