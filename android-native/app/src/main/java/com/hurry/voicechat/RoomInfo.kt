@@ -41,7 +41,7 @@ import kotlinx.coroutines.withContext
 
 data class RoomInfoOwner(val id:String="",val uid:String="",val accountId:String="",val name:String,val image:String,val vipId:String="",val vipIdBadge:Boolean=false)
 data class RoomInfoData(val roomName:String,val roomDp:String,val roomAnnouncement:String,val roomId:String)
-data class RoomInfoFollower(val accountId:String,val name:String,val image:String,val country:String="",val gender:String="",val level:Int=1)
+data class RoomInfoFollower(val accountId:String,val name:String,val image:String,val country:String="",val gender:String="",val level:Int=0)
 
 @Composable
 fun RoomInfo(
@@ -184,7 +184,7 @@ fun RoomInfo(
     }
     var ownerCountry by remember(roomOwner.accountId) { mutableStateOf("") }
     var ownerGender by remember(roomOwner.accountId) { mutableStateOf("") }
-    var ownerLevel by remember(roomOwner.accountId) { mutableIntStateOf(1) }
+    var ownerLevel by remember(roomOwner.accountId) { mutableIntStateOf(0) }
     val roomOwnerIdentity = roomOwner.accountId.ifBlank { roomOwner.id.ifBlank { roomOwner.uid } }
     var ownerLevelRefreshSignal by remember(roomOwnerIdentity) { mutableIntStateOf(0) }
     DisposableEffect(roomOwnerIdentity) {
@@ -792,7 +792,7 @@ private fun MemberRow(
                 Box(Modifier.height(16.dp).width(36.dp)) {
                     AsyncImage(model="https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/" + zyoraLevelBadgeAsset(level),
                         contentDescription="Level", 
-                        contentScale=ContentScale.FillBounds, modifier=Modifier.fillMaxSize())
+                        contentScale=ContentScale.FillBounds, modifier=Modifier.fillMaxSize(), colorFilter=zyoraLevelColorFilter(level))
                     
                     // Yahan LV.1 kar diya aur offset(1.dp, -3.dp) lagaya (1dp right, 3dp up)
                     Text("Lv." + level, color=Color.White, fontSize=8.sp, fontWeight=FontWeight.Bold,
