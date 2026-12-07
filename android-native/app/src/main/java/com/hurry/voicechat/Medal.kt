@@ -33,8 +33,15 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil3.compose.AsyncImage
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -88,7 +95,8 @@ private fun loadReceivedRewardMedals(
     context: android.content.Context,
     userId: String,
     catalog: List<MedalItem>,
-    equippedImages: List<String?>
+    equippedImages: List<String?>,
+    inventoryItems: JSONArray = JSONArray()
 ): List<MedalItem> {
     val ignoredAssets = (
         TIER_TAB_IMAGES.map { it.removePrefix("/") } + listOf(
@@ -132,8 +140,38 @@ private fun loadReceivedRewardMedals(
         prefs.getStringSet("owned_medals", emptySet()).orEmpty().forEach(::extractFromRaw)
     }
 
-    // Only explicitly granted medal rewards and medal-slot equipped images are eligible.
-    // 2. Jo already equipped hai wo bhi wearable list me rahe
+    // Store inventory is authoritative for owner/family/event medal grants.
+    val inventoryRewards = mutableListOf<MedalItem>()
+    for (index in 0 until inventoryItems.length()) {
+        val item = inventoryItems.optJSONObject(index) ?: continue
+        if (!item.optString("tab").equals("Medal", ignoreCase = true)) continue
+        val expiry = item.optLong("expiresAt", 0L)
+        if (expiry > 0L && expiry <= System.currentTimeMillis()) continue
+        val image = item.optString("image").ifBlank { item.optString("video") }.trim()
+        if (image.isBlank()) continue
+        val itemId = item.optString("itemId").ifBlank { image }
+        inventoryRewards.add(
+            MedalItem(
+                id = "store_medal_$itemId",
+                name = item.optString("name").ifBlank { "Reward Badge" },
+                video = image,
+                previewVideo = item.optString("video").ifBlank { image },
+                stars = item.optInt("stars", 1).coerceAtLeast(1),
+                category = "activity",
+                variant = "black",
+                cardVideoSize = 120,
+                cardVideoTop = 0.5f,
+                sheetVideoSize = 200,
+                sheetVideoTop = 0.5f,
+                tierGroup = null,
+                giftText = "Reward"
+            )
+        )
+        extractFromRaw(itemId)
+        extractFromRaw(image)
+        extractFromRaw(item.optString("video"))
+    }
+    // Keep currently equipped rewards selectable in their existing slot.
     equippedImages.filterNotNull().forEach(::extractFromRaw)
 
     val result = mutableListOf<MedalItem>()
@@ -182,6 +220,9 @@ private fun loadReceivedRewardMedals(
         }
     }
 
+    inventoryRewards.forEach { reward ->
+        if (addedImages.add(reward.video.removePrefix("/"))) result.add(reward)
+    }
     return result
 }
 
@@ -189,9 +230,40 @@ private fun loadReceivedRewardMedals(
 @Composable
 fun MedalScreen(onBack: () -> Unit) {
     val context = LocalContext.current
+    // Match StorePage's canonical inventory identity: Firebase UID first.
     val medalUserId = remember {
         val prefs = context.getSharedPreferences("hurry_auth", android.content.Context.MODE_PRIVATE)
-        prefs.getString("accountId", null)?.takeIf { it.isNotBlank() } ?: prefs.getString("uid", "").orEmpty()
+        prefs.getString("uid", null)?.takeIf { it.isNotBlank() }
+            ?: prefs.getString("accountId", "").orEmpty()
+    }
+    var serverMedalInventory by remember(medalUserId) { mutableStateOf(JSONArray()) }
+    var medalInventoryLoading by remember { mutableStateOf(false) }
+    LaunchedEffect(medalUserId, showUnequipped) {
+        if (!showUnequipped || medalUserId.isBlank()) return@LaunchedEffect
+        medalInventoryLoading = true
+        val latest = withContext(Dispatchers.IO) {
+            runCatching {
+                val encoded = URLEncoder.encode(medalUserId, "UTF-8")
+                val connection = (URL("https://zyora-server-emo9.onrender.com/api/store/inventory/$encoded").openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 10000
+                    readTimeout = 12000
+                    useCaches = false
+                    setRequestProperty("Cache-Control", "no-cache, no-store")
+                    setRequestProperty("Pragma", "no-cache")
+                }
+                try {
+                    val code = connection.responseCode
+                    val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+                    val response = JSONObject(stream.bufferedReader().use { it.readText() })
+                    check(code in 200..299) { response.optString("error", "Medal inventory unavailable") }
+                    response.optJSONArray("items") ?: JSONArray()
+                } finally {
+                    connection.disconnect()
+                }
+            }
+        }
+        latest.onSuccess { serverMedalInventory = it }
+        medalInventoryLoading = false
     }
     var activeTab by remember { mutableStateOf("event") }
     var selectedMedal by remember { mutableStateOf<MedalItem?>(null) }
@@ -234,7 +306,8 @@ fun MedalScreen(onBack: () -> Unit) {
             context = context,
             userId = medalUserId,
             catalog = medals,
-            equippedImages = equippedSlots.toList()
+            equippedImages = equippedSlots.toList(),
+            inventoryItems = serverMedalInventory
         )
     }
 
@@ -585,17 +658,27 @@ fun MedalScreen(onBack: () -> Unit) {
     if (showUnequipped) {
         val currentSlotImage = equippedSlots.getOrNull(activeSlotIndex)
         WearBadgeBottomSheet(
-            selectableMedals = wearableMedals,
+            selectableMedals = wearableMedals.filter { medal ->
+                medal.video == currentSlotImage || equippedSlots.none { it == medal.video }
+            },
             initialSelectedImage = currentSlotImage,
             onSave = { chosenImage ->
                 if (activeSlotIndex in 0 until 10) {
+                    // One medal may occupy only one of the ten slots.
+                    if (chosenImage != null) {
+                        for (index in equippedSlots.indices) {
+                            if (index != activeSlotIndex && equippedSlots[index] == chosenImage) {
+                                equippedSlots[index] = null
+                            }
+                        }
+                    }
                     equippedSlots[activeSlotIndex] = chosenImage
                     val prefs = context.getSharedPreferences("hurry_equipped_badges", android.content.Context.MODE_PRIVATE)
                     prefs.edit().apply {
-                        if (chosenImage == null) {
-                            remove("slot_${medalUserId}_$activeSlotIndex")
-                        } else {
-                            putString("slot_${medalUserId}_$activeSlotIndex", chosenImage)
+                        for (index in equippedSlots.indices) {
+                            val key = "slot_${medalUserId}_$index"
+                            val image = equippedSlots[index]
+                            if (image == null) remove(key) else putString(key, image)
                         }
                     }.apply()
                 }
