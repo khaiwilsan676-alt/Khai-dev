@@ -240,8 +240,8 @@ fun MedalScreen(onBack: () -> Unit) {
     var medalInventoryLoading by remember { mutableStateOf(false) }
     // Declare this state before the effect that observes it.
     var showUnequipped by remember { mutableStateOf(false) }
-    LaunchedEffect(medalUserId, showUnequipped) {
-        if (!showUnequipped || medalUserId.isBlank()) return@LaunchedEffect
+    LaunchedEffect(medalUserId) {
+        if (medalUserId.isBlank()) return@LaunchedEffect
         medalInventoryLoading = true
         val latest = withContext(Dispatchers.IO) {
             runCatching {
