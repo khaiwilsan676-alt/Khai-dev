@@ -474,21 +474,18 @@ fun PublicProfileScreen(
         // Fetch independent server snapshots concurrently. Serial requests made every
         // time this screen is opened multiplied backend latency and made the profile
         // appear to reload repeatedly when returning from Me.
-        val profileRequest = async { ProfilePersistence.load(profileRequestTarget) }
-        val levelRequest = kotlinx.coroutines.async {
-            runCatching { ProfilePersistence.loadLevelProfile(profileRequestTarget) }.getOrNull()
+        val (remote, levelSnapshot, ownFamilySnapshot) = kotlinx.coroutines.coroutineScope {
+            val profileRequest = async { ProfilePersistence.load(profileRequestTarget) }
+            val levelRequest = async {
+                runCatching { ProfilePersistence.loadLevelProfile(profileRequestTarget) }.getOrNull()
+            }
+            val familyRequest = async {
+                if (!isOtherUser) runCatching { FamilyProfileApi.mine() }.getOrNull() else null
+            }
+            Triple(profileRequest.await(), levelRequest.await(), familyRequest.await())
         }
-        val familyRequest = kotlinx.coroutines.async {
-            if (!isOtherUser) runCatching { FamilyProfileApi.mine() }.getOrNull() else null
-        }
-        val remote = profileRequest.await()
-        // Level progress is stored/read through the dedicated MongoDB level endpoint.
-        // /api/users may omit these fields, so relying on that response alone silently
-        // forces every public profile to display Lv.1.
-        val levelSnapshot = levelRequest.await()
-        // Resolve the signed-in member once and keep this authoritative Family snapshot
-        // through the remainder of the profile merge; later legacy checks must not clear it.
-        val ownFamilySnapshot = familyRequest.await()
+        // Profile, level and family snapshots are fetched concurrently in a child scope.
+        // Awaiting the three results above keeps their lifecycle bound to this effect.
         // Restore membership from MongoDB even if the public profile family fields were deleted.
         ownFamilySnapshot?.let { myFamily ->
             if (myFamily.id.isNotBlank()) {
