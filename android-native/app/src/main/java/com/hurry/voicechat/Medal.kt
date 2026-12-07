@@ -230,11 +230,12 @@ private fun loadReceivedRewardMedals(
 @Composable
 fun MedalScreen(onBack: () -> Unit) {
     val context = LocalContext.current
-    // Match StorePage's canonical inventory identity: Firebase UID first.
+    // Store inventory is keyed by the permanent Zyora account ID (same key
+    // used by StorePage for /api/store/inventory/:userId), not Firebase UID.
     val medalUserId = remember {
         val prefs = context.getSharedPreferences("hurry_auth", android.content.Context.MODE_PRIVATE)
-        prefs.getString("uid", null)?.takeIf { it.isNotBlank() }
-            ?: prefs.getString("accountId", "").orEmpty()
+        prefs.getString("accountId", null)?.takeIf { it.isNotBlank() }
+            ?: prefs.getString("uid", "").orEmpty()
     }
     var serverMedalInventory by remember(medalUserId) { mutableStateOf(JSONArray()) }
     var medalInventoryLoading by remember { mutableStateOf(false) }
