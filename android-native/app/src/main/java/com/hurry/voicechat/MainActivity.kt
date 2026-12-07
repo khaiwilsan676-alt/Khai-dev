@@ -726,7 +726,7 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
                     // and Socket.IO listeners to restart on every tap.
                     val tabStateHolder = rememberSaveableStateHolder()
                     Box(Modifier.weight(1f)) {
-                        Box(if (tab == HurryTab.HOME) Modifier.fillMaxSize() else Modifier.size(1.dp).alpha(0f)) {
+                        Box(Modifier.fillMaxSize().offset(x = if (tab == HurryTab.HOME) 0.dp else 10000.dp).alpha(if (tab == HurryTab.HOME) 1f else 0f)) {
                             tabStateHolder.SaveableStateProvider(HurryTab.HOME.name) {
                                 HomeScreen(
                                 languageCode = languageCode,
@@ -814,14 +814,14 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
                             )
                             }
                         }
-                        Box(if (tab == HurryTab.MESSAGE) Modifier.fillMaxSize() else Modifier.size(1.dp).alpha(0f)) {
+                        Box(Modifier.fillMaxSize().offset(x = if (tab == HurryTab.MESSAGE) 0.dp else 10000.dp).alpha(if (tab == HurryTab.MESSAGE) 1f else 0f)) {
                             tabStateHolder.SaveableStateProvider(HurryTab.MESSAGE.name) {
                                 MessageScreen(onChat = { uid, name, image ->
                                 openedChat = Triple(uid, name, image)
                             }, onJoinRoom = { targetRoomId -> tryOpenRoomById(targetRoomId) }, onOpenProfile = { profile -> openedPublicProfile = profile })
                             }
                         }
-                        Box(if (tab == HurryTab.ME) Modifier.fillMaxSize() else Modifier.size(1.dp).alpha(0f)) {
+                        Box(Modifier.fillMaxSize().offset(x = if (tab == HurryTab.ME) 0.dp else 10000.dp).alpha(if (tab == HurryTab.ME) 1f else 0f)) {
                             tabStateHolder.SaveableStateProvider(HurryTab.ME.name) {
                                 when (openedMePage) {
                                 null -> MeScreen(languageCode = languageCode,onOpen = { openedMePage = it }, onPublicProfile = { openedPublicProfile = it })
