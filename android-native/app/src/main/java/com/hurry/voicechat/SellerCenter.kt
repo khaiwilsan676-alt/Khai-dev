@@ -25,7 +25,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -210,27 +209,32 @@ fun SellerCenter(
         }.onFailure { statusMessage = it.message ?: "Could not load wallet" }
     }
 
-    Box(Modifier.fillMaxSize().background(SellerScreenBg)) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(SellerScreenBg)
+            .imePadding()
+    ) {
         Column(Modifier.fillMaxSize()) {
             // Top Header
             Row(
                 Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 SellerBackArrow { if (showingDetails) showingDetails = false else onBack() }
                 Text(
                     if (showingDetails) "Details" else "Coin Seller Center",
                     modifier = Modifier.weight(1f),
-                    fontSize = 19.sp,
+                    fontSize = 18.sp,
                     fontWeight = FontWeight.Bold,
                     color = SellerText,
                     textAlign = TextAlign.Center,
                     letterSpacing = 0.2.sp
                 )
-                Spacer(Modifier.size(38.dp))
+                Spacer(Modifier.size(36.dp))
             }
 
             if (showingDetails) {
@@ -262,7 +266,7 @@ fun SellerCenter(
                         .padding(bottom = 28.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    // Segmented Tab Pill ("Order Type" | "Transfer")
+                    // Segmented Tab Pill ("Order Type" | "Transfer") — no blue line under Order Type
                     Row(
                         Modifier
                             .clip(CircleShape)
@@ -270,26 +274,18 @@ fun SellerCenter(
                             .padding(3.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(
+                        Box(
                             Modifier
                                 .clip(CircleShape)
                                 .background(Color.White)
-                                .padding(horizontal = 20.dp, vertical = 8.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
+                                .padding(horizontal = 20.dp, vertical = 9.dp),
+                            contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 "Order Type",
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = SellerBlue
-                            )
-                            Spacer(Modifier.height(3.dp))
-                            Box(
-                                Modifier
-                                    .width(42.dp)
-                                    .height(2.5.dp)
-                                    .clip(CircleShape)
-                                    .background(SellerBlue)
                             )
                         }
                         Box(
@@ -333,7 +329,6 @@ fun SellerCenter(
                                 )
                                 .border(1.dp, Color(0xFFEBF1FA), RoundedCornerShape(18.dp))
                         ) {
-                            // Subtle blue wave curves matching the Details card image
                             Canvas(Modifier.matchParentSize()) {
                                 val w = size.width
                                 val h = size.height
@@ -360,7 +355,6 @@ fun SellerCenter(
                                     .fillMaxWidth()
                                     .padding(horizontal = 16.dp, vertical = 14.dp)
                             ) {
-                                // Top Pill Badge: "Transfer"
                                 Box(
                                     Modifier
                                         .clip(CircleShape)
@@ -378,7 +372,6 @@ fun SellerCenter(
 
                                 Spacer(Modifier.height(12.dp))
 
-                                // Middle Row: To User + Recipient DP Avatar + Name/ID + Coin & -Amount
                                 Row(
                                     Modifier.fillMaxWidth(),
                                     verticalAlignment = Alignment.CenterVertically
@@ -428,7 +421,6 @@ fun SellerCenter(
 
                                 Spacer(Modifier.height(12.dp))
 
-                                // Bottom Timestamp Row
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     SellerClockIcon()
                                     Spacer(Modifier.width(6.dp))
@@ -446,26 +438,28 @@ fun SellerCenter(
             } else {
                 val canTransfer = selectedUser != null && amount.toLongOrNull()?.let { it > 0 && it <= balance } == true && !isTransferring
 
+                // Non-scrolling main screen fitted cleanly on one screen
                 Column(
                     Modifier
-                        .fillMaxSize()
-                        .verticalScroll(rememberScrollState())
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
                         .padding(horizontal = 16.dp)
-                        .padding(top = 4.dp, bottom = 32.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                        .padding(bottom = 14.dp),
+                    verticalArrangement = Arrangement.SpaceBetween
                 ) {
-                    // 1. Top Profile Card (No avatar border, No crown on right)
+                    // 1. Top Profile Card
                     Box(
                         Modifier
                             .fillMaxWidth()
-                            .shadow(4.dp, RoundedCornerShape(18.dp), ambientColor = Color(0x141E3A8A), spotColor = Color(0x141E3A8A))
-                            .clip(RoundedCornerShape(18.dp))
+                            .shadow(3.dp, RoundedCornerShape(16.dp), ambientColor = Color(0x141E3A8A), spotColor = Color(0x141E3A8A))
+                            .clip(RoundedCornerShape(16.dp))
                             .background(
                                 Brush.horizontalGradient(
                                     listOf(Color.White, Color(0xFFF6FAFF), Color(0xFFEAF2FF))
                                 )
                             )
-                            .border(1.dp, Color(0xFFEBF1FA), RoundedCornerShape(18.dp))
+                            .border(1.dp, Color(0xFFEBF1FA), RoundedCornerShape(16.dp))
                     ) {
                         Canvas(Modifier.matchParentSize()) {
                             val w = size.width
@@ -490,30 +484,30 @@ fun SellerCenter(
                         Row(
                             Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 16.dp),
+                                .padding(horizontal = 14.dp, vertical = 11.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            SellerAvatar(owner.avatar, owner.name, 62)
-                            Spacer(Modifier.width(14.dp))
+                            SellerAvatar(owner.avatar, owner.name, 52)
+                            Spacer(Modifier.width(12.dp))
                             Column {
                                 Text(
                                     owner.name,
-                                    fontSize = 18.sp,
+                                    fontSize = 17.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = SellerText
                                 )
-                                Spacer(Modifier.height(4.dp))
+                                Spacer(Modifier.height(2.dp))
                                 if (owner.idImage.isNotBlank()) {
                                     AsyncImage(
                                         model = owner.idImage,
                                         contentDescription = "Account ID",
-                                        modifier = Modifier.height(22.dp).widthIn(max = 100.dp),
+                                        modifier = Modifier.height(20.dp).widthIn(max = 95.dp),
                                         contentScale = ContentScale.Fit
                                     )
                                 } else {
                                     Text(
                                         "ID: ${owner.accountId}",
-                                        fontSize = 13.sp,
+                                        fontSize = 12.sp,
                                         fontWeight = FontWeight.Medium,
                                         color = SellerMuted
                                     )
@@ -526,46 +520,46 @@ fun SellerCenter(
                     Column(
                         Modifier
                             .fillMaxWidth()
-                            .shadow(3.dp, RoundedCornerShape(16.dp), ambientColor = Color(0x100F172A), spotColor = Color(0x100F172A))
-                            .clip(RoundedCornerShape(16.dp))
+                            .shadow(2.dp, RoundedCornerShape(15.dp), ambientColor = Color(0x100F172A), spotColor = Color(0x100F172A))
+                            .clip(RoundedCornerShape(15.dp))
                             .background(Color.White)
-                            .border(1.dp, SellerLine, RoundedCornerShape(16.dp))
+                            .border(1.dp, SellerLine, RoundedCornerShape(15.dp))
                     ) {
                         Row(
                             Modifier
                                 .fillMaxWidth()
                                 .clickable { showWhatsappDialog = true }
-                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             SellerWhatsappLogo()
-                            Spacer(Modifier.width(12.dp))
+                            Spacer(Modifier.width(10.dp))
                             Text(
                                 "WhatsApp",
-                                fontSize = 15.sp,
+                                fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = SellerText
                             )
                             Spacer(Modifier.weight(1f))
                             Text(
                                 whatsappNumber.ifBlank { "—" },
-                                fontSize = 15.sp,
+                                fontSize = 14.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = SellerText
                             )
-                            Spacer(Modifier.width(6.dp))
+                            Spacer(Modifier.width(4.dp))
                             Icon(
                                 Icons.Filled.KeyboardArrowRight,
                                 contentDescription = null,
                                 tint = SellerMuted,
-                                modifier = Modifier.size(20.dp)
+                                modifier = Modifier.size(19.dp)
                             )
                         }
 
                         Box(
                             Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp)
+                                .padding(horizontal = 14.dp)
                                 .height(1.dp)
                                 .background(SellerLine)
                         )
@@ -574,7 +568,7 @@ fun SellerCenter(
                             Modifier
                                 .fillMaxWidth()
                                 .clickable { showPaymentMethodSheet = true }
-                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             val selectedMethodIcon = sellerPaymentIconUrl(paymentMethod)
@@ -582,14 +576,14 @@ fun SellerCenter(
                                 AsyncImage(
                                     model = selectedMethodIcon,
                                     contentDescription = paymentMethod,
-                                    modifier = Modifier.size(30.dp).clip(CircleShape),
+                                    modifier = Modifier.size(26.dp).clip(CircleShape),
                                     contentScale = ContentScale.Crop
                                 )
-                                Spacer(Modifier.width(12.dp))
+                                Spacer(Modifier.width(10.dp))
                             }
                             Text(
                                 "Payment Method",
-                                fontSize = 15.sp,
+                                fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = SellerText
                             )
@@ -597,7 +591,7 @@ fun SellerCenter(
                             if (paymentMethod.isNotBlank()) {
                                 Text(
                                     paymentMethod,
-                                    fontSize = 14.sp,
+                                    fontSize = 13.sp,
                                     fontWeight = FontWeight.Medium,
                                     color = SellerMuted
                                 )
@@ -607,7 +601,7 @@ fun SellerCenter(
                                 Icons.Filled.KeyboardArrowRight,
                                 contentDescription = null,
                                 tint = SellerMuted,
-                                modifier = Modifier.size(20.dp)
+                                modifier = Modifier.size(19.dp)
                             )
                         }
                     }
@@ -616,31 +610,30 @@ fun SellerCenter(
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .shadow(3.dp, RoundedCornerShape(16.dp), ambientColor = Color(0x100F172A), spotColor = Color(0x100F172A))
-                            .clip(RoundedCornerShape(16.dp))
+                            .shadow(2.dp, RoundedCornerShape(15.dp), ambientColor = Color(0x100F172A), spotColor = Color(0x100F172A))
+                            .clip(RoundedCornerShape(15.dp))
                             .background(Color.White)
-                            .border(1.dp, SellerLine, RoundedCornerShape(16.dp))
-                            .padding(horizontal = 16.dp, vertical = 16.dp),
+                            .border(1.dp, SellerLine, RoundedCornerShape(15.dp))
+                            .padding(horizontal = 14.dp, vertical = 11.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         AsyncImage(
                             model = SellerCoinIconUrl,
                             contentDescription = "Coins",
-                            modifier = Modifier.size(44.dp),
+                            modifier = Modifier.size(38.dp),
                             contentScale = ContentScale.Fit
                         )
-                        Spacer(Modifier.width(12.dp))
+                        Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
                             Text(
                                 "%,d".format(balance),
-                                fontSize = 24.sp,
+                                fontSize = 21.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = SellerText
                             )
-                            Spacer(Modifier.height(2.dp))
                             Text(
                                 "Available Balance",
-                                fontSize = 13.sp,
+                                fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium,
                                 color = SellerMuted
                             )
@@ -648,28 +641,28 @@ fun SellerCenter(
                         Box(
                             Modifier
                                 .width(1.dp)
-                                .height(36.dp)
+                                .height(30.dp)
                                 .background(Color(0xFFE5E7EB))
                         )
-                        Spacer(Modifier.width(14.dp))
+                        Spacer(Modifier.width(12.dp))
                         Row(
                             Modifier
                                 .clip(CircleShape)
                                 .background(SellerSoftBlueBg)
                                 .clickable { showingDetails = true }
-                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                                .padding(horizontal = 12.dp, vertical = 7.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
                                 Icons.Filled.Description,
                                 contentDescription = "Details",
                                 tint = SellerBlue,
-                                modifier = Modifier.size(16.dp)
+                                modifier = Modifier.size(15.dp)
                             )
-                            Spacer(Modifier.width(5.dp))
+                            Spacer(Modifier.width(4.dp))
                             Text(
                                 "Details",
-                                fontSize = 13.sp,
+                                fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = SellerBlue
                             )
@@ -680,16 +673,16 @@ fun SellerCenter(
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .shadow(3.dp, RoundedCornerShape(16.dp), ambientColor = Color(0x100F172A), spotColor = Color(0x100F172A))
-                            .clip(RoundedCornerShape(16.dp))
+                            .shadow(2.dp, RoundedCornerShape(15.dp), ambientColor = Color(0x100F172A), spotColor = Color(0x100F172A))
+                            .clip(RoundedCornerShape(15.dp))
                             .background(Color.White)
-                            .border(1.dp, SellerLine, RoundedCornerShape(16.dp))
-                            .padding(horizontal = 16.dp, vertical = 15.dp),
+                            .border(1.dp, SellerLine, RoundedCornerShape(15.dp))
+                            .padding(horizontal = 14.dp, vertical = 11.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
                             "Total Balance:",
-                            fontSize = 15.sp,
+                            fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,
                             color = SellerText
                         )
@@ -697,13 +690,13 @@ fun SellerCenter(
                         AsyncImage(
                             model = SellerCoinIconUrl,
                             contentDescription = "Coins",
-                            modifier = Modifier.size(22.dp),
+                            modifier = Modifier.size(20.dp),
                             contentScale = ContentScale.Fit
                         )
-                        Spacer(Modifier.width(6.dp))
+                        Spacer(Modifier.width(5.dp))
                         Text(
                             "%,d".format(balance),
-                            fontSize = 15.sp,
+                            fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,
                             color = SellerText
                         )
@@ -713,37 +706,37 @@ fun SellerCenter(
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .shadow(3.dp, RoundedCornerShape(16.dp), ambientColor = Color(0x100F172A), spotColor = Color(0x100F172A))
-                            .clip(RoundedCornerShape(16.dp))
+                            .shadow(2.dp, RoundedCornerShape(15.dp), ambientColor = Color(0x100F172A), spotColor = Color(0x100F172A))
+                            .clip(RoundedCornerShape(15.dp))
                             .background(Color.White)
-                            .border(1.dp, SellerLine, RoundedCornerShape(16.dp))
-                            .padding(horizontal = 16.dp, vertical = 15.dp),
+                            .border(1.dp, SellerLine, RoundedCornerShape(15.dp))
+                            .padding(horizontal = 14.dp, vertical = 11.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
                             "Sales method:",
-                            fontSize = 15.sp,
+                            fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,
                             color = SellerText
                         )
-                        Spacer(Modifier.width(20.dp))
+                        Spacer(Modifier.width(18.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(
                                 Modifier
-                                    .size(20.dp)
+                                    .size(18.dp)
                                     .border(2.dp, SellerBlue, CircleShape),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Box(
                                     Modifier
-                                        .size(10.dp)
+                                        .size(9.dp)
                                         .background(SellerBlue, CircleShape)
                                 )
                             }
-                            Spacer(Modifier.width(8.dp))
+                            Spacer(Modifier.width(7.dp))
                             Text(
                                 "User",
-                                fontSize = 15.sp,
+                                fontSize = 14.sp,
                                 fontWeight = FontWeight.Medium,
                                 color = SellerText
                             )
@@ -754,32 +747,32 @@ fun SellerCenter(
                     Column(Modifier.fillMaxWidth()) {
                         Text(
                             "User ID:",
-                            fontSize = 15.sp,
+                            fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,
                             color = SellerText,
-                            modifier = Modifier.padding(bottom = 8.dp)
+                            modifier = Modifier.padding(bottom = 5.dp)
                         )
                         Row(
                             Modifier
                                 .fillMaxWidth()
-                                .height(52.dp)
+                                .height(46.dp)
                                 .shadow(2.dp, CircleShape, ambientColor = Color(0x0D0F172A), spotColor = Color(0x0D0F172A))
                                 .clip(CircleShape)
                                 .background(Color.White)
                                 .border(1.dp, Color(0xFFE5E7EB), CircleShape),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Spacer(Modifier.width(16.dp))
+                            Spacer(Modifier.width(14.dp))
                             Icon(
                                 Icons.Filled.Person,
                                 contentDescription = null,
                                 tint = Color(0xFF9CA3AF),
-                                modifier = Modifier.size(20.dp)
+                                modifier = Modifier.size(19.dp)
                             )
-                            Spacer(Modifier.width(10.dp))
+                            Spacer(Modifier.width(8.dp))
                             Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                                 if (targetId.isEmpty()) {
-                                    Text("Please input the id", fontSize = 14.sp, color = SellerHint)
+                                    Text("Please input the id", fontSize = 13.sp, color = SellerHint)
                                 }
                                 BasicTextField(
                                     value = targetId,
@@ -809,12 +802,12 @@ fun SellerCenter(
                                             isChecking = false
                                         }
                                     }
-                                    .padding(horizontal = 24.dp),
+                                    .padding(horizontal = 22.dp),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
                                     if (isChecking) "..." else "Check",
-                                    fontSize = 14.sp,
+                                    fontSize = 13.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = SellerBlue
                                 )
@@ -826,19 +819,19 @@ fun SellerCenter(
                             Row(
                                 Modifier
                                     .fillMaxWidth()
-                                    .padding(top = 10.dp)
-                                    .shadow(2.dp, RoundedCornerShape(14.dp), ambientColor = Color(0x0D0F172A), spotColor = Color(0x0D0F172A))
-                                    .clip(RoundedCornerShape(14.dp))
+                                    .padding(top = 6.dp)
+                                    .shadow(1.dp, RoundedCornerShape(12.dp), ambientColor = Color(0x0D0F172A), spotColor = Color(0x0D0F172A))
+                                    .clip(RoundedCornerShape(12.dp))
                                     .background(Color.White)
-                                    .border(1.dp, SellerLine, RoundedCornerShape(14.dp))
-                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                    .border(1.dp, SellerLine, RoundedCornerShape(12.dp))
+                                    .padding(horizontal = 12.dp, vertical = 7.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                SellerAvatar(found.avatar, found.name, 40)
-                                Spacer(Modifier.width(12.dp))
+                                SellerAvatar(found.avatar, found.name, 32)
+                                Spacer(Modifier.width(10.dp))
                                 Text(
                                     found.name,
-                                    fontSize = 15.sp,
+                                    fontSize = 14.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = SellerText
                                 )
@@ -850,39 +843,39 @@ fun SellerCenter(
                     Column(Modifier.fillMaxWidth()) {
                         Text(
                             "Amount:",
-                            fontSize = 15.sp,
+                            fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,
                             color = SellerText,
-                            modifier = Modifier.padding(bottom = 8.dp)
+                            modifier = Modifier.padding(bottom = 5.dp)
                         )
                         Row(
                             Modifier
                                 .fillMaxWidth()
-                                .height(52.dp)
+                                .height(46.dp)
                                 .shadow(2.dp, CircleShape, ambientColor = Color(0x0D0F172A), spotColor = Color(0x0D0F172A))
                                 .clip(CircleShape)
                                 .background(Color.White)
                                 .border(1.dp, Color(0xFFE5E7EB), CircleShape)
-                                .padding(horizontal = 16.dp),
+                                .padding(horizontal = 14.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Box(
                                 Modifier
-                                    .size(22.dp)
+                                    .size(20.dp)
                                     .background(Color(0xFF9CA3AF), CircleShape),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
                                     "$",
-                                    fontSize = 13.sp,
+                                    fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = Color.White
                                 )
                             }
-                            Spacer(Modifier.width(10.dp))
+                            Spacer(Modifier.width(8.dp))
                             Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                                 if (amount.isEmpty()) {
-                                    Text("Please input the number", fontSize = 14.sp, color = SellerHint)
+                                    Text("Please input the number", fontSize = 13.sp, color = SellerHint)
                                 }
                                 BasicTextField(
                                     value = amount,
@@ -896,37 +889,35 @@ fun SellerCenter(
                                 )
                             }
                         }
-                    }
 
-                    if (amount.toLongOrNull() != null && amount.toLong() > balance) {
-                        Text(
-                            "Insufficient balance",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = Color(0xFFEF4444),
-                            modifier = Modifier.padding(start = 6.dp)
-                        )
-                    }
+                        if (amount.toLongOrNull() != null && amount.toLong() > balance) {
+                            Text(
+                                "Insufficient balance",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = Color(0xFFEF4444),
+                                modifier = Modifier.padding(start = 6.dp, top = 3.dp)
+                            )
+                        }
 
-                    if (statusMessage.isNotBlank()) {
-                        Text(
-                            statusMessage,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = if (statusMessage == "Transfer successful") Color(0xFF16A34A) else Color(0xFFDC2626),
-                            modifier = Modifier.padding(start = 6.dp)
-                        )
+                        if (statusMessage.isNotBlank()) {
+                            Text(
+                                statusMessage,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = if (statusMessage == "Transfer successful") Color(0xFF16A34A) else Color(0xFFDC2626),
+                                modifier = Modifier.padding(start = 6.dp, top = 3.dp)
+                            )
+                        }
                     }
-
-                    Spacer(Modifier.height(4.dp))
 
                     // 8. Transfer Pill Button
                     Box(
                         Modifier
                             .fillMaxWidth()
-                            .height(52.dp)
+                            .height(48.dp)
                             .shadow(
-                                elevation = if (canTransfer) 6.dp else 2.dp,
+                                elevation = if (canTransfer) 5.dp else 2.dp,
                                 shape = CircleShape,
                                 ambientColor = Color(0x401D74F5),
                                 spotColor = Color(0x401D74F5)
@@ -965,7 +956,7 @@ fun SellerCenter(
                     ) {
                         Text(
                             if (isTransferring) "Transferring..." else "Transfer",
-                            fontSize = 17.sp,
+                            fontSize = 16.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color.White
                         )
@@ -1052,19 +1043,18 @@ private fun sellerPaymentIconUrl(method: String): String? {
 private fun SellerWhatsappLogo() {
     Box(
         Modifier
-            .size(30.dp)
+            .size(26.dp)
             .clip(CircleShape)
             .background(Color(0xFF25D366)),
         contentAlignment = Alignment.Center
     ) {
-        Canvas(Modifier.size(18.dp)) {
+        Canvas(Modifier.size(16.dp)) {
             val w = size.width
             val h = size.height
             val cx = w * 0.52f
             val cy = h * 0.48f
             val outerR = w * 0.44f
 
-            // Speech bubble tail (bottom-left)
             val tail = Path().apply {
                 moveTo(w * 0.14f, h * 0.88f)
                 lineTo(w * 0.22f, h * 0.64f)
@@ -1073,11 +1063,9 @@ private fun SellerWhatsappLogo() {
             }
             drawPath(tail, color = Color.White)
 
-            // Outer white bubble ring
             drawCircle(color = Color.White, radius = outerR, center = Offset(cx, cy))
             drawCircle(color = Color(0xFF25D366), radius = outerR * 0.76f, center = Offset(cx, cy))
 
-            // White phone handset inside
             val phone = Path().apply {
                 moveTo(cx - outerR * 0.34f, cy - outerR * 0.36f)
                 cubicTo(
@@ -1231,7 +1219,7 @@ private fun SellerAvatar(url: String, name: String, size: Int) {
 private fun SellerBackArrow(onClick: () -> Unit) {
     Box(
         Modifier
-            .size(38.dp)
+            .size(36.dp)
             .clip(CircleShape)
             .background(Color(0xFFEEF2F6))
             .clickable { onClick() },
@@ -1241,7 +1229,7 @@ private fun SellerBackArrow(onClick: () -> Unit) {
             Icons.Filled.ArrowBack,
             contentDescription = "Back",
             tint = SellerText,
-            modifier = Modifier.size(20.dp)
+            modifier = Modifier.size(19.dp)
         )
     }
 }
