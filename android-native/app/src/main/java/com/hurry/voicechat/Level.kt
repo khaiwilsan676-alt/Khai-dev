@@ -571,7 +571,9 @@ fun Level(onBack: () -> Unit = {}) {
                         .putInt("level", zyoraLevelProgress(profileExp).level)
                         .putLong("levelExp", profileExp).apply()
                 }
-                delay(10_000)
+                // Socket events refresh gifts immediately; this is only a safety poll.
+                // A 60-second fallback avoids repeated profile/MongoDB reads every 10 seconds.
+                delay(60_000)
             }
         }
     }
