@@ -1284,7 +1284,7 @@ fun RoomPage(
                         val incomingLevel = user.optInt("level", 0).coerceIn(0, 100)
                         val liveLevel = if (userId == accountId) {
                             val preserved = maxOf(incomingLevel, canonicalOwnLevel.get(), roomAuthPrefs.getInt("level", 0))
-                                .coerceIn(1, 100)
+                                .coerceIn(0, 100)
                             canonicalOwnLevel.set(preserved)
                             roomAuthPrefs.edit().putInt("level", preserved).apply()
                             preserved
