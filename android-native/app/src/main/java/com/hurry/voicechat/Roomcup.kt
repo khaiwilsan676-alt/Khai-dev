@@ -328,7 +328,7 @@ fun RoomCupSheet(roomId:String,userId:String,userName:String,userImage:String,on
                                         }
                                     }
                                     Box(Modifier.height(16.dp).width(36.dp),contentAlignment=Alignment.CenterEnd) {
-                                        AsyncImage(model="https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/" + zyoraLevelBadgeAsset(u.level),contentDescription="Level",modifier=Modifier.fillMaxSize(),contentScale=ContentScale.FillBounds)
+                                        AsyncImage(model="https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/" + zyoraLevelBadgeAsset(u.level),contentDescription="Level",modifier=Modifier.fillMaxSize(),contentScale=ContentScale.FillBounds,colorFilter=zyoraLevelColorFilter(u.level))
                                         // 1dp Left (x=4.dp se x=3.dp)
                                         Text("Lv." + u.level,color=Color.White,fontSize=8.sp,fontWeight=FontWeight.Bold,modifier=Modifier.offset(x=3.dp,y=(-3).dp).padding(end=5.dp))
                                     }
@@ -376,7 +376,7 @@ fun RoomCupSheet(roomId:String,userId:String,userName:String,userImage:String,on
                                             CustomGenderIcon(isFemale=isFemale,modifier=Modifier.size(8.dp))
                                         }
                                     }
-                                    AsyncImage(model="https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/" + zyoraLevelBadgeAsset(e.level),contentDescription="Level",modifier=Modifier.width(36.dp).height(16.dp),contentScale=ContentScale.FillBounds)
+                                    AsyncImage(model="https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/" + zyoraLevelBadgeAsset(e.level),contentDescription="Level",modifier=Modifier.width(36.dp).height(16.dp),contentScale=ContentScale.FillBounds,colorFilter=zyoraLevelColorFilter(e.level))
                                     Text("Lv." + e.level,color=Color.White,fontSize=8.sp,fontWeight=FontWeight.Bold,modifier=Modifier.offset(x=(-22).dp))
                                     Text("${e.giftCount} gifts",color=Color.LightGray,fontSize=9.sp,maxLines=1,softWrap=false)
                                 }
@@ -409,7 +409,7 @@ fun RoomCupSheet(roomId:String,userId:String,userName:String,userImage:String,on
                         Row(verticalAlignment=Alignment.CenterVertically) {
                             AsyncImage(model="https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/" + zyoraLevelBadgeAsset(mine?.level ?: 0),contentDescription="Level",modifier=Modifier.width(36.dp).height(16.dp),contentScale=ContentScale.FillBounds,colorFilter=zyoraLevelColorFilter(mine?.level ?: 0))
                             // 1dp Right (x=-23.dp se x=-22.dp)
-                            Text("Lv." + (mine?.level ?: 1),color=Color.White,fontSize=8.sp,fontWeight=FontWeight.Bold,modifier=Modifier.offset(x=(-22).dp))
+                            Text("Lv." + (mine?.level ?: 0),color=Color.White,fontSize=8.sp,fontWeight=FontWeight.Bold,modifier=Modifier.offset(x=(-22).dp))
                         }
                     }
                     
