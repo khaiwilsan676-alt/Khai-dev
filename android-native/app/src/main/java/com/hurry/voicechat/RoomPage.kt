@@ -377,7 +377,9 @@ fun RoomPage(
     var ownerVipId by remember(roomOwnerAccountId) { mutableStateOf("") }
     var ownerVipBadge by remember(roomOwnerAccountId) { mutableStateOf(false) }
     LaunchedEffect(roomOwnerAccountId, showInfo) {
-        if (roomOwnerAccountId.isBlank()) return@LaunchedEffect
+        // Do not fetch non-critical owner profile/VIP details during room entry.
+        // The information sheet is the only consumer, so defer the request until it opens.
+        if (!showInfo || roomOwnerAccountId.isBlank()) return@LaunchedEffect
         val profiles = withContext(Dispatchers.IO) {
             val remote = runCatching {
                 ProfilePersistence.load(TargetUser(
