@@ -185,22 +185,39 @@ fun RoomCupSheet(roomId:String,userId:String,userName:String,userImage:String,on
                     }
                     val a=j.optJSONArray("leaderboard")
                     val rawEntries=(0 until (a?.length()?:0)).mapNotNull{a?.optJSONObject(it)?.let(::parse)}
+                    // The contribution endpoint already carries the canonical level.
+                    // Only resolve profiles when that field is genuinely absent; fetching
+                    // every contributor's level on every 25s refresh caused up to 21 extra
+                    // HTTP requests and made the sheet slow on older phones / weak networks.
                     val levelEntries = kotlinx.coroutines.coroutineScope {
                         val limiter = kotlinx.coroutines.sync.Semaphore(4)
                         rawEntries.map { entry -> async {
-                            limiter.withPermit {
-                                val profile = ProfilePersistence.loadLevelProfile(
-                                    TargetUser(id=entry.id, uid=entry.id, accountId=entry.id)
-                                )
-                                val actualLevel = profile?.optInt("level", profile.optInt("userLevel", profile.optInt("lv", 0))) ?: 0
-                                entry.copy(level=actualLevel.coerceAtLeast(0))
+                            if (entry.level > 0 || entry.id.isBlank()) {
+                                entry
+                            } else {
+                                limiter.withPermit {
+                                    val profile = ProfilePersistence.loadLevelProfile(
+                                        TargetUser(id=entry.id, uid=entry.id, accountId=entry.id)
+                                    )
+                                    val actualLevel = profile?.let {
+                                        it.optInt("level", it.optInt("userLevel", it.optInt("lv", entry.level)))
+                                    } ?: entry.level
+                                    entry.copy(level=actualLevel.coerceAtLeast(0))
+                                }
                             }
                         } }.map { it.await() }
                     }
                     val rawMine=j.optJSONObject("currentUser")?.let(::parse)
                     val resolvedMine = rawMine?.let { entry ->
-                        val profile=ProfilePersistence.loadLevelProfile(TargetUser(id=entry.id,uid=entry.id,accountId=entry.id))
-                        entry.copy(level=(profile?.optInt("level",profile.optInt("userLevel",profile.optInt("lv",0))) ?: 0).coerceAtLeast(0))
+                        if (entry.level > 0 || entry.id.isBlank()) entry else {
+                            val profile=ProfilePersistence.loadLevelProfile(
+                                TargetUser(id=entry.id,uid=entry.id,accountId=entry.id)
+                            )
+                            val actualLevel = profile?.let {
+                                it.optInt("level", it.optInt("userLevel", it.optInt("lv", entry.level)))
+                            } ?: entry.level
+                            entry.copy(level=actualLevel.coerceAtLeast(0))
+                        }
                     }
                     levelEntries to resolvedMine
                 }
