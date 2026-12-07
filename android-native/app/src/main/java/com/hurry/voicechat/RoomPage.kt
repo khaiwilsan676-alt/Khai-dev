@@ -1338,7 +1338,7 @@ fun RoomPage(
                 val payloadSenderLevel = payload.optInt("senderLevel", 0).coerceIn(0, 100)
                 // A stale senderLevel=1 in a chat event must not hide a newer
                 // canonical room-roster level already loaded for this member.
-                val message=NativeRoomMessage(id,payload.optString("text",""),sender,image,senderId,payload.optLong("createdAt",System.currentTimeMillis()),type,parsedMentions,payload.optString("imageUrl"), senderLevel = maxOf(payloadSenderLevel, rosterSenderLevel, selfKnownLevel).coerceIn(1, 100))
+                val message=NativeRoomMessage(id,payload.optString("text",""),sender,image,senderId,payload.optLong("createdAt",System.currentTimeMillis()),type,parsedMentions,payload.optString("imageUrl"), senderLevel = maxOf(payloadSenderLevel, rosterSenderLevel, selfKnownLevel).coerceIn(0, 100))
                 mainHandler.post {
                     // The sender's optimistic local row may already exist with
                     // cached Lv.1. Replace it with the authoritative server echo;
@@ -1368,7 +1368,7 @@ fun RoomPage(
                             if (resolvedLevel > 0) mainHandler.post {
                                 val rowIndex = messages.indexOfFirst { it.id == id }
                                 if (rowIndex >= 0) messages[rowIndex] = messages[rowIndex].copy(
-                                    senderLevel = maxOf(messages[rowIndex].senderLevel, resolvedLevel).coerceIn(1, 100)
+                                    senderLevel = maxOf(messages[rowIndex].senderLevel, resolvedLevel).coerceIn(0, 100)
                                 )
                             }
                         }
