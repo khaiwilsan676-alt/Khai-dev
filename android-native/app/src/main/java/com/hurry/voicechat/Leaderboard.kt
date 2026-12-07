@@ -78,7 +78,6 @@ private fun LeaderboardLevelBadge(level: Int, raw: String) {
         AsyncImage(
             model = raw + zyoraLevelBadgeAsset(level),
             contentDescription = "Level",
-            colorFilter = zyoraLevelColorFilter(level),
             contentScale = ContentScale.Fit,
             modifier = Modifier.fillMaxSize(),
             colorFilter = zyoraLevelColorFilter(level)
