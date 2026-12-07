@@ -679,7 +679,8 @@ fun Level(onBack: () -> Unit = {}) {
                                     AsyncImage(
                                         model = rememberLevelImageRequest(levelAsset(zyoraLevelBadgeAsset(levelProgress.level))),
                                         contentDescription = null,
-                                        modifier = Modifier.fillMaxSize()
+                                        modifier = Modifier.fillMaxSize(),
+                                        colorFilter = zyoraLevelColorFilter(levelProgress.level)
                                     )
                                     Text(
                                         text = "Lv." + levelProgress.level,
