@@ -375,7 +375,7 @@ fun RoomCupSheet(roomId:String,userId:String,userName:String,userImage:String,on
                                     Box(Modifier.height(16.dp).width(36.dp),contentAlignment=Alignment.CenterEnd) {
                                         AsyncImage(model="https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/" + zyoraLevelBadgeAsset(u.level),contentDescription="Level",modifier=Modifier.fillMaxSize(),contentScale=ContentScale.FillBounds,colorFilter=zyoraLevelColorFilter(u.level))
                                         // 1dp Left (x=4.dp se x=3.dp)
-                                        Text("Lv." + u.level,color=Color.White,fontSize=8.sp,fontWeight=FontWeight.Bold,modifier=Modifier.offset(x=3.dp,y=(-3).dp).padding(end=5.dp))
+                                        Text("Lv." + u.level,color=Color.White,fontSize=8.sp,fontWeight=FontWeight.Normal,letterSpacing=(-0.3).sp,modifier=Modifier.offset(x=3.dp,y=(-3).dp).padding(end=5.dp))
                                     }
                                 }
                             }
