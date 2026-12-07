@@ -91,6 +91,12 @@ private data class NativeLevelVehicleItem(
     val overlayImage: String
 )
 
+internal fun zyoraLevelTierBadge(level: Int): String {
+    val safeLevel = level.coerceIn(1, 100)
+    val tierIndex = ((safeLevel - 1) / 10).coerceIn(0, levelTiers.lastIndex)
+    return levelTiers[tierIndex].badge
+}
+
 private val levelTiers = listOf(
     NativeLevelTier("Lv.1 - Lv.10","IMG_20261028_004355.png",listOf(2 to "16,000",4 to "25,000",6 to "35,000",8 to "46,000",10 to "58,000")),
     NativeLevelTier("Lv.11 - Lv.20","IMG_20261028_004435.png",listOf(12 to "70,000",14 to "84,000",16 to "98,000",18 to "114,000",20 to "130,000")),
