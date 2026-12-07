@@ -78,6 +78,7 @@ private fun LeaderboardLevelBadge(level: Int, raw: String) {
         AsyncImage(
             model = raw + zyoraLevelBadgeAsset(level),
             contentDescription = "Level",
+            colorFilter = zyoraLevelColorFilter(level),
             contentScale = ContentScale.Fit,
             modifier = Modifier.fillMaxSize()
         )
@@ -455,7 +456,7 @@ private fun rememberLeaderboardAvatarImageLoader(): ImageLoader {
 
 private data class ZyoraRank(
     val id: String, val name: String, val image: String, val coins: Long,
-    val country: String = "", val gender: String = "", val level: Int = 1,
+    val country: String = "", val gender: String = "", val level: Int = 0,
     val ownerId: String = "", val ownerName: String = "", val isRoom: Boolean = false
 )
 
@@ -504,7 +505,7 @@ private suspend fun loadZyoraLeaderboard(tab: String, period: String): ZyoraLead
                     coins = item.optLong("coins"),
                     country = item.optString("country"),
                     gender = item.optString("gender").ifBlank { "Male" },
-                    level = if (item.has("levelExp") || item.has("exp")) zyoraLevelProgress(zyoraLevelExp(item)).level else item.optInt("level", 1),
+                    level = if (item.has("levelExp") || item.has("exp")) zyoraLevelProgress(zyoraLevelExp(item)).level else item.optInt("level", 0),
                     ownerId = parsedOwnerId,
                     ownerName = parsedOwnerName,
                     isRoom = isRoomTab
@@ -696,7 +697,7 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
 
     val ownIndex = leaderboardRows.indexOfFirst { !it.isRoom && ((ownUserId.isNotBlank() && it.id == ownUserId) || it.id in ownUserIds || it.name.equals(ownName, ignoreCase = true)) }
     val ownRankText = if (ownIndex >= 0) "${ownIndex + 1}" else "-"
-    val ownLevel = leaderboardRows.getOrNull(ownIndex)?.level ?: 1
+    val ownLevel = leaderboardRows.getOrNull(ownIndex)?.level ?: 0
     val ownCoins = if (ownIndex >= 0) leaderboardRows[ownIndex].coins else 0L
 
     val effectiveRoomId = ownRoom?.roomId?.ifBlank { savedRoomId } ?: savedRoomId
