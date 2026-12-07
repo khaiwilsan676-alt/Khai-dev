@@ -544,7 +544,7 @@ function addUserToRoom(roomId, userId, userData = {}) {
       name: userData.name || "User",
       image: userData.image || "/default-avatar.png",
       email: userData.email || "",
-      level: Math.min(100, Math.max(1, Number(userData.level) || 1)),
+      level: Math.min(100, Math.max(0, Number(userData.level) || 0)),
       profile: userData.profile || null,
     });
   }
