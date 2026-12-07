@@ -1,6 +1,8 @@
 package com.hurry.voicechat
 
+import android.app.ActivityManager
 import android.app.Application
+import android.content.Context
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
 import coil3.PlatformContext
@@ -11,14 +13,23 @@ import okio.Path.Companion.toPath
 
 /**
  * Shared image loader for the native app.
- * Reuses room avatars, banners and room backgrounds between screens and room re-entry,
- * reducing repeated network downloads, decode work and scrolling stutter.
  *
- * Total shared disk cache capacity: 256 MiB.
- * Coil manages this as one LRU cache, evicting older entries when the limit is reached.
+ * Keep one loader across navigation so avatars and artwork are reused instead of
+ * repeatedly downloaded and decoded. Cache budgets are smaller on Android devices
+ * that identify themselves as low-RAM, which reduces memory pressure and OOM risk
+ * on older phones without disabling image caching.
  */
 class ZyoraApplication : Application(), SingletonImageLoader.Factory {
     override fun newImageLoader(context: PlatformContext): ImageLoader {
+        val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+        val lowRamDevice = activityManager?.isLowRamDevice == true
+        val memoryCacheFraction = if (lowRamDevice) 0.10 else 0.16
+        val diskCacheBytes = if (lowRamDevice) {
+            96L * 1024L * 1024L
+        } else {
+            192L * 1024L * 1024L
+        }
+
         return ImageLoader.Builder(context)
             .memoryCachePolicy(CachePolicy.ENABLED)
             .diskCachePolicy(CachePolicy.ENABLED)
@@ -28,13 +39,13 @@ class ZyoraApplication : Application(), SingletonImageLoader.Factory {
             .networkCachePolicy(CachePolicy.ENABLED)
             .memoryCache {
                 MemoryCache.Builder()
-                    .maxSizePercent(context, 0.20)
+                    .maxSizePercent(context, memoryCacheFraction)
                     .build()
             }
             .diskCache {
                 DiskCache.Builder()
                     .directory(cacheDir.resolve("zyora_image_cache").absolutePath.toPath())
-                    .maxSizeBytes(256L * 1024L * 1024L)
+                    .maxSizeBytes(diskCacheBytes)
                     .build()
             }
             .build()
