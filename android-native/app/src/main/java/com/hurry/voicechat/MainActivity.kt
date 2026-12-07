@@ -309,9 +309,9 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
                 onLogout()
                 break
             }
-            // Ban status is also enforced by protected server actions. Polling every 8 seconds
-            // created 7.5 background requests per minute per active account; keep a bounded
-            // 30-second safety check without tying it to screen rendering or tab navigation.
+            // Polling every 8 seconds created 7.5 background requests per minute per active
+            // account. Keep the safety check at 30 seconds without tying it to screen rendering
+            // or tab navigation.
             kotlinx.coroutines.delay(30_000L)
         }
     }
