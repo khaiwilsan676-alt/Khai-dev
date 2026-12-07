@@ -309,7 +309,10 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
                 onLogout()
                 break
             }
-            kotlinx.coroutines.delay(8000)
+            // Polling every 8 seconds created 7.5 background requests per minute per active
+            // account. Keep the safety check at 30 seconds without tying it to screen rendering
+            // or tab navigation.
+            kotlinx.coroutines.delay(30_000L)
         }
     }
     // Isolate the local Mine-room cache by Firebase UID when multiple Google accounts use one device.
@@ -389,6 +392,10 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
         }
     }
     var tab by remember { mutableStateOf(HurryTab.HOME) }
+    // Do not mount heavy tab trees until the user first opens them. Once visited,
+    // keep them composed so their scroll position and live state survive tab switches.
+    var messageTabVisited by remember { mutableStateOf(false) }
+    var meTabVisited by remember { mutableStateOf(false) }
     var discoverPage by rememberSaveable { mutableStateOf(false) }
     val messageIdentity = remember(userId) {
         authPrefs.getString("accountId", "").orEmpty().ifBlank {
@@ -739,6 +746,8 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
                                         ZyoraMessageBannerState.current = null
                                         unreadMessageCount = unreadPrefs.getInt("unread_$messageIdentity", 0).coerceAtLeast(0)
                                     }
+                                    if (selected == HurryTab.MESSAGE) messageTabVisited = true
+                                    if (selected == HurryTab.ME) meTabVisited = true
                                     tab = selected
                                 },
                                 onRoom = { tryOpenRoom(it) },
@@ -814,6 +823,7 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
                             )
                             }
                         }
+                        if (messageTabVisited || tab == HurryTab.MESSAGE) {
                         Box(Modifier.fillMaxSize().offset(x = if (tab == HurryTab.MESSAGE) 0.dp else 10000.dp).alpha(if (tab == HurryTab.MESSAGE) 1f else 0f)) {
                             tabStateHolder.SaveableStateProvider(HurryTab.MESSAGE.name) {
                                 MessageScreen(onChat = { uid, name, image ->
@@ -821,6 +831,8 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
                             }, onJoinRoom = { targetRoomId -> tryOpenRoomById(targetRoomId) }, onOpenProfile = { profile -> openedPublicProfile = profile })
                             }
                         }
+                        }
+                        if (meTabVisited || tab == HurryTab.ME) {
                         Box(Modifier.fillMaxSize().offset(x = if (tab == HurryTab.ME) 0.dp else 10000.dp).alpha(if (tab == HurryTab.ME) 1f else 0f)) {
                             tabStateHolder.SaveableStateProvider(HurryTab.ME.name) {
                                 when (openedMePage) {
@@ -870,6 +882,7 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
                                 )
                             }
                         }
+                        }
                     }
                     }
                 }
@@ -883,6 +896,8 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
                                     ZyoraMessageBannerState.current = null
                                     unreadMessageCount = unreadPrefs.getInt("unread_$messageIdentity", 0).coerceAtLeast(0)
                                 }
+                                if (selected == HurryTab.MESSAGE) messageTabVisited = true
+                                if (selected == HurryTab.ME) meTabVisited = true
                                 tab = selected
                                 if (selected != HurryTab.ME) openedMePage = null
                                 if (selected == HurryTab.HOME) homeMine = false
