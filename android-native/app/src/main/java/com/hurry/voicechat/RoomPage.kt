@@ -1210,24 +1210,57 @@ fun RoomPage(
         val roomSocket = IO.socket(SocketIOConfig.BASE_URL, roomSocketOptions)
         roomSocketRef.value=roomSocket
         val mainHandler = Handler(Looper.getMainLooper())
+        // Keep one monotonic level snapshot for this room session. Room presence can
+        // arrive before the MongoDB profile request and may contain a default Lv.1.
+        val roomAuthPrefs = appContext.getSharedPreferences("hurry_auth", android.content.Context.MODE_PRIVATE)
+        val cachedLevelExp = roomAuthPrefs.getLong("levelExp", 0L).coerceAtLeast(0L)
+        val cachedLevel = maxOf(
+            roomAuthPrefs.getInt("level", 1).coerceIn(1, 100),
+            zyoraLevelProgress(cachedLevelExp).level
+        )
+        val canonicalOwnLevel = java.util.concurrent.atomic.AtomicInteger(cachedLevel)
         // Own room-scoped background work so requests cannot outlive this room instance.
         val roomIoScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
-        // Fetch the signed-in user's canonical MongoDB level when entering the room.
-        // The presence roster and local preference may both be stale/default Lv.1;
-        // chat sends must not rely on either as the only source of truth.
+        // Resolve the authoritative MongoDB profile independently of room presence.
+        // If it completes after room_join, send a silent roster refresh so the server
+        // stops broadcasting the initial stale/default level for this user.
         roomIoScope.launch {
             val firebaseUid = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
             val profile = ProfilePersistence.loadLevelProfile(
                 TargetUser(uid = firebaseUid, id = accountId, accountId = accountId)
             )
-            val canonicalLevel = profile?.let { zyoraPublicLevel(it) } ?: 1
-            if (canonicalLevel > 1) mainHandler.post {
-                appContext.getSharedPreferences("hurry_auth", android.content.Context.MODE_PRIVATE)
-                    .edit().putInt("level", canonicalLevel).apply()
-                val rosterIndex = backendRoomUsers.indexOfFirst { it.accountId == accountId }
-                if (rosterIndex >= 0) backendRoomUsers[rosterIndex] = backendRoomUsers[rosterIndex].copy(level = canonicalLevel)
-                messages.indices.filter { messages[it].senderAccountId == accountId }.forEach { index ->
-                    messages[index] = messages[index].copy(senderLevel = maxOf(messages[index].senderLevel, canonicalLevel))
+            if (profile != null) {
+                val remoteLevel = zyoraPublicLevel(profile).coerceIn(1, 100)
+                val remoteExp = zyoraLevelExp(profile)
+                val resolvedLevel = maxOf(canonicalOwnLevel.get(), remoteLevel).coerceIn(1, 100)
+                canonicalOwnLevel.set(resolvedLevel)
+                mainHandler.post {
+                    roomAuthPrefs.edit()
+                        .putInt("level", resolvedLevel)
+                        .putLong("levelExp", maxOf(cachedLevelExp, remoteExp))
+                        .apply()
+                    val rosterIndex = backendRoomUsers.indexOfFirst { it.accountId == accountId }
+                    if (rosterIndex >= 0) backendRoomUsers[rosterIndex] =
+                        backendRoomUsers[rosterIndex].copy(level = maxOf(backendRoomUsers[rosterIndex].level, resolvedLevel))
+                    messages.indices.filter { messages[it].senderAccountId == accountId }.forEach { index ->
+                        messages[index] = messages[index].copy(
+                            senderLevel = maxOf(messages[index].senderLevel, resolvedLevel)
+                        )
+                    }
+                }
+                if (roomSocket.connected()) {
+                    val refreshPayload = JSONObject()
+                        .put("roomId", roomId)
+                        .put("userId", currentUser.uid.ifBlank { currentUser.id.ifBlank { accountId } })
+                        .put("accountId", accountId)
+                        .put("roomOwnerId", roomOwner.uid.ifBlank { roomOwner.id.ifBlank { roomOwner.accountId.ifBlank { roomId } } })
+                        .put("name", latestRoomDisplayName)
+                        .put("dp", latestRoomDisplayImage)
+                        .put("roomName", latestRoomName)
+                        .put("roomImage", latestRoomImage)
+                        .put("level", resolvedLevel)
+                        .put("suppressEntry", true)
+                    roomSocket.emit("room_join", refreshPayload)
                 }
             }
         }
@@ -1240,8 +1273,14 @@ fun RoomPage(
                     val user = usersJson.optJSONObject(index) ?: continue
                     val userId = user.optString("accountId", user.optString("userId"))
                     if (userId.isNotBlank()) {
-                        val liveLevel = user.optInt("level", 1).coerceIn(1, 100)
-                        if (userId == accountId) appContext.getSharedPreferences("hurry_auth", android.content.Context.MODE_PRIVATE).edit().putInt("level", liveLevel).apply()
+                        val incomingLevel = user.optInt("level", 1).coerceIn(1, 100)
+                        val liveLevel = if (userId == accountId) {
+                            val preserved = maxOf(incomingLevel, canonicalOwnLevel.get(), roomAuthPrefs.getInt("level", 1))
+                                .coerceIn(1, 100)
+                            canonicalOwnLevel.set(preserved)
+                            roomAuthPrefs.edit().putInt("level", preserved).apply()
+                            preserved
+                        } else incomingLevel
                         val roomCountry = sequenceOf("flag", "countryName", "country", "countryCode", "country_code")
                             .map { user.optString(it, "").trim() }
                             .firstOrNull { it.isNotBlank() && it != "null" }.orEmpty()
@@ -1287,10 +1326,11 @@ fun RoomPage(
                 val mentionJson = payload.optJSONArray("mentions") ?: JSONArray()
                 val parsedMentions = (0 until mentionJson.length()).mapNotNull { index -> mentionJson.optJSONObject(index)?.let { mention -> val targetId = mention.optString("accountId").trim(); val targetName = mention.optString("name").trim(); if (targetId.isNotBlank() && targetName.isNotBlank()) NativeMention(targetId, targetName) else null } }
                 val rosterSenderLevel = backendRoomUsers.firstOrNull { it.accountId == senderId }?.level ?: 1
+                val selfKnownLevel = if (senderId == accountId) canonicalOwnLevel.get() else 1
                 val payloadSenderLevel = payload.optInt("senderLevel", 1).coerceIn(1, 100)
                 // A stale senderLevel=1 in a chat event must not hide a newer
                 // canonical room-roster level already loaded for this member.
-                val message=NativeRoomMessage(id,payload.optString("text",""),sender,image,senderId,payload.optLong("createdAt",System.currentTimeMillis()),type,parsedMentions,payload.optString("imageUrl"), senderLevel = maxOf(payloadSenderLevel, rosterSenderLevel).coerceIn(1, 100))
+                val message=NativeRoomMessage(id,payload.optString("text",""),sender,image,senderId,payload.optLong("createdAt",System.currentTimeMillis()),type,parsedMentions,payload.optString("imageUrl"), senderLevel = maxOf(payloadSenderLevel, rosterSenderLevel, selfKnownLevel).coerceIn(1, 100))
                 mainHandler.post {
                     // The sender's optimistic local row may already exist with
                     // cached Lv.1. Replace it with the authoritative server echo;
@@ -2046,7 +2086,7 @@ fun RoomPage(
             // Join the room immediately after the WebSocket handshake. Profile cache
             // persistence is useful metadata work, but must never sit on the critical
             // room-entry path and delay the authoritative seat/presence snapshots.
-            val joinPayload = JSONObject().put("roomId",roomId).put("userId",currentUser.uid.ifBlank{currentUser.id.ifBlank{accountId}}).put("accountId",accountId).put("roomOwnerId",roomOwner.uid.ifBlank{roomOwner.id.ifBlank{roomOwner.accountId.ifBlank{roomId}}}).put("name",latestRoomDisplayName).put("dp",latestRoomDisplayImage).put("roomName",latestRoomName).put("roomImage",latestRoomImage).put("level", appContext.getSharedPreferences("hurry_auth", android.content.Context.MODE_PRIVATE).getInt("level", 1)).put("suppressEntry", joinMessageSent)
+            val joinPayload = JSONObject().put("roomId",roomId).put("userId",currentUser.uid.ifBlank{currentUser.id.ifBlank{accountId}}).put("accountId",accountId).put("roomOwnerId",roomOwner.uid.ifBlank{roomOwner.id.ifBlank{roomOwner.accountId.ifBlank{roomId}}}).put("name",latestRoomDisplayName).put("dp",latestRoomDisplayImage).put("roomName",latestRoomName).put("roomImage",latestRoomImage).put("level", maxOf(canonicalOwnLevel.get(), roomAuthPrefs.getInt("level", 1))).put("suppressEntry", joinMessageSent)
             roomSocket.emit("room_join",joinPayload)
             roomIoScope.launch {
                 runCatching {
@@ -2612,8 +2652,8 @@ Column(Modifier.fillMaxSize()) { // REMOVED imePadding() FROM HERE TO PREVENT TO
                                         val messageId="$accountId-$createdAt"
                                         val mentions=pendingMentions.filter { text.contains("@${it.name}") }
                                         val liveOwnLevel = backendRoomUsers.firstOrNull { it.accountId == accountId }?.level ?: 1
-                                        val cachedOwnLevel = appContext.getSharedPreferences("hurry_auth", android.content.Context.MODE_PRIVATE).getInt("level", 1)
-                                        val outgoingLevel = maxOf(liveOwnLevel, cachedOwnLevel).coerceIn(1, 100)
+                                        val cachedOwnLevel = roomAuthPrefs.getInt("level", 1)
+                                        val outgoingLevel = maxOf(liveOwnLevel, cachedOwnLevel, canonicalOwnLevel.get()).coerceIn(1, 100)
                                         val outgoing=NativeRoomMessage(messageId,text,roomDisplayName,roomDisplayImage,accountId,createdAt,"message",mentions,senderLevel = outgoingLevel)
                                         messages.add(outgoing)
                                         val mentionsJson=JSONArray().apply { mentions.forEach { put(JSONObject().put("accountId",it.accountId).put("name",it.name)) } }
