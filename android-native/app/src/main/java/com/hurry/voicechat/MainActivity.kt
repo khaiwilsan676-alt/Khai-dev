@@ -629,6 +629,42 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
     var openedEventCarnival by remember { mutableStateOf(false) }
     var openedOneDollarRecharge by remember { mutableStateOf(false) }
     var openedPublicProfile by remember { mutableStateOf<RoomProfileUser?>(null) }
+    // Keep high-traffic pages composed when Back is pressed so their loaded
+    // snapshots and in-memory state survive re-entry.
+    var keepLeaderboardMounted by remember { mutableStateOf(false) }
+    LaunchedEffect(openedLeaderboard) { if (openedLeaderboard != null) keepLeaderboardMounted = true }
+    val retainedLeaderboardContent = remember {
+        movableContentOf<String> { initialTab ->
+            Leaderboard(
+                onBack = { openedLeaderboard = null },
+                initialTab = initialTab,
+                onOpenProfile = { profile -> openedPublicProfile = profile; openedLeaderboard = null }
+            )
+        }
+    }
+    var keepCoinsPageMounted by remember { mutableStateOf(false) }
+    LaunchedEffect(openedMePage) { if (openedMePage == "Coins") keepCoinsPageMounted = true }
+    val retainedCoinsPageContent = remember {
+        movableContentOf {
+            CoinsNativePage(
+                onBack = { openedMePage = null },
+                onChat = { uid, name, image -> openedMePage = null; openedChat = Triple(uid, name, image) }
+            )
+        }
+    }
+    var keepSellerCenterMounted by remember { mutableStateOf(false) }
+    LaunchedEffect(openedMePage) { if (openedMePage == "Seller Center") keepSellerCenterMounted = true }
+    val retainedSellerCenterContent = remember {
+        movableContentOf {
+            SellerCenter(
+                onBack = { openedMePage = null },
+                userId = userId,
+                accountId = authPrefs.getString("accountId", "").orEmpty(),
+                ownerName = authPrefs.getString("name", "").orEmpty(),
+                ownerAvatar = authPrefs.getString("image", "").orEmpty()
+            )
+        }
+    }
     var openedFamilyId by remember { mutableStateOf<String?>(null) }
     var retainedPublicProfile by remember { mutableStateOf<RoomProfileUser?>(null) }
     var keepLevelPageMounted by remember { mutableStateOf(false) }
@@ -858,7 +894,7 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
                             tabStateHolder.SaveableStateProvider(HurryTab.ME.name) {
                                 when (openedMePage) {
                                 null -> MeScreen(languageCode = languageCode,onOpen = { openedMePage = it }, onPublicProfile = { openedPublicProfile = it })
-                                "Coins" -> CoinsNativePage(onBack = { openedMePage = null }, onChat = { uid, name, image -> openedMePage = null; openedChat = Triple(uid, name, image) })
+                                "Coins" -> retainedCoinsPageContent()
                                 "Diamonds" -> DiamondsNativePage(onBack = { openedMePage = null })
                                 "Invite Friends" -> InviteFriends(onBack = { openedMePage = null })
                                 "Family" -> Family(
@@ -869,7 +905,7 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
                                 "Medal" -> MedalScreen(onBack = { openedMePage = null })
                                 "Store" -> StorePage(onBack = { openedMePage = null }, userId = authPrefs.getString("accountId", userId).orEmpty().ifBlank { userId }, isActive = tab == HurryTab.ME && openedMePage == "Store")
                                 "Bag" -> StorePage(onBack = { openedMePage = null }, initialView = "bag", userId = authPrefs.getString("accountId", userId).orEmpty().ifBlank { userId }, isActive = tab == HurryTab.ME && openedMePage == "Bag")
-                                "Seller Center" -> SellerCenter(onBack = { openedMePage = null }, userId = userId, accountId = authPrefs.getString("accountId", "").orEmpty(), ownerName = authPrefs.getString("name", "").orEmpty(), ownerAvatar = authPrefs.getString("image", "").orEmpty())
+                                "Seller Center" -> retainedSellerCenterContent()
                                 "SVIP" -> SvipPage(onBack = { openedMePage = null })
                                 "Language Setting" -> LanguagePage(selectedLanguage = languageCode, onLanguageSelected = { code -> languageCode = code; languagePrefs.edit().putString("appLanguage", code).apply() }, onBack = { openedMePage = null })
                                 "Settings" -> SettingsPage(languageCode = languageCode, onBack = { openedMePage = null }, onLogout = {
@@ -946,7 +982,7 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
             } else if (openedSearch) {
                 SearchPage(onBack={openedSearch=false},onOpenProfile={openedPublicProfile=it;openedSearch=false},onOpenRoom={openedSearch=false;tryOpenRoom(it)})
             } else if (openedLeaderboard != null) {
-                Leaderboard(onBack = { openedLeaderboard = null }, initialTab = openedLeaderboard!!, onOpenProfile = { profile -> openedPublicProfile = profile; openedLeaderboard = null })
+                retainedLeaderboardContent(openedLeaderboard!!)
             } else if (openedInvite) {
                 InviteFriends(onBack = { openedInvite = false })
             } else if (openedChat != null) {
@@ -967,6 +1003,15 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
                 Box(Modifier.size(1.dp).alpha(0f)) {
                     retainedRoomSupportContent()
                 }
+            }
+            if (openedLeaderboard == null && keepLeaderboardMounted) {
+                Box(Modifier.size(1.dp).alpha(0f)) { retainedLeaderboardContent("honour") }
+            }
+            if (openedMePage != "Coins" && keepCoinsPageMounted) {
+                Box(Modifier.size(1.dp).alpha(0f)) { retainedCoinsPageContent() }
+            }
+            if (openedMePage != "Seller Center" && keepSellerCenterMounted) {
+                Box(Modifier.size(1.dp).alpha(0f)) { retainedSellerCenterContent() }
             }
             if (openedPublicProfile == null && retainedPublicProfile != null) {
                 // Keep the movable profile composition alive while another screen is visible.
