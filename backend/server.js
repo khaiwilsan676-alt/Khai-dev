@@ -4369,9 +4369,13 @@ io.on("connection", (socket) => {
       })();
       const normalizedGiftName = String(giftName || "").trim().toLowerCase();
       const normalizedGiftType = String(giftType || "").trim().toLowerCase();
-      // The app-wide broadcast strip must receive every confirmed gift transfer,
-      // not only luxury gifts. Keep the legacy event name for existing clients.
-      io.emit("zyora_luxury_gift_notification", {
+      // Preserve the legacy broadcast: this notification is luxury-gift only.
+      if (normalizedGiftType.includes("luxury") ||
+          normalizedGiftName === "myalo princess" ||
+          normalizedGiftName === "mysalo princess" ||
+          normalizedGiftName === "dragon flames" ||
+          normalizedGiftName === "dragon flame") {
+        io.emit("zyora_luxury_gift_notification", {
           id: String(eventId || "gift") + ":luxury",
           senderName: transferPayload.senderName,
           senderImage: transferPayload.senderImage,
@@ -4381,6 +4385,7 @@ io.on("connection", (socket) => {
           video: "gemini_generated_video_9da434d9~2.mp4",
           timestamp: transferPayload.timestamp
         });
+      }
       socket.emit("wallet_balance_updated", {
         userId: sender, balance: await walletBalance(sender), transferId: eventId
       });
