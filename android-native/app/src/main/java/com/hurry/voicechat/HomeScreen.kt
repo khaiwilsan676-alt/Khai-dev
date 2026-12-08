@@ -603,10 +603,38 @@ fun HomeScreen(
     val pager = rememberPagerState(pageCount = { banners.size })
     LaunchedEffect(pager, banners.size, selectedTab) {
         if (selectedTab != HurryTab.HOME) return@LaunchedEffect
-        if (pager.currentPage >= banners.size) pager.scrollToPage(0)
-        while (true) {
+        if (banners.isEmpty()) return@LaunchedEffect
+        if (pager.currentPage !in banners.indices) pager.scrollToPage(0)
+        while (kotlinx.coroutines.currentCoroutineContext().isActive) {
             kotlinx.coroutines.delay(5_000L)
-            pager.animateScrollToPage((pager.currentPage + 1) % banners.size)
+
+            // Pager can be temporarily measured at 0px while Home is entering,
+            // leaving, or being recomposed after a tab switch. Compose's pager
+            // offset math divides by its measured page size; animating in that
+            // window can feed NaN into roundToInt() and crash the whole process.
+            val pageCount = pager.pageCount
+            val layout = pager.layoutInfo
+            if (pageCount <= 1 || layout.pageSize <= 0 || layout.viewportSize.width <= 0) continue
+
+            val safeCurrentPage = pager.currentPage.coerceIn(0, pageCount - 1)
+            if (!pager.currentPageOffsetFraction.isFinite()) {
+                pager.scrollToPage(safeCurrentPage)
+                continue
+            }
+            val targetPage = (safeCurrentPage + 1) % pageCount
+            try {
+                pager.animateScrollToPage(targetPage)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: IllegalArgumentException) {
+                // A layout pass can still be invalidated between the checks and
+                // animation start. Recover to a valid page instead of crashing.
+                if (kotlinx.coroutines.currentCoroutineContext().isActive &&
+                    pager.pageCount > 0 && pager.layoutInfo.pageSize > 0
+                ) {
+                    pager.scrollToPage(pager.currentPage.coerceIn(0, pager.pageCount - 1))
+                }
+            }
         }
     }
     val dailyTopThreeAvatars = NativeLeaderboardAvatarCache.avatars
