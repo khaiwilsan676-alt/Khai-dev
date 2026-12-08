@@ -3227,6 +3227,8 @@ fun FruitRottle(onClose: () -> Unit = {}) {
         }
         val onGameConnect = Emitter.Listener {
             fruitGameSocket?.emit("fruitrottle_game_join")
+            fruitGameSocket?.emit("game_round_result_update", JSONObject()
+                .put("game", "fruitparty").put("round", latestRound))
             fruitGameSocket?.emit("fruitrottle_round_request", JSONObject().put("round", latestRound))
             fruitGameSocket?.emit("fruitparty_top_winners_request", JSONObject().put("round", latestRound - 1))
             fruitGameSocket?.emit("fruitparty_top_winners_request", JSONObject().put("round", latestRound))
@@ -3358,6 +3360,8 @@ fun FruitRottle(onClose: () -> Unit = {}) {
         if (currentRound > 1 && currentRoundWinners.isNotEmpty()) previousRoundWinners = currentRoundWinners
         currentRoundWinners = emptyList()
         if (currentRound > 0 && fruitGameSocket?.connected() == true) {
+            fruitGameSocket?.emit("game_round_result_update", JSONObject()
+                .put("game", "fruitparty").put("round", currentRound))
             fruitGameSocket?.emit("fruitrottle_round_request", JSONObject().put("round", currentRound))
             fruitGameSocket?.emit("fruitparty_top_winners_request", JSONObject().put("round", currentRound - 1))
             fruitGameSocket?.emit("fruitparty_top_winners_request", JSONObject().put("round", currentRound))
