@@ -946,7 +946,7 @@ fun PublicProfileScreen(
                                 )
                             }
                         }
-                        publicProfileTags.drop(2).chunked(3).forEach { tagRow ->
+                        publicProfileTags.drop(2).chunked(4).forEach { tagRow ->
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
