@@ -1689,6 +1689,7 @@ fun Wildparty(onClose:()->Unit={},onMinimize:()->Unit={},modifier:Modifier=Modif
     triggerBetVisuals(name, amount)
     val debited=runCatching{walletChange(-amount,"Bet on $name in Wild Party")}.onFailure{android.util.Log.e("WildParty","Wallet bet debit failed",it)}.isSuccess
     if(debited && phase==WpPhase.BETTING) {
+     gameSocket?.emit("game_accounting_bet", JSONObject().put("game", "wildparty").put("round", round).put("amount", amount).put("userId", walletAccountId).put("eventId", "wp-bet-" + java.util.UUID.randomUUID()))
      if (betsRound != round) { bets = emptyMap(); betsRound = round }
      bets=bets.toMutableMap().also{it[name]=(it[name]?:0L)+amount}
      betAmount=bets.values.sum()
