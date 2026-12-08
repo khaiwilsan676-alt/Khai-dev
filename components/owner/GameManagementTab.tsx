@@ -34,6 +34,7 @@ export default function GameManagementTab({
   const selectedStats = stats[selectedGame.key] || {};
   const totalBet = Number(selectedStats.totalBet || 0);
   const totalPayout = Number(selectedStats.totalPayout || 0);
+  const roundNetProfit = totalBet - totalPayout;
   const coinLabel = (value: number) => value.toLocaleString('en-IN');
 
   useEffect(() => {
@@ -108,9 +109,9 @@ export default function GameManagementTab({
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
           {[
             ['Total Users', selectedStats.users?.length ? coinLabel(selectedStats.users.length) : '0'],
-            ['Round ID', selectedStats.round ? `#${selectedStats.round}` : (rounds[selectedGame.key] ? `#${rounds[selectedGame.key]}` : '—')],
-            ['Total Win Coins', coinLabel(totalPayout)],
+            ['Round Number', selectedStats.round ? `#${selectedStats.round}` : (rounds[selectedGame.key] ? `#${rounds[selectedGame.key]}` : '—')],
             ['Total Loss Coins', coinLabel(totalBet)],
+            ['Total Win Coins', coinLabel(totalPayout)],
           ].map(([title, value]) => (
             <div key={title} className="min-w-0 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
               <p className="text-xs font-bold uppercase tracking-wide text-slate-500">{title}</p>
@@ -120,8 +121,8 @@ export default function GameManagementTab({
         </div>
         <div className="max-w-md rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
           <p className="text-xs font-bold uppercase tracking-wide text-slate-500">Current Round Net Profit / Loss</p>
-          <p className={`mt-2 text-2xl font-extrabold ${totalBet - totalPayout >= 0 ? 'text-emerald-700' : 'text-rose-700'}`}>{coinLabel(totalBet - totalPayout)} Coins</p>
-          <p className="mt-1 text-xs text-slate-500">Total bets − total payouts for the latest recorded round</p>
+          <p className={`mt-2 text-2xl font-extrabold ${roundNetProfit >= 0 ? 'text-emerald-700' : 'text-rose-700'}`}>{coinLabel(roundNetProfit)} Coins</p>
+          <p className="mt-1 text-xs text-slate-500">Round-wise net profit = total bet coins − total payout coins</p>
         </div>
 
         <div className="max-w-md">
