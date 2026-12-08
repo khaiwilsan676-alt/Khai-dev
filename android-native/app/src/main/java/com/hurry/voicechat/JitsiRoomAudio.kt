@@ -178,19 +178,39 @@ fun JitsiRoomAudio(
             }
         }
 
+        val captureLifecycleLock = Any()
         fun stopCapture() {
-            recording.set(false)
-            runCatching { recorder?.stop() }
-            captureThread?.join(350)
-            captureThread = null
-            runCatching { echoCanceler?.release() }
-            echoCanceler = null
-            runCatching { noiseSuppressor?.release() }
-            noiseSuppressor = null
-            runCatching { automaticGainControl?.release() }
-            automaticGainControl = null
-            runCatching { recorder?.release() }
-            recorder = null
+            val stoppedRecorder: AudioRecord?
+            val stoppedThread: Thread?
+            val stoppedEcho: AcousticEchoCanceler?
+            val stoppedNoise: NoiseSuppressor?
+            val stoppedAgc: AutomaticGainControl?
+            synchronized(captureLifecycleLock) {
+                recording.set(false)
+                stoppedRecorder = recorder
+                stoppedThread = captureThread
+                stoppedEcho = echoCanceler
+                stoppedNoise = noiseSuppressor
+                stoppedAgc = automaticGainControl
+                recorder = null
+                captureThread = null
+                echoCanceler = null
+                noiseSuppressor = null
+                automaticGainControl = null
+            }
+            // AudioRecord.read() can remain blocked briefly after stop(). Never release
+            // its native resources while the capture worker may still be using them.
+            runCatching { stoppedRecorder?.stop() }
+            stoppedThread?.interrupt()
+            thread(name = "ZyoraMicCleanup", isDaemon = true) {
+                if (stoppedThread !== Thread.currentThread()) {
+                    runCatching { stoppedThread?.join(1500) }
+                }
+                runCatching { stoppedEcho?.release() }
+                runCatching { stoppedNoise?.release() }
+                runCatching { stoppedAgc?.release() }
+                runCatching { stoppedRecorder?.release() }
+            }
             onSpeakingChanged(false)
         }
 
@@ -353,15 +373,9 @@ fun JitsiRoomAudio(
                                 roomSocket.emit("room_voice_stop", JSONObject().put("roomId", roomId))
                             }
                             onSpeakingChanged(false)
-                            runCatching { created.stop() }
-                            runCatching { created.release() }
-                            if (recorder === created) recorder = null
-                            runCatching { echoCanceler?.release() }
-                            echoCanceler = null
-                            runCatching { noiseSuppressor?.release() }
-                            noiseSuppressor = null
-                            runCatching { automaticGainControl?.release() }
-                            automaticGainControl = null
+                            // Route all native-resource disposal through the same
+                            // lifecycle owner used by mute, disconnect and room exit.
+                            stopCapture()
                             // Re-authorize with the server first; permissionListener starts
                             // AudioRecord only after room_voice_permission(allowed=true).
                             Handler(Looper.getMainLooper()).postDelayed({
