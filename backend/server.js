@@ -3475,16 +3475,22 @@ io.on("connection", (socket) => {
     const win = Number(payload.win || 0);
     if (!Number.isFinite(win) || win <= 0) return;
 
-    const identity = String(payload.accountId || payload.userId || payload.uid || "").trim();
+    // Android sends both Firebase UID and public account number. Resolve
+    // against every supplied alias instead of letting a stale accountId hide
+    // a valid UID match (which previously produced "User" / default avatars).
+    const identities = [...new Set([
+      payload.accountId, payload.userId, payload.uid, payload.accountNumber,
+      payload.appLongId, payload.displayUserNumber
+    ].map(value => String(value || "").trim()).filter(Boolean))];
+    const identity = identities[0] || "";
     let profile = null;
-    if (db && identity) {
+    if (db && identities.length) {
       try {
         profile = await db.collection("users").findOne({
-          $or: [
-            { accountId: identity }, { accountNumber: identity },
-            { uid: identity }, { id: identity }, { appLongId: identity },
-            { displayUserNumber: identity }
-          ]
+          $or: identities.flatMap(value => [
+            { accountId: value }, { accountNumber: value }, { uid: value },
+            { id: value }, { appLongId: value }, { displayUserNumber: value }
+          ])
         });
       } catch (error) {
         console.warn("Could not resolve game winner profile:", error.message);
@@ -4363,12 +4369,9 @@ io.on("connection", (socket) => {
       })();
       const normalizedGiftName = String(giftName || "").trim().toLowerCase();
       const normalizedGiftType = String(giftType || "").trim().toLowerCase();
-      if (normalizedGiftType.includes("luxury") ||
-          normalizedGiftName === "myalo princess" ||
-          normalizedGiftName === "mysalo princess" ||
-          normalizedGiftName === "dragon flames" ||
-          normalizedGiftName === "dragon flame") {
-        io.emit("zyora_luxury_gift_notification", {
+      // The app-wide broadcast strip must receive every confirmed gift transfer,
+      // not only luxury gifts. Keep the legacy event name for existing clients.
+      io.emit("zyora_luxury_gift_notification", {
           id: String(eventId || "gift") + ":luxury",
           senderName: transferPayload.senderName,
           senderImage: transferPayload.senderImage,
@@ -4378,7 +4381,6 @@ io.on("connection", (socket) => {
           video: "gemini_generated_video_9da434d9~2.mp4",
           timestamp: transferPayload.timestamp
         });
-      }
       socket.emit("wallet_balance_updated", {
         userId: sender, balance: await walletBalance(sender), transferId: eventId
       });
