@@ -252,6 +252,8 @@ fun HomeScreen(
     onRoomSupport: () -> Unit = {},
     onFamily: () -> Unit = {},
     onRoyalRecharge: () -> Unit = {},
+    onEventCarnival: () -> Unit = {},
+    onOneDollarRecharge: () -> Unit = {},
     onCreateMineRoom: () -> Unit = {},
     mineCreatedRoom: HurryRoom? = null,
     mineSelected: Boolean = false,
@@ -873,18 +875,22 @@ fun HomeScreen(
                                                 interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
                                             ) {
                                                 val banner = banners[page]
-                                                if (remoteBanners.isNotEmpty()) {
-                                                    if (banner.link.isNotBlank()) {
-                                                        runCatching {
-                                                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(banner.link))
-                                                            context.startActivity(intent)
+                                                when (page) {
+                                                    3 -> onEventCarnival()
+                                                    4 -> onOneDollarRecharge()
+                                                    else -> if (remoteBanners.isNotEmpty()) {
+                                                        if (banner.link.isNotBlank()) {
+                                                            runCatching {
+                                                                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(banner.link))
+                                                                context.startActivity(intent)
+                                                            }
                                                         }
-                                                    }
-                                                } else {
-                                                    when (page) {
-                                                        0 -> onFamily()
-                                                        1 -> onRoyalRecharge()
-                                                        else -> onRoomSupport()
+                                                    } else {
+                                                        when (page) {
+                                                            0 -> onFamily()
+                                                            1 -> onRoyalRecharge()
+                                                            else -> onRoomSupport()
+                                                        }
                                                     }
                                                 }
                                             },
