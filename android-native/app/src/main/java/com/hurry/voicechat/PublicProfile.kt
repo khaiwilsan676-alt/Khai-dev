@@ -262,17 +262,33 @@ fun PublicProfileScreen(
             val recipientIds = payload.optJSONArray("recipientAliases")
             val matches = targetPresenceIds.contains(payload.optString("recipientId")) ||
                 (0 until (recipientIds?.length() ?: 0)).any { targetPresenceIds.contains(recipientIds?.optString(it).orEmpty()) }
-            if (matches) mainHandler.post { profileRefreshTick++ }
+            if (matches) mainHandler.post { giftRefreshTick++ }
+        }
+        val inventoryListener = Emitter.Listener { args ->
+            val payload = args.firstOrNull() as? JSONObject ?: return@Listener
+            val changedIds = listOf(payload.optString("userId"), payload.optString("accountId"), payload.optString("uid")).map { it.trim() }.filter { it.isNotBlank() }
+            if (changedIds.any { it in targetPresenceIds }) {
+                val tab = payload.optString("tab").trim()
+                mainHandler.post {
+                    if (tab.isBlank() || tab.equals("Vehicle", true)) nativeVehicleRefreshVersions[targetPresenceId] = (nativeVehicleRefreshVersions[targetPresenceId] ?: 0L) + 1L
+                    if (tab.isBlank() || tab.equals("Medal", true)) nativeMedalRefreshVersions[targetPresenceId] = (nativeMedalRefreshVersions[targetPresenceId] ?: 0L) + 1L
+                    if (tab.equals("Avatar Frame", true)) targetPresenceIds.forEach { id -> nativeAvatarFrameRefreshVersions[id] = (nativeAvatarFrameRefreshVersions[id] ?: 0L) + 1L }
+                }
+            }
         }
         presenceSocket.on("user_room_status", statusListener)
         presenceSocket.on("user_room_status_updated", statusListener)
         presenceSocket.on("avatar_frame_updated", frameListener)
         presenceSocket.on("profile_gifts_updated", giftsListener)
+        presenceSocket.on("store_inventory_updated", inventoryListener)
         presenceSocket.on("follow_updated", followListener)
         presenceSocket.on("profile_follow_updated", followListener)
         presenceSocket.on(Socket.EVENT_CONNECT) {
             presenceSocket.emit("user_room_status_request", JSONObject().put("userId", targetPresenceId).put("accountId", targetPresenceId))
-            presenceSocket.emit("watch_avatar_frame", JSONObject().put("userId", targetPresenceId))
+            targetPresenceIds.forEach { id ->
+                presenceSocket.emit("watch_avatar_frame", JSONObject().put("userId", id))
+                presenceSocket.emit("watch_store_inventory", JSONObject().put("userId", id))
+            }
         }
         presenceSocket.connect()
         onDispose {
@@ -280,6 +296,7 @@ fun PublicProfileScreen(
             presenceSocket.off("user_room_status_updated", statusListener)
             presenceSocket.off("avatar_frame_updated", frameListener)
             presenceSocket.off("profile_gifts_updated", giftsListener)
+            presenceSocket.off("store_inventory_updated", inventoryListener)
             presenceSocket.off("follow_updated", followListener)
             presenceSocket.off("profile_follow_updated", followListener)
             presenceSocket.disconnect()
