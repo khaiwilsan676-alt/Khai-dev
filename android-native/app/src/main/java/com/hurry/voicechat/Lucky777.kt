@@ -2605,6 +2605,8 @@ fun Lucky777(
                 winnerDataRound = currentRound
                 globalRoundWinners = emptyList()
             }
+            luckySocket?.emit("game_round_result_update", JSONObject()
+                .put("game", "lucky777").put("round", currentRound))
             luckySocket?.emit("lucky777_top_winners_request", JSONObject().put("round", currentRound))
         }
         val onConnect = Emitter.Listener { register(); requestWinners() }
