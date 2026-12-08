@@ -621,6 +621,13 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
     var openedPublicProfile by remember { mutableStateOf<RoomProfileUser?>(null) }
     var openedFamilyId by remember { mutableStateOf<String?>(null) }
     var retainedPublicProfile by remember { mutableStateOf<RoomProfileUser?>(null) }
+    var keepLevelPageMounted by remember { mutableStateOf(false) }
+    LaunchedEffect(openedMePage) { if (openedMePage == "Level") keepLevelPageMounted = true }
+    val retainedLevelPageContent = remember {
+        movableContentOf {
+            Level(onBack = { openedMePage = null })
+        }
+    }
     LaunchedEffect(openedPublicProfile) { openedPublicProfile?.let { retainedPublicProfile = it } }
     val publicProfileContent = remember {
         movableContentOf<RoomProfileUser> { profile ->
@@ -848,7 +855,7 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
                                     onBack = { openedMePage = null },
                                     onOpenFamily = { familyId -> openedFamilyId = familyId }
                                 )
-                                "Level" -> Level(onBack = { openedMePage = null })
+                                "Level" -> retainedLevelPageContent()
                                 "Medal" -> MedalScreen(onBack = { openedMePage = null })
                                 "Store" -> StorePage(onBack = { openedMePage = null }, userId = authPrefs.getString("accountId", userId).orEmpty().ifBlank { userId }, isActive = tab == HurryTab.ME && openedMePage == "Store")
                                 "Bag" -> StorePage(onBack = { openedMePage = null }, initialView = "bag", userId = authPrefs.getString("accountId", userId).orEmpty().ifBlank { userId }, isActive = tab == HurryTab.ME && openedMePage == "Bag")
@@ -937,6 +944,12 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
                 NativeChatScreen(name = chat.second, image = chat.third, receiverId = chat.first, currentUserId = userId, currentAccountIdOverride = authPrefs.getString("accountId", userId).orEmpty().ifBlank { userId }, onBack = { openedChat = null }, onJoinRoom = { targetRoomId -> openedChat=null; tryOpenRoomById(targetRoomId) }, onOpenPublicProfile = { openedPublicProfile = RoomProfileUser(id = chat.first, uid = chat.first, accountId = chat.first, name = chat.second, image = chat.third); openedChat = null })
             } else if (openedRoom != null) {
                 Spacer(Modifier.fillMaxSize())
+            }
+            if (openedMePage != "Level" && keepLevelPageMounted) {
+                // Move the Level composition off-screen instead of disposing it on Back.
+                Box(Modifier.size(1.dp).alpha(0f)) {
+                    retainedLevelPageContent()
+                }
             }
             if (openedPublicProfile == null && retainedPublicProfile != null) {
                 // Keep the movable profile composition alive while another screen is visible.
