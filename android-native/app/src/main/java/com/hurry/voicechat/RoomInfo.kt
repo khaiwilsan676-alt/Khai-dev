@@ -63,7 +63,8 @@ fun RoomInfo(
     openShareRequest:Boolean=false,
     onShareSheetDismissed:()->Unit={}
 ) {
-    if (!isOpen && !openShareRequest) return
+    // Keep this composable mounted while closed. Its UI is already gated below,
+    // so returning here only discarded sheet state and forced every lookup to restart.
     val context = LocalContext.current
     // Room details are rendered from memory immediately, hydrated from the device
     // cache when needed, and replaced whenever fresh RoomPage/server data arrives.
