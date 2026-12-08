@@ -228,6 +228,8 @@ fun RoomPage(
     onKeepRoom:(String,String,String)->Unit={_,_,_->},
     onFollowToggle:(String,Boolean)->Unit={_,_->},
     onRoomSupport:()->Unit={},
+    onOpenEventCarnival:()->Unit={},
+    onOpenOneDollarRecharge:()->Unit={},
     onJoinRoom:(String)->Unit={},
     onKickNotice:(JSONObject)->Unit={},
     isCovered: Boolean = false
@@ -2858,7 +2860,8 @@ Column(Modifier.fillMaxSize()) { // REMOVED imePadding() FROM HERE TO PREVENT TO
 
         val sideBannerImages = listOf(
             "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/IMG_20261018_165235.png",
-            "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/1788339681679~2.jpg"
+            "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/file_00000000497081f68f7c30b0cc950eed.png",
+            "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/file_000000002a20824393cd535aab661417.png"
         )
         val sideBannerPager = androidx.compose.foundation.pager.rememberPagerState(pageCount = { sideBannerImages.size })
         LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(3000); if (!sideBannerPager.isScrollInProgress) sideBannerPager.animateScrollToPage((sideBannerPager.currentPage + 1) % sideBannerImages.size) } }
@@ -2967,7 +2970,13 @@ Column(Modifier.fillMaxSize()) { // REMOVED imePadding() FROM HERE TO PREVENT TO
             }
             Column(horizontalAlignment=Alignment.CenterHorizontally, modifier = Modifier.offset(y = 6.dp)) {
                 androidx.compose.foundation.pager.HorizontalPager(state = sideBannerPager,modifier = Modifier.size(52.dp, 72.dp).clip(RoundedCornerShape(8.dp))) { page ->
-                    AsyncImage(model = sideBannerImages[page],contentDescription = "Room side banner",modifier = Modifier.fillMaxSize().clickable(indication = null, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }) { if (page == 0) onRoomSupport() },contentScale = ContentScale.Crop)
+                    AsyncImage(model = sideBannerImages[page],contentDescription = "Room side banner",modifier = Modifier.fillMaxSize().clickable(indication = null, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }) {
+                        when (page) {
+                            0 -> onRoomSupport()
+                            1 -> onOpenEventCarnival()
+                            2 -> onOpenOneDollarRecharge()
+                        }
+                    },contentScale = ContentScale.Crop)
                 }
                 Row(horizontalArrangement=Arrangement.spacedBy(2.dp), verticalAlignment=Alignment.CenterVertically, modifier=Modifier.padding(top=2.dp)) {
                     repeat(sideBannerImages.size) { i ->
