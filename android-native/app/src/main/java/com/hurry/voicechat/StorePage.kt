@@ -98,6 +98,8 @@ private val CardGrey = Color(0xFF242424) // Halka grey for cards
 private const val StoreAssetBase = "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/"
 private const val ZyoraStoreAssetBase = "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/"
 internal val nativeAvatarFrameRefreshVersions = mutableStateMapOf<String, Long>()
+internal val nativeVehicleRefreshVersions = mutableStateMapOf<String, Long>()
+internal val nativeMedalRefreshVersions = mutableStateMapOf<String, Long>()
 internal val nativeVoiceWaveRefreshVersions = mutableStateMapOf<String, Long>()
 
 private const val NativeStoreCachePrefs = "zyora_store_inventory_cache"
@@ -1557,7 +1559,8 @@ fun NativeOwnedMedalShowcase(userId: String, onDataLoaded: ((Boolean) -> Unit)? 
                 .filter { it.optString("tab") == "Medal" && it.optLong("expiresAt") > System.currentTimeMillis() }
         })
     }
-    LaunchedEffect(userId) {
+    val refreshVersion = nativeMedalRefreshVersions[userId] ?: 0L
+    LaunchedEffect(userId, refreshVersion) {
         if (userId.isNotBlank()) withContext(Dispatchers.IO) {
             runCatching {
                 val encoded = URLEncoder.encode(userId, "UTF-8")
@@ -1628,7 +1631,8 @@ fun NativeOwnedVehicleShowcase(userId: String, onDataLoaded: ((Boolean) -> Unit)
                 .filter { it.optString("tab") == "Vehicle" && it.optLong("expiresAt") > System.currentTimeMillis() }
         })
     }
-    LaunchedEffect(userId) {
+    val refreshVersion = nativeVehicleRefreshVersions[userId] ?: 0L
+    LaunchedEffect(userId, refreshVersion) {
         if (userId.isNotBlank()) withContext(Dispatchers.IO) {
             runCatching {
                 val encoded = URLEncoder.encode(userId, "UTF-8")
