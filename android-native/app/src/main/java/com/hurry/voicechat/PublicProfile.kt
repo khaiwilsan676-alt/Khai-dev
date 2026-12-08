@@ -931,12 +931,14 @@ fun PublicProfileScreen(
     // gift-history rows that were recorded against Firebase uid/id.
     LaunchedEffect(targetPresenceIds) {
         val latestGifts = loadAuthoritativePublicProfileGifts(profileRequestTarget, SocketIOConfig.BASE_URL)
-        if (latestGifts != null) receivedGifts = latestGifts
+        // Publish only a real change. Identical socket snapshots must not invalidate
+        // the whole Gift section or cause its image cells to be rebound.
+        if (latestGifts != null && latestGifts != receivedGifts) receivedGifts = latestGifts
     }
     LaunchedEffect(giftRefreshTick, targetPresenceIds) {
         if (giftRefreshTick <= 0) return@LaunchedEffect
         val latestGifts = loadAuthoritativePublicProfileGifts(profileRequestTarget, SocketIOConfig.BASE_URL)
-        if (latestGifts != null) receivedGifts = latestGifts
+        if (latestGifts != null && latestGifts != receivedGifts) receivedGifts = latestGifts
     }
     val avatarLetter = userName.take(1).uppercase()
     
@@ -1455,8 +1457,9 @@ fun PublicProfileScreen(
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                                 userScrollEnabled = false
                             ) {
-                                items(receivedGifts.size) { idx ->
-                                    val (giftImage, giftCount) = receivedGifts[idx]
+                                // Stable gift-image keys let Compose keep every unchanged
+                                // cell alive; only the new/changed gift count is rebound.
+                                items(items = receivedGifts, key = { gift -> gift.first }) { (giftImage, giftCount) ->
                                     Column(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalAlignment = Alignment.CenterHorizontally,
