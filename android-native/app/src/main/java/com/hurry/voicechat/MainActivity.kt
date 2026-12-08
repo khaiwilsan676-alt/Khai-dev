@@ -616,11 +616,15 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
     var openedSearch by remember { mutableStateOf(false) }
     var openedRoomSupport by remember { mutableStateOf(false) }
     var openedRoyalRecharge by remember { mutableStateOf(false) }
+    var openedEventCarnival by remember { mutableStateOf(false) }
+    var openedOneDollarRecharge by remember { mutableStateOf(false) }
     var openedPublicProfile by remember { mutableStateOf<RoomProfileUser?>(null) }
     var openedFamilyId by remember { mutableStateOf<String?>(null) }
 
     BackHandler(enabled = true) {
         when {
+            openedOneDollarRecharge -> openedOneDollarRecharge = false
+            openedEventCarnival -> openedEventCarnival = false
             openedRoyalRecharge -> openedRoyalRecharge = false
             openedFamilyId != null -> openedFamilyId = null
             discoverPage -> discoverPage = false
@@ -645,7 +649,7 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
                 Box(if (openedRoom != null) Modifier.fillMaxSize() else Modifier.size(1.dp).alpha(0f)) {
                     key(roomSession!!.id) {
                 RoomPage(
-                    isCovered = (openedRoom == null || openedFamilyId != null || openedRoyalRecharge || openedPublicProfile != null || openedRoomSupport || openedSearch || openedLeaderboard != null || openedInvite || openedChat != null || openedMePage != null),
+                    isCovered = (openedRoom == null || openedFamilyId != null || openedRoyalRecharge || openedEventCarnival || openedOneDollarRecharge || openedPublicProfile != null || openedRoomSupport || openedSearch || openedLeaderboard != null || openedInvite || openedChat != null || openedMePage != null),
                     roomOwner = RoomPageOwner(
                         id = roomSession!!.id,
                         accountId = roomSession!!.accountId.ifBlank { roomSession!!.id },
@@ -736,6 +740,8 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
                                     openedFamilyFromBanner = true
                                 },
                                 onRoyalRecharge = { openedRoyalRecharge = true },
+                                onEventCarnival = { openedEventCarnival = true },
+                                onOneDollarRecharge = { openedOneDollarRecharge = true },
                                 onCreateMineRoom = {
                                     // A room is keyed to the user's stable account ID, not to each tap.
                                     // Once saved locally, every tap only reopens this same room.
@@ -887,6 +893,10 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
                 )
             } else if (openedRoyalRecharge) {
                 RoyalRecharge(onBack = { openedRoyalRecharge = false })
+            } else if (openedEventCarnival) {
+                EventCarnival(onBack = { openedEventCarnival = false })
+            } else if (openedOneDollarRecharge) {
+                OneDollarRecharge(onBack = { openedOneDollarRecharge = false })
             } else if (openedFamilyId != null) {
                 FamilyProfile(familyId = openedFamilyId!!, onBack = { openedFamilyId = null }, onOpenChat = { uid, name, image -> openedFamilyId = null; openedChat = Triple(uid, name, image) }, onOpenProfile = { profile -> openedFamilyId = null; openedPublicProfile = profile })
             } else if (openedPublicProfile != null) {
