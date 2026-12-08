@@ -873,6 +873,8 @@ fun HomeScreen(
                                                         context.startActivity(intent)
                                                     }
                                                 } else if (page == 0) {
+                                                    onFamily()
+                                                } else if (page == 1) {
                                                     onRoyalRecharge()
                                                 }
                                             }
