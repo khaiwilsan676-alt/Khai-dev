@@ -2380,3 +2380,9 @@ Current documentation does not certify that all historical features are build-, 
 - Fix: size the SurfaceTexture buffer to the actual TextureView dimensions; retain the existing layout, video assets, fades, chroma-key behavior, audio, and playback flow.
 - Fix: release the MediaPlayer and output Surface immediately on playback error, and read the latest completion callback so queued room-entry videos do not invoke a stale callback.
 - Commit: `1967fe23dec748406f5ac81836b5a35bbc741bef`. Native APK build and real-device repeated room-entry/video playback checks are pending; this does not yet establish that every room crash cause is resolved.
+
+
+## 2026-12-08 — Additional Room video and hidden-animation debugging
+- `RoomPage.kt`: room vehicle-entry playback no longer downloads each queued video into permanent app storage before playback. It streams through the existing asynchronous MediaPlayer path instead. This removes repeated room-entry disk writes and prevents the Room entry queue from growing the Store preview cache on every entry; video layout, fade/key effects, audio, queue order, and completion behavior are unchanged.
+- `RoomPage.kt`: side-banner autoplay now runs only while the room page is visible and there are at least two banners. It stops while covered and resumes when visible; manual swiping is unchanged.
+- Commit: `716aa89371e5b219cc502cba71e19b43ef43ce49`. APK compilation and device tests for rapid consecutive entry videos, network interruption, room exit during playback, and covered/uncovered banner behavior remain pending.
