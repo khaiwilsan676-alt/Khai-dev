@@ -2864,7 +2864,17 @@ Column(Modifier.fillMaxSize()) { // REMOVED imePadding() FROM HERE TO PREVENT TO
             "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/file_000000002a20824393cd535aab661417.png"
         )
         val sideBannerPager = androidx.compose.foundation.pager.rememberPagerState(pageCount = { sideBannerImages.size })
-        LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(3000); if (!sideBannerPager.isScrollInProgress) sideBannerPager.animateScrollToPage((sideBannerPager.currentPage + 1) % sideBannerImages.size) } }
+        // The room can remain composed beneath a sheet/profile or while covered.
+        // Stop the autoplay coroutine while it is not visible to avoid needless frames.
+        LaunchedEffect(isCovered, sideBannerImages.size) {
+            if (isCovered || sideBannerImages.size < 2) return@LaunchedEffect
+            while (true) {
+                kotlinx.coroutines.delay(3000)
+                if (!isCovered && !sideBannerPager.isScrollInProgress) {
+                    sideBannerPager.animateScrollToPage((sideBannerPager.currentPage + 1) % sideBannerImages.size)
+                }
+            }
+        }
 
         // BOTTOM RIGHT CORNER (Task Image Reverted back here)
         Column(modifier=Modifier.align(Alignment.BottomEnd).padding(end=10.dp, bottom=68.dp).heightIn(max=380.dp).verticalScroll(rememberScrollState()),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(1.dp)) {
@@ -3043,7 +3053,10 @@ Column(Modifier.align(Alignment.BottomStart).padding(bottom=LocalConfiguration.c
                     removeGreenScreen = previewItemId == "v1",
                     mute = false,
                     loop = false,
-                    cacheVideo = true,
+                    // Room-entry effects should start streaming immediately. Downloading
+                    // every queued vehicle video to permanent app storage delayed playback
+                    // and accumulated unbounded store-video cache files on repeated entries.
+                    cacheVideo = false,
                     onComplete = {
                         if (pendingRoomVehicleEntries.isNotEmpty()) {
                             val nextEntry = pendingRoomVehicleEntries.removeAt(0)
