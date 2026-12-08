@@ -882,6 +882,8 @@ fun RoomPage(
     // The room remains composed while minimized; no socket-only keep/dispose handoff is used.
     var showRoomCup by remember { mutableStateOf(false) }
     var showRoomCupOnline by remember { mutableStateOf(false) }
+    var keepRoomCupMounted by remember { mutableStateOf(false) }
+    LaunchedEffect(showRoomCup) { if (showRoomCup) keepRoomCupMounted = true }
     var showSettings by remember{mutableStateOf(false)}
     var showGift by remember{mutableStateOf(false)}
     var selectedGiftRecipient by remember { mutableStateOf<GiftPickerRoomUser?>(null) }
@@ -3496,7 +3498,27 @@ if (musicControllerVisible && miniMusicTrack != null && !musicControllerMinimize
                 showInfo=false
             }
         )
-        if (showRoomCup) RoomCupSheet(roomId, accountId, roomDisplayName, roomDisplayImage, { showRoomCup = false; showRoomCupOnline = false }, showRoomCupOnline, activeRoomUsers, roomOwner.accountId.ifBlank{roomOwner.id}, roomAdminIds, { user -> selectedChatProfile=NativeRoomMessage("active-profile-" + user.accountId,"",user.name,user.image,user.accountId); showRoomCup=false; showRoomCupOnline=false }, { id -> clipboard.setText(AnnotatedString(id)); copiedId=id }, roomSocketRef.value)
+        val retainedRoomCupSheet = remember {
+            movableContentOf {
+                RoomCupSheet(
+                    roomId, accountId, roomDisplayName, roomDisplayImage,
+                    { showRoomCup = false; showRoomCupOnline = false },
+                    showRoomCupOnline, activeRoomUsers,
+                    roomOwner.accountId.ifBlank { roomOwner.id }, roomAdminIds,
+                    { user ->
+                        selectedChatProfile = NativeRoomMessage("active-profile-" + user.accountId, "", user.name, user.image, user.accountId)
+                        showRoomCup = false
+                        showRoomCupOnline = false
+                    },
+                    { id -> clipboard.setText(AnnotatedString(id)); copiedId = id },
+                    roomSocketRef.value
+                )
+            }
+        }
+        if (showRoomCup) retainedRoomCupSheet()
+        if (!showRoomCup && keepRoomCupMounted) {
+            Box(Modifier.size(1.dp).alpha(0f)) { retainedRoomCupSheet() }
+        }
         if(showSeatInviteUsers) ActiveUsers(
             isOpen=true,
             onClose={showSeatInviteUsers=false},
