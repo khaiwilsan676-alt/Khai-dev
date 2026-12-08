@@ -1662,7 +1662,8 @@ fun Wildparty(onClose:()->Unit={},onMinimize:()->Unit={},modifier:Modifier=Modif
     winnerOpen=true
     if(winAmount>0L){
     val winnerName = walletAuthPrefs.getString("name", walletAuthPrefs.getString("displayName", "User")).orEmpty().ifBlank { "User" }
-    val winnerAvatar = sequenceOf("image", "photo", "avatar").map { walletAuthPrefs.getString(it, "").orEmpty() }
+    val winnerAvatar = sequenceOf("image", "dp", "photo", "photoURL", "photoUrl", "avatar", "profilePhoto")
+     .map { walletAuthPrefs.getString(it, "").orEmpty() }
      .firstOrNull { it.isNotBlank() && it != "null" && it != "undefined" }.orEmpty()
     gameSocket?.emit("wildparty_winner_update", JSONObject()
      .put("round", round).put("userId", walletAccountId).put("accountId", walletAccountNumber)
