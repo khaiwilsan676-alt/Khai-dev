@@ -142,7 +142,8 @@ fun RoomProfile(
     onLock: () -> Unit = {},
     onInvite: () -> Unit = {}, // <-- Bhai Invite ke liye hook add kar diya hai (default empty)
     onKickOut: (String) -> Unit = {},
-    initialReportOpen: Boolean = false
+    initialReportOpen: Boolean = false,
+    isVisible: Boolean = true
 ) {
     val context = LocalContext.current
     val roomProfileIdentity = user.accountId?.takeIf { it.isNotBlank() }
@@ -274,7 +275,7 @@ fun RoomProfile(
         }
     }
 
-    Dialog(
+    if (isVisible) Dialog(
         onDismissRequest = onClose,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
@@ -843,7 +844,7 @@ fun RoomProfile(
         onReport = { showReports = true }
     )
 
-    if (showReports) {
+    if (isVisible && showReports) {
         UserReport(
             targetName = displayName,
             targetImage = displayProfileImage,
