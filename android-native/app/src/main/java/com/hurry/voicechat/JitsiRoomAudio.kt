@@ -300,8 +300,7 @@ fun JitsiRoomAudio(
             recording.set(true)
             runCatching { created.startRecording() }.onFailure {
                 recording.set(false)
-                created.release()
-                recorder = null
+                stopCapture()
                 failCaptureStart()
                 return
             }
