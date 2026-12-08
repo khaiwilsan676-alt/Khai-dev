@@ -615,6 +615,16 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
     var openedInvite by remember { mutableStateOf(false) }
     var openedSearch by remember { mutableStateOf(false) }
     var openedRoomSupport by remember { mutableStateOf(false) }
+    var keepRoomSupportMounted by remember { mutableStateOf(false) }
+    LaunchedEffect(openedRoomSupport) { if (openedRoomSupport) keepRoomSupportMounted = true }
+    val retainedRoomSupportContent = remember {
+        movableContentOf {
+            RoomSupport(
+                onBack = { openedRoomSupport = false },
+                isVisible = openedRoomSupport
+            )
+        }
+    }
     var openedRoyalRecharge by remember { mutableStateOf(false) }
     var openedEventCarnival by remember { mutableStateOf(false) }
     var openedOneDollarRecharge by remember { mutableStateOf(false) }
@@ -932,7 +942,7 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
             } else if (openedPublicProfile != null) {
                 publicProfileContent(openedPublicProfile!!)
             } else if (openedRoomSupport) {
-                RoomSupport(onBack = { openedRoomSupport = false })
+                retainedRoomSupportContent()
             } else if (openedSearch) {
                 SearchPage(onBack={openedSearch=false},onOpenProfile={openedPublicProfile=it;openedSearch=false},onOpenRoom={openedSearch=false;tryOpenRoom(it)})
             } else if (openedLeaderboard != null) {
@@ -949,6 +959,13 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
                 // Move the Level composition off-screen instead of disposing it on Back.
                 Box(Modifier.size(1.dp).alpha(0f)) {
                     retainedLevelPageContent()
+                }
+            }
+            if (!openedRoomSupport && keepRoomSupportMounted) {
+                // Retain the last Room Support snapshot across Back navigation.
+                // Its visibility-keyed effect pauses polling while the page is hidden.
+                Box(Modifier.size(1.dp).alpha(0f)) {
+                    retainedRoomSupportContent()
                 }
             }
             if (openedPublicProfile == null && retainedPublicProfile != null) {
