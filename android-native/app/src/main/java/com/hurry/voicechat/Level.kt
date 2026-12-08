@@ -602,22 +602,48 @@ fun Level(onBack: () -> Unit = {}) {
     val topBannerSpace = 4.dp
     val newSectionTopPadding = 15.dp
 
-    LaunchedEffect(pagerState) {
+    LaunchedEffect(pagerState, profileBgImages.size) {
         while (true) {
             delay(5000)
-            if (profileBgImages.isNotEmpty()) {
-                val nextPage = (pagerState.currentPage + 1) % profileBgImages.size
-                pagerState.animateScrollToPage(nextPage)
+            val count = pagerState.pageCount
+            val layout = pagerState.layoutInfo
+            if (count <= 1 || layout.pageSize <= 0 || layout.viewportSize.width <= 0) continue
+            val current = pagerState.currentPage.coerceIn(0, count - 1)
+            if (!pagerState.currentPageOffsetFraction.isFinite()) {
+                pagerState.scrollToPage(current)
+                continue
+            }
+            try {
+                pagerState.animateScrollToPage((current + 1) % count)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: IllegalArgumentException) {
+                if (pagerState.pageCount > 0 && pagerState.layoutInfo.pageSize > 0) {
+                    pagerState.scrollToPage(pagerState.currentPage.coerceIn(0, pagerState.pageCount - 1))
+                }
             }
         }
     }
 
-    LaunchedEffect(themePagerState) {
+    LaunchedEffect(themePagerState, themeBgImages.size) {
         while (true) {
             delay(5000)
-            if (themeBgImages.isNotEmpty()) {
-                val nextPage = (themePagerState.currentPage + 1) % themeBgImages.size
-                themePagerState.animateScrollToPage(nextPage)
+            val count = themePagerState.pageCount
+            val layout = themePagerState.layoutInfo
+            if (count <= 1 || layout.pageSize <= 0 || layout.viewportSize.width <= 0) continue
+            val current = themePagerState.currentPage.coerceIn(0, count - 1)
+            if (!themePagerState.currentPageOffsetFraction.isFinite()) {
+                themePagerState.scrollToPage(current)
+                continue
+            }
+            try {
+                themePagerState.animateScrollToPage((current + 1) % count)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: IllegalArgumentException) {
+                if (themePagerState.pageCount > 0 && themePagerState.layoutInfo.pageSize > 0) {
+                    themePagerState.scrollToPage(themePagerState.currentPage.coerceIn(0, themePagerState.pageCount - 1))
+                }
             }
         }
     }
