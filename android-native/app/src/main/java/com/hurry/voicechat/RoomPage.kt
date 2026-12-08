@@ -118,46 +118,22 @@ fun TransparentGreenImage(url: String, modifier: Modifier = Modifier) {
                     readTimeout = 9_000
                     useCaches = true
                 }
-                val encoded = try {
-                    connection.inputStream.use { input -> input.readBytes() }
+                val source = try {
+                    connection.inputStream.use { android.graphics.BitmapFactory.decodeStream(it) }
                 } finally {
                     connection.disconnect()
-                }
-                if (encoded.isEmpty()) return@runCatching null
-
-                // Decode only the pixels this 52dp room icon can display. The old
-                // full-resolution decode + copy + IntArray could briefly hold three
-                // full-size bitmaps and trigger an OOM on low-memory devices.
-                val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                android.graphics.BitmapFactory.decodeByteArray(encoded, 0, encoded.size, bounds)
-                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
-                var sampleSize = 1
-                while (
-                    bounds.outWidth / sampleSize > 1024 ||
-                    bounds.outHeight / sampleSize > 1024 ||
-                    (bounds.outWidth.toLong() / sampleSize) * (bounds.outHeight.toLong() / sampleSize) > 1_048_576L
-                ) {
-                    sampleSize *= 2
-                }
-                val options = android.graphics.BitmapFactory.Options().apply {
-                    inSampleSize = sampleSize
-                    inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888
-                    inMutable = true
-                }
-                val result = android.graphics.BitmapFactory.decodeByteArray(encoded, 0, encoded.size, options)
-                    ?: return@runCatching null
+                } ?: return@runCatching null
+                val result = source.copy(android.graphics.Bitmap.Config.ARGB_8888, true)
                 val width = result.width
                 val height = result.height
                 val pixels = IntArray(width * height)
                 result.getPixels(pixels, 0, width, 0, 0, width, height)
                 for (i in pixels.indices) {
                     val color = pixels[i]
-                    val red = (color shr 16) and 0xFF
-                    val green = (color shr 8) and 0xFF
-                    val blue = color and 0xFF
-                    if (green > 90 && green > red * 1.1 && green > blue * 1.1) {
-                        pixels[i] = android.graphics.Color.TRANSPARENT
-                    }
+                    val r = (color shr 16) and 0xFF
+                    val g = (color shr 8) and 0xFF
+                    val b = color and 0xFF
+                    if (g > 90 && g > r * 1.1 && g > b * 1.1) pixels[i] = android.graphics.Color.TRANSPARENT
                 }
                 result.setPixels(pixels, 0, width, 0, 0, width, height)
                 result
@@ -166,7 +142,6 @@ fun TransparentGreenImage(url: String, modifier: Modifier = Modifier) {
     }
     bitmap?.let { Image(bitmap = it.asImageBitmap(), contentDescription = null, modifier = modifier, contentScale = ContentScale.Fit) }
 }
-
 @Composable
 fun SystemBellIcon(modifier: Modifier = Modifier) {
     Canvas(modifier = modifier) {
@@ -264,8 +239,6 @@ fun RoomPage(
     val accountId=currentUser.accountId.ifBlank{currentUser.uid.ifBlank{currentUser.id.ifBlank{"guest"}}}
     val clipboard = LocalClipboardManager.current
     val appContext = LocalContext.current
-    // All room actions are tied to this composition and are cancelled on a real room exit.
-    val roomActionScope = rememberCoroutineScope()
     // Shared by room socket callbacks and the chat composer; keep these in the
     // RoomPage composition scope rather than inside DisposableEffect.
     val roomAuthPrefs = remember(appContext) {
@@ -1173,7 +1146,7 @@ fun RoomPage(
     val roomImagePickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
             val messageId = accountId + "-" + System.currentTimeMillis()
-            roomActionScope.launch(Dispatchers.Main) {
+            CoroutineScope(Dispatchers.Main).launch {
                 val imageUrl = runCatching { uploadChatImage(appContext, uri, accountId, messageId, "room-chat-image") }.getOrNull()
                 val activeRoomSocket = roomSocketRef.value
                 if (!imageUrl.isNullOrBlank() && activeRoomSocket?.connected() == true) {
@@ -2336,18 +2309,23 @@ fun RoomPage(
                     modifier = Modifier.size(17.dp).clip(CircleShape),
                     contentScale = ContentScale.Crop
                 )
-                val waveHeights = if (!isCovered) {
-                    val trackWave = rememberInfiniteTransition(label = "online_user_track_wave")
-                    listOf(
-                        trackWave.animateFloat(0.25f, 0.95f, infiniteRepeatable(tween(360), RepeatMode.Reverse), label = "wave_one").value,
-                        trackWave.animateFloat(0.90f, 0.30f, infiniteRepeatable(tween(420), RepeatMode.Reverse), label = "wave_two").value,
-                        trackWave.animateFloat(0.40f, 1.0f, infiniteRepeatable(tween(390), RepeatMode.Reverse), label = "wave_three").value
-                    )
-                } else listOf(0.55f, 0.55f, 0.55f)
+                val trackWave = rememberInfiniteTransition(label = "online_user_track_wave")
+                val waveOne by trackWave.animateFloat(
+                    initialValue = 0.25f, targetValue = 0.95f,
+                    animationSpec = infiniteRepeatable(tween(360), RepeatMode.Reverse), label = "wave_one"
+                )
+                val waveTwo by trackWave.animateFloat(
+                    initialValue = 0.90f, targetValue = 0.30f,
+                    animationSpec = infiniteRepeatable(tween(420), RepeatMode.Reverse), label = "wave_two"
+                )
+                val waveThree by trackWave.animateFloat(
+                    initialValue = 0.40f, targetValue = 1.0f,
+                    animationSpec = infiniteRepeatable(tween(390), RepeatMode.Reverse), label = "wave_three"
+                )
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                     Canvas(modifier = Modifier.size(width = 8.dp, height = 10.dp)) {
                         val barX = listOf(1f, size.width / 2f, size.width - 1f)
-                        val barHeights = waveHeights
+                        val barHeights = listOf(waveOne, waveTwo, waveThree)
                         barX.forEachIndexed { index, x ->
                             val barHeight = size.height * barHeights[index]
                             drawLine(
@@ -2392,7 +2370,7 @@ Column(Modifier.fillMaxSize()) { // REMOVED imePadding() FROM HERE TO PREVENT TO
                                             val next = !followed
                                             followed = next
                                             onFollowToggle(roomId, next)
-                                            roomActionScope.launch(Dispatchers.IO) {
+                                            CoroutineScope(Dispatchers.IO).launch {
                                                 runCatching {
                                                     val encodedUser = java.net.URLEncoder.encode(accountId, "UTF-8")
                                                     val encodedRoom = java.net.URLEncoder.encode(roomId, "UTF-8")
@@ -2541,10 +2519,10 @@ Column(Modifier.fillMaxSize()) { // REMOVED imePadding() FROM HERE TO PREVENT TO
                         
                         if (roomMicMode == 5) {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                                seats.take(1).forEach { seat -> NativeSeat(seat, roomOwner.accountId.ifBlank{roomOwner.id}, roomAdminIds = seatAdminIds, isSpeaking = !isCovered && seat.occupied && (seat.accountId in activeMusicSpeakerIds || (!seat.muted && !seat.selfMuted && (seat.accountId in activeVoiceSpeakerIds || (seat.accountId == accountId && localVoiceSpeaking))) || (seat.accountId == accountId && isMusicPlaying)), seatSize = micSize, onBoundsChanged = { id, center -> luckySeatCenters[id] = center }) { handleSeatTap(seat) } }
+                                seats.take(1).forEach { seat -> NativeSeat(seat, roomOwner.accountId.ifBlank{roomOwner.id}, roomAdminIds = seatAdminIds, isSpeaking = seat.occupied && (seat.accountId in activeMusicSpeakerIds || (!seat.muted && !seat.selfMuted && (seat.accountId in activeVoiceSpeakerIds || (seat.accountId == accountId && localVoiceSpeaking))) || (seat.accountId == accountId && isMusicPlaying)), seatSize = micSize, onBoundsChanged = { id, center -> luckySeatCenters[id] = center }) { handleSeatTap(seat) } }
                             }
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                seats.drop(1).take(4).forEach { seat -> NativeSeat(seat, roomOwner.accountId.ifBlank{roomOwner.id}, roomAdminIds = seatAdminIds, isSpeaking = !isCovered && seat.occupied && (seat.accountId in activeMusicSpeakerIds || (!seat.muted && !seat.selfMuted && (seat.accountId in activeVoiceSpeakerIds || (seat.accountId == accountId && localVoiceSpeaking))) || (seat.accountId == accountId && isMusicPlaying)), seatSize = micSize, onBoundsChanged = { id, center -> luckySeatCenters[id] = center }) { handleSeatTap(seat) } }
+                                seats.drop(1).take(4).forEach { seat -> NativeSeat(seat, roomOwner.accountId.ifBlank{roomOwner.id}, roomAdminIds = seatAdminIds, isSpeaking = seat.occupied && (seat.accountId in activeMusicSpeakerIds || (!seat.muted && !seat.selfMuted && (seat.accountId in activeVoiceSpeakerIds || (seat.accountId == accountId && localVoiceSpeaking))) || (seat.accountId == accountId && isMusicPlaying)), seatSize = micSize, onBoundsChanged = { id, center -> luckySeatCenters[id] = center }) { handleSeatTap(seat) } }
                             }
                         } else {
                             val rowSizes = when (roomMicMode) {
@@ -2560,10 +2538,10 @@ Column(Modifier.fillMaxSize()) { // REMOVED imePadding() FROM HERE TO PREVENT TO
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = arrangement) {
                                     if (roomMicMode == 10 && rowSize == 2) {
                                         Spacer(modifier = Modifier.width(micSize)) 
-                                        rowSeats.forEach { seat -> NativeSeat(seat, roomOwner.accountId.ifBlank{roomOwner.id}, roomAdminIds = seatAdminIds, isSpeaking = !isCovered && seat.occupied && (seat.accountId in activeMusicSpeakerIds || (!seat.muted && !seat.selfMuted && (seat.accountId in activeVoiceSpeakerIds || (seat.accountId == accountId && localVoiceSpeaking))) || (seat.accountId == accountId && isMusicPlaying)), seatSize = micSize, onBoundsChanged = { id, center -> luckySeatCenters[id] = center }) { handleSeatTap(seat) } }
+                                        rowSeats.forEach { seat -> NativeSeat(seat, roomOwner.accountId.ifBlank{roomOwner.id}, roomAdminIds = seatAdminIds, isSpeaking = seat.occupied && (seat.accountId in activeMusicSpeakerIds || (!seat.muted && !seat.selfMuted && (seat.accountId in activeVoiceSpeakerIds || (seat.accountId == accountId && localVoiceSpeaking))) || (seat.accountId == accountId && isMusicPlaying)), seatSize = micSize, onBoundsChanged = { id, center -> luckySeatCenters[id] = center }) { handleSeatTap(seat) } }
                                         Spacer(modifier = Modifier.width(micSize))
                                     } else {
-                                        rowSeats.forEach { seat -> NativeSeat(seat, roomOwner.accountId.ifBlank{roomOwner.id}, roomAdminIds = seatAdminIds, isSpeaking = !isCovered && seat.occupied && (seat.accountId in activeMusicSpeakerIds || (!seat.muted && !seat.selfMuted && (seat.accountId in activeVoiceSpeakerIds || (seat.accountId == accountId && localVoiceSpeaking))) || (seat.accountId == accountId && isMusicPlaying)), seatSize = micSize, onBoundsChanged = { id, center -> luckySeatCenters[id] = center }) { handleSeatTap(seat) } }
+                                        rowSeats.forEach { seat -> NativeSeat(seat, roomOwner.accountId.ifBlank{roomOwner.id}, roomAdminIds = seatAdminIds, isSpeaking = seat.occupied && (seat.accountId in activeMusicSpeakerIds || (!seat.muted && !seat.selfMuted && (seat.accountId in activeVoiceSpeakerIds || (seat.accountId == accountId && localVoiceSpeaking))) || (seat.accountId == accountId && isMusicPlaying)), seatSize = micSize, onBoundsChanged = { id, center -> luckySeatCenters[id] = center }) { handleSeatTap(seat) } }
                                     }
                                 }
                             }
@@ -3442,7 +3420,7 @@ if (musicControllerVisible && miniMusicTrack != null && !musicControllerMinimize
                     val previousFollowState = followed
                     followed = next
                     onFollowToggle(roomId,next)
-                    roomActionScope.launch(Dispatchers.IO) {
+                    CoroutineScope(Dispatchers.IO).launch {
                         val result = runCatching {
                             val encodedUser=java.net.URLEncoder.encode(accountId,"UTF-8")
                             val encodedRoom=java.net.URLEncoder.encode(roomId,"UTF-8")
