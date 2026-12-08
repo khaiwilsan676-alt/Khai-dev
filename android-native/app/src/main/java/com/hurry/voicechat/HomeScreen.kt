@@ -589,12 +589,10 @@ fun HomeScreen(
             kotlinx.coroutines.delay(60_000L)
         }
     }
-    val fallbackBanners = listOf(
-        HomeBanner("", "", R.drawable.home_banner_one),
-        HomeBanner("", "", R.drawable.home_banner_two),
-        HomeBanner("", "", R.drawable.home_banner_three)
-    )
-    // Keep repository homepage banners visible; owner-uploaded banners are additional slides.
+    // The two approved homepage campaigns are composed from one background and one
+    // transparent artwork layer each. Family/legacy fallback slides are intentionally removed.
+    val fallbackBanners = HomePageBannerConfig.banners
+    // Keep owner-uploaded banners as additional slides after the two repository campaigns.
     val banners = fallbackBanners + remoteBanners
     val pager = rememberPagerState(pageCount = { banners.size })
     LaunchedEffect(pager, banners.size, selectedTab) {
@@ -863,31 +861,47 @@ fun HomeScreen(
                                         userScrollEnabled = true,
                                         pageSpacing = 0.dp
                                     ) { page ->
-                                        AsyncImage(
-                                            model = banners[page].imageRes ?: banners[page].imageUrl,
-                                            contentDescription = null,
-                                            modifier = Modifier.fillMaxSize().clickable(
-                                                indication = null, 
+                                        Box(
+                                            Modifier.fillMaxSize().clickable(
+                                                indication = null,
                                                 interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
                                             ) {
                                                 val banner = banners[page]
-                                                if (remoteBanners.isNotEmpty()) {
-                                                    if (banner.link.isNotBlank()) {
-                                                        runCatching {
-                                                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(banner.link))
-                                                            context.startActivity(intent)
-                                                        }
+                                                if (page >= fallbackBanners.size && banner.link.isNotBlank()) {
+                                                    runCatching {
+                                                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(banner.link))
+                                                        context.startActivity(intent)
                                                     }
-                                                } else {
-                                                    when (page) {
-                                                        0 -> onFamily()
-                                                        1 -> onRoyalRecharge()
-                                                        else -> onRoomSupport()
-                                                    }
+                                                } else if (page == 0) {
+                                                    onRoyalRecharge()
                                                 }
-                                            },
-                                            contentScale = ContentScale.Crop
-                                        )
+                                            }
+                                        ) {
+                                            val banner = banners[page]
+                                            if (!banner.backgroundUrl.isNullOrBlank()) {
+                                                AsyncImage(
+                                                    model = banner.backgroundUrl,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.fillMaxSize(),
+                                                    contentScale = ContentScale.Crop
+                                                )
+                                            }
+                                            if (!banner.foregroundUrl.isNullOrBlank()) {
+                                                AsyncImage(
+                                                    model = banner.foregroundUrl,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.fillMaxSize(),
+                                                    contentScale = ContentScale.Fit
+                                                )
+                                            } else {
+                                                AsyncImage(
+                                                    model = banner.imageRes ?: banner.imageUrl,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.fillMaxSize(),
+                                                    contentScale = ContentScale.Crop
+                                                )
+                                            }
+                                        }
                                     }
                                     Row(
                                         Modifier
