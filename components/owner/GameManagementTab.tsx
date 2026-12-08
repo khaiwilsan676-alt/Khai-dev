@@ -28,8 +28,13 @@ export default function GameManagementTab({
 }: GameManagementTabProps) {
   const [winningChances, setWinningChances] = useState<Partial<Record<GameKey, string>>>({});
   const [rounds, setRounds] = useState<Partial<Record<GameKey, number>>>({});
+  const [stats, setStats] = useState<Record<string, any>>({});
   const selectedGame = GAMES[activeTab];
   const winningChance = winningChances[selectedGame.key] ?? '10';
+  const selectedStats = stats[selectedGame.key] || {};
+  const totalBet = Number(selectedStats.totalBet || 0);
+  const totalPayout = Number(selectedStats.totalPayout || 0);
+  const coinLabel = (value: number) => value.toLocaleString('en-IN');
 
   useEffect(() => {
     try {
@@ -62,13 +67,18 @@ export default function GameManagementTab({
         }
         // The server sends the latest verified round only after this request.
         socket.emit('owner_game_round_results_request');
+        socket.emit('owner_game_stats_request');
       });
     };
 
+    const handleStats = (rows: any[]) => { if (!active || !Array.isArray(rows)) return; setStats(previous => { const next = { ...previous }; for (const row of rows) if (row?.game && Number(row.round) > 0) { const old = next[row.game]; if (!old || Number(row.round) >= Number(old.round)) next[row.game] = row; } return next; }); };
+    const handleStatsUpdate = (row: any) => { if (!active || !row?.game || !Number(row.round)) return; setStats(previous => ({ ...previous, [row.game]: !previous[row.game] || Number(row.round) >= Number(previous[row.game].round) ? row : previous[row.game] })); };
     const handleConnect = () => authenticateAndRequest();
 
     // Subscribe before requesting results so the initial server response is not missed.
     socket.on('owner_game_round_result', handleRoundResult);
+    socket.on('owner_game_stats_snapshot', handleStats);
+    socket.on('owner_game_stats', handleStatsUpdate);
     socket.on('connect', handleConnect);
     if (socket.connected) authenticateAndRequest();
     else socket.connect();
@@ -76,6 +86,8 @@ export default function GameManagementTab({
     return () => {
       active = false;
       socket.off('owner_game_round_result', handleRoundResult);
+      socket.off('owner_game_stats_snapshot', handleStats);
+      socket.off('owner_game_stats', handleStatsUpdate);
       socket.off('connect', handleConnect);
     };
   }, [isLoggedIn, ownerSessionToken]);
@@ -95,16 +107,21 @@ export default function GameManagementTab({
       <div className="mx-auto w-full max-w-7xl space-y-6 p-5 md:p-8">
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
           {[
-            ['Total Users', '—'],
-            ['Round ID', rounds[selectedGame.key] ? `#${rounds[selectedGame.key]}` : '—'],
-            ['Total Win Coins', '—'],
-            ['Total Loss Coins', '—'],
+            ['Total Users', selectedStats.users?.length ? coinLabel(selectedStats.users.length) : '0'],
+            ['Round ID', selectedStats.round ? `#${selectedStats.round}` : (rounds[selectedGame.key] ? `#${rounds[selectedGame.key]}` : '—')],
+            ['Total Win Coins', coinLabel(totalPayout)],
+            ['Total Loss Coins', coinLabel(totalBet)],
           ].map(([title, value]) => (
             <div key={title} className="min-w-0 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
               <p className="text-xs font-bold uppercase tracking-wide text-slate-500">{title}</p>
               <p className="mt-4 text-3xl font-extrabold tracking-tight text-slate-900">{value}</p>
             </div>
           ))}
+        </div>
+        <div className="max-w-md rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          <p className="text-xs font-bold uppercase tracking-wide text-slate-500">Current Round Net Profit / Loss</p>
+          <p className={`mt-2 text-2xl font-extrabold ${totalBet - totalPayout >= 0 ? 'text-emerald-700' : 'text-rose-700'}`}>{coinLabel(totalBet - totalPayout)} Coins</p>
+          <p className="mt-1 text-xs text-slate-500">Total bets − total payouts for the latest recorded round</p>
         </div>
 
         <div className="max-w-md">
