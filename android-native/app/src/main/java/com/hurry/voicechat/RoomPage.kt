@@ -912,6 +912,8 @@ fun RoomPage(
     var musicControllerMinimized by remember { mutableStateOf(false) }
     val musicCardDragOffset = remember { Animatable(0f) }
     val musicDragScope = rememberCoroutineScope()
+    // Room UI jobs must be cancelled automatically when this room composition leaves.
+    val roomUiScope = rememberCoroutineScope()
     var isMusicPlaying by remember { mutableStateOf(false) }
     var musicVolume by remember { mutableFloatStateOf(1f) }
     var repeatOneEnabled by remember { mutableStateOf(false) }
@@ -1192,7 +1194,7 @@ fun RoomPage(
     val roomImagePickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
             val messageId = accountId + "-" + System.currentTimeMillis()
-            CoroutineScope(Dispatchers.Main).launch {
+            roomUiScope.launch {
                 val imageUrl = runCatching { uploadChatImage(appContext, uri, accountId, messageId, "room-chat-image") }.getOrNull()
                 val activeRoomSocket = roomSocketRef.value
                 if (!imageUrl.isNullOrBlank() && activeRoomSocket?.connected() == true) {
@@ -3626,7 +3628,7 @@ if (musicControllerVisible && miniMusicTrack != null && !musicControllerMinimize
                                     // immediately rejecting the user's Combo tap.
                                     roomToastText = ""
                                     socket.connect()
-                                    CoroutineScope(Dispatchers.Main).launch {
+                                    roomUiScope.launch {
                                         repeat(20) {
                                             if (socket.connected()) {
                                                 sendCombo()
