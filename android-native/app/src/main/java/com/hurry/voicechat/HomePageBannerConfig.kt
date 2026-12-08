@@ -8,6 +8,11 @@ internal object HomePageBannerConfig {
     private const val PUBLIC = "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/"
 
     val banners = listOf(
+        // Family entry banner: opens the existing Family page.
+        HomeBanner(
+            imageUrl = PUBLIC + "file_00000000733082108b77cff496257481.png",
+            link = ""
+        ),
         HomeBanner(
             imageUrl = "",
             link = "",
