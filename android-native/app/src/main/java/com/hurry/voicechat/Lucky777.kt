@@ -2911,6 +2911,7 @@ fun Lucky777(
             val amount = l7Chips[chipIndex].value
             if (phase == L7Phase.BETTING && balance >= amount) {
                 walletChange(-amount, "Bet on $key in Lucky 777")
+                luckySocket?.emit("game_accounting_bet", JSONObject().put("game", "lucky777").put("round", round).put("amount", amount).put("userId", luckyUserId).put("eventId", "l7-bet-" + java.util.UUID.randomUUID()))
                 bets = bets.toMutableMap().also { it[key] = (it[key] ?: 0L) + amount }
             }
         }
