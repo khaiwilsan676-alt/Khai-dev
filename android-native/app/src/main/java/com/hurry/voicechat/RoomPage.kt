@@ -113,27 +113,67 @@ fun TransparentGreenImage(url: String, modifier: Modifier = Modifier) {
     LaunchedEffect(url) {
         bitmap = withContext(Dispatchers.IO) {
             runCatching {
+                // This artwork is displayed in a small room control. Decode it at a
+                // bounded resolution instead of allocating a full-resolution bitmap,
+                // a second ARGB copy and a full IntArray at the source image size.
                 val connection = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
                     connectTimeout = 7_000
                     readTimeout = 9_000
                     useCaches = true
                 }
-                val source = try {
-                    connection.inputStream.use { android.graphics.BitmapFactory.decodeStream(it) }
+                val encoded = try {
+                    connection.inputStream.use { input ->
+                        val output = java.io.ByteArrayOutputStream()
+                        val buffer = ByteArray(8 * 1024)
+                        var total = 0
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            total += count
+                            check(total <= MAX_GREEN_IMAGE_BYTES) { "Room artwork exceeds safe decode limit" }
+                            output.write(buffer, 0, count)
+                        }
+                        output.toByteArray()
+                    }
                 } finally {
                     connection.disconnect()
-                } ?: return@runCatching null
-                val result = source.copy(android.graphics.Bitmap.Config.ARGB_8888, true)
+                }
+                if (encoded.isEmpty()) return@runCatching null
+                val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                android.graphics.BitmapFactory.decodeByteArray(encoded, 0, encoded.size, bounds)
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
+                var sampleSize = 1
+                while (
+                    bounds.outWidth / sampleSize > MAX_GREEN_IMAGE_DIMENSION ||
+                    bounds.outHeight / sampleSize > MAX_GREEN_IMAGE_DIMENSION ||
+                    (bounds.outWidth.toLong() / sampleSize) * (bounds.outHeight.toLong() / sampleSize) > MAX_GREEN_IMAGE_PIXELS
+                ) {
+                    sampleSize *= 2
+                }
+                val decoded = android.graphics.BitmapFactory.decodeByteArray(
+                    encoded, 0, encoded.size,
+                    android.graphics.BitmapFactory.Options().apply {
+                        inSampleSize = sampleSize
+                        inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888
+                    }
+                ) ?: return@runCatching null
+                val result = if (decoded.isMutable && decoded.config == android.graphics.Bitmap.Config.ARGB_8888) {
+                    decoded
+                } else {
+                    decoded.copy(android.graphics.Bitmap.Config.ARGB_8888, true).also { decoded.recycle() }
+                }
                 val width = result.width
                 val height = result.height
                 val pixels = IntArray(width * height)
                 result.getPixels(pixels, 0, width, 0, 0, width, height)
                 for (i in pixels.indices) {
                     val color = pixels[i]
-                    val r = (color shr 16) and 0xFF
-                    val g = (color shr 8) and 0xFF
-                    val b = color and 0xFF
-                    if (g > 90 && g > r * 1.1 && g > b * 1.1) pixels[i] = android.graphics.Color.TRANSPARENT
+                    val red = (color shr 16) and 0xFF
+                    val green = (color shr 8) and 0xFF
+                    val blue = color and 0xFF
+                    if (green > 90 && green > red * 1.1 && green > blue * 1.1) {
+                        pixels[i] = android.graphics.Color.TRANSPARENT
+                    }
                 }
                 result.setPixels(pixels, 0, width, 0, 0, width, height)
                 result
@@ -142,6 +182,10 @@ fun TransparentGreenImage(url: String, modifier: Modifier = Modifier) {
     }
     bitmap?.let { Image(bitmap = it.asImageBitmap(), contentDescription = null, modifier = modifier, contentScale = ContentScale.Fit) }
 }
+
+private const val MAX_GREEN_IMAGE_DIMENSION = 1024
+private const val MAX_GREEN_IMAGE_PIXELS = 1_048_576L
+private const val MAX_GREEN_IMAGE_BYTES = 12 * 1024 * 1024
 @Composable
 fun SystemBellIcon(modifier: Modifier = Modifier) {
     Canvas(modifier = modifier) {
