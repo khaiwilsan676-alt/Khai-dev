@@ -264,6 +264,8 @@ fun RoomPage(
     val accountId=currentUser.accountId.ifBlank{currentUser.uid.ifBlank{currentUser.id.ifBlank{"guest"}}}
     val clipboard = LocalClipboardManager.current
     val appContext = LocalContext.current
+    // All room actions are tied to this composition and are cancelled on a real room exit.
+    val roomActionScope = rememberCoroutineScope()
     // Shared by room socket callbacks and the chat composer; keep these in the
     // RoomPage composition scope rather than inside DisposableEffect.
     val roomAuthPrefs = remember(appContext) {
@@ -1171,7 +1173,7 @@ fun RoomPage(
     val roomImagePickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
             val messageId = accountId + "-" + System.currentTimeMillis()
-            CoroutineScope(Dispatchers.Main).launch {
+            roomActionScope.launch(Dispatchers.Main) {
                 val imageUrl = runCatching { uploadChatImage(appContext, uri, accountId, messageId, "room-chat-image") }.getOrNull()
                 val activeRoomSocket = roomSocketRef.value
                 if (!imageUrl.isNullOrBlank() && activeRoomSocket?.connected() == true) {
@@ -2390,7 +2392,7 @@ Column(Modifier.fillMaxSize()) { // REMOVED imePadding() FROM HERE TO PREVENT TO
                                             val next = !followed
                                             followed = next
                                             onFollowToggle(roomId, next)
-                                            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                                            roomActionScope.launch(Dispatchers.IO) {
                                                 runCatching {
                                                     val encodedUser = java.net.URLEncoder.encode(accountId, "UTF-8")
                                                     val encodedRoom = java.net.URLEncoder.encode(roomId, "UTF-8")
@@ -3440,7 +3442,7 @@ if (musicControllerVisible && miniMusicTrack != null && !musicControllerMinimize
                     val previousFollowState = followed
                     followed = next
                     onFollowToggle(roomId,next)
-                    CoroutineScope(Dispatchers.IO).launch {
+                    roomActionScope.launch(Dispatchers.IO) {
                         val result = runCatching {
                             val encodedUser=java.net.URLEncoder.encode(accountId,"UTF-8")
                             val encodedRoom=java.net.URLEncoder.encode(roomId,"UTF-8")
