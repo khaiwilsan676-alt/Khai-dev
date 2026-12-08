@@ -2800,6 +2800,7 @@ fun Lucky777(
     // Synchronized 33s round loop: 20s BETTING + 6s SPINNING + 7s RESULT (1s hold + 6s winner popup)
     LaunchedEffect(loading) {
         if (loading) return@LaunchedEffect
+        var lastOwnerRoundPublished = -1
         while (true) {
             val now = System.currentTimeMillis()
             val elapsedMs = (now - l7Reset(now)).coerceAtLeast(0L)
@@ -2808,6 +2809,11 @@ fun Lucky777(
             val currentRound = (elapsedMs / 33_000L).toInt() + 1
 
             round = currentRound
+            if (lastOwnerRoundPublished != currentRound) {
+                lastOwnerRoundPublished = currentRound
+                luckySocket?.emit("game_round_result_update", JSONObject()
+                    .put("game", "lucky777").put("round", currentRound))
+            }
             val currSlice = l7OutcomeSlice(currentRound)
             val prevSlice = l7OutcomeSlice(currentRound - 1)
             winnerSlice = currSlice
