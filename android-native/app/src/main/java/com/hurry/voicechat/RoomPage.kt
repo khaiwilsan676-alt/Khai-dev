@@ -2334,23 +2334,18 @@ fun RoomPage(
                     modifier = Modifier.size(17.dp).clip(CircleShape),
                     contentScale = ContentScale.Crop
                 )
-                val trackWave = rememberInfiniteTransition(label = "online_user_track_wave")
-                val waveOne by trackWave.animateFloat(
-                    initialValue = 0.25f, targetValue = 0.95f,
-                    animationSpec = infiniteRepeatable(tween(360), RepeatMode.Reverse), label = "wave_one"
-                )
-                val waveTwo by trackWave.animateFloat(
-                    initialValue = 0.90f, targetValue = 0.30f,
-                    animationSpec = infiniteRepeatable(tween(420), RepeatMode.Reverse), label = "wave_two"
-                )
-                val waveThree by trackWave.animateFloat(
-                    initialValue = 0.40f, targetValue = 1.0f,
-                    animationSpec = infiniteRepeatable(tween(390), RepeatMode.Reverse), label = "wave_three"
-                )
+                val waveHeights = if (!isCovered) {
+                    val trackWave = rememberInfiniteTransition(label = "online_user_track_wave")
+                    listOf(
+                        trackWave.animateFloat(0.25f, 0.95f, infiniteRepeatable(tween(360), RepeatMode.Reverse), label = "wave_one").value,
+                        trackWave.animateFloat(0.90f, 0.30f, infiniteRepeatable(tween(420), RepeatMode.Reverse), label = "wave_two").value,
+                        trackWave.animateFloat(0.40f, 1.0f, infiniteRepeatable(tween(390), RepeatMode.Reverse), label = "wave_three").value
+                    )
+                } else listOf(0.55f, 0.55f, 0.55f)
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                     Canvas(modifier = Modifier.size(width = 8.dp, height = 10.dp)) {
                         val barX = listOf(1f, size.width / 2f, size.width - 1f)
-                        val barHeights = listOf(waveOne, waveTwo, waveThree)
+                        val barHeights = waveHeights
                         barX.forEachIndexed { index, x ->
                             val barHeight = size.height * barHeights[index]
                             drawLine(
@@ -2544,10 +2539,10 @@ Column(Modifier.fillMaxSize()) { // REMOVED imePadding() FROM HERE TO PREVENT TO
                         
                         if (roomMicMode == 5) {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                                seats.take(1).forEach { seat -> NativeSeat(seat, roomOwner.accountId.ifBlank{roomOwner.id}, roomAdminIds = seatAdminIds, isSpeaking = seat.occupied && (seat.accountId in activeMusicSpeakerIds || (!seat.muted && !seat.selfMuted && (seat.accountId in activeVoiceSpeakerIds || (seat.accountId == accountId && localVoiceSpeaking))) || (seat.accountId == accountId && isMusicPlaying)), seatSize = micSize, onBoundsChanged = { id, center -> luckySeatCenters[id] = center }) { handleSeatTap(seat) } }
+                                seats.take(1).forEach { seat -> NativeSeat(seat, roomOwner.accountId.ifBlank{roomOwner.id}, roomAdminIds = seatAdminIds, isSpeaking = !isCovered && seat.occupied && (seat.accountId in activeMusicSpeakerIds || (!seat.muted && !seat.selfMuted && (seat.accountId in activeVoiceSpeakerIds || (seat.accountId == accountId && localVoiceSpeaking))) || (seat.accountId == accountId && isMusicPlaying)), seatSize = micSize, onBoundsChanged = { id, center -> luckySeatCenters[id] = center }) { handleSeatTap(seat) } }
                             }
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                seats.drop(1).take(4).forEach { seat -> NativeSeat(seat, roomOwner.accountId.ifBlank{roomOwner.id}, roomAdminIds = seatAdminIds, isSpeaking = seat.occupied && (seat.accountId in activeMusicSpeakerIds || (!seat.muted && !seat.selfMuted && (seat.accountId in activeVoiceSpeakerIds || (seat.accountId == accountId && localVoiceSpeaking))) || (seat.accountId == accountId && isMusicPlaying)), seatSize = micSize, onBoundsChanged = { id, center -> luckySeatCenters[id] = center }) { handleSeatTap(seat) } }
+                                seats.drop(1).take(4).forEach { seat -> NativeSeat(seat, roomOwner.accountId.ifBlank{roomOwner.id}, roomAdminIds = seatAdminIds, isSpeaking = !isCovered && seat.occupied && (seat.accountId in activeMusicSpeakerIds || (!seat.muted && !seat.selfMuted && (seat.accountId in activeVoiceSpeakerIds || (seat.accountId == accountId && localVoiceSpeaking))) || (seat.accountId == accountId && isMusicPlaying)), seatSize = micSize, onBoundsChanged = { id, center -> luckySeatCenters[id] = center }) { handleSeatTap(seat) } }
                             }
                         } else {
                             val rowSizes = when (roomMicMode) {
@@ -2563,10 +2558,10 @@ Column(Modifier.fillMaxSize()) { // REMOVED imePadding() FROM HERE TO PREVENT TO
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = arrangement) {
                                     if (roomMicMode == 10 && rowSize == 2) {
                                         Spacer(modifier = Modifier.width(micSize)) 
-                                        rowSeats.forEach { seat -> NativeSeat(seat, roomOwner.accountId.ifBlank{roomOwner.id}, roomAdminIds = seatAdminIds, isSpeaking = seat.occupied && (seat.accountId in activeMusicSpeakerIds || (!seat.muted && !seat.selfMuted && (seat.accountId in activeVoiceSpeakerIds || (seat.accountId == accountId && localVoiceSpeaking))) || (seat.accountId == accountId && isMusicPlaying)), seatSize = micSize, onBoundsChanged = { id, center -> luckySeatCenters[id] = center }) { handleSeatTap(seat) } }
+                                        rowSeats.forEach { seat -> NativeSeat(seat, roomOwner.accountId.ifBlank{roomOwner.id}, roomAdminIds = seatAdminIds, isSpeaking = !isCovered && seat.occupied && (seat.accountId in activeMusicSpeakerIds || (!seat.muted && !seat.selfMuted && (seat.accountId in activeVoiceSpeakerIds || (seat.accountId == accountId && localVoiceSpeaking))) || (seat.accountId == accountId && isMusicPlaying)), seatSize = micSize, onBoundsChanged = { id, center -> luckySeatCenters[id] = center }) { handleSeatTap(seat) } }
                                         Spacer(modifier = Modifier.width(micSize))
                                     } else {
-                                        rowSeats.forEach { seat -> NativeSeat(seat, roomOwner.accountId.ifBlank{roomOwner.id}, roomAdminIds = seatAdminIds, isSpeaking = seat.occupied && (seat.accountId in activeMusicSpeakerIds || (!seat.muted && !seat.selfMuted && (seat.accountId in activeVoiceSpeakerIds || (seat.accountId == accountId && localVoiceSpeaking))) || (seat.accountId == accountId && isMusicPlaying)), seatSize = micSize, onBoundsChanged = { id, center -> luckySeatCenters[id] = center }) { handleSeatTap(seat) } }
+                                        rowSeats.forEach { seat -> NativeSeat(seat, roomOwner.accountId.ifBlank{roomOwner.id}, roomAdminIds = seatAdminIds, isSpeaking = !isCovered && seat.occupied && (seat.accountId in activeMusicSpeakerIds || (!seat.muted && !seat.selfMuted && (seat.accountId in activeVoiceSpeakerIds || (seat.accountId == accountId && localVoiceSpeaking))) || (seat.accountId == accountId && isMusicPlaying)), seatSize = micSize, onBoundsChanged = { id, center -> luckySeatCenters[id] = center }) { handleSeatTap(seat) } }
                                     }
                                 }
                             }
