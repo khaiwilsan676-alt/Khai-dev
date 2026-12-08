@@ -818,7 +818,23 @@ fun PublicProfileScreen(
                             if (coverPhotos.size > 1) {
                                 while (true) {
                                     kotlinx.coroutines.delay(5_000)
-                                    pagerState.animateScrollToPage((pagerState.currentPage + 1) % coverPhotos.size)
+                                    val count = pagerState.pageCount
+                                    val layout = pagerState.layoutInfo
+                                    if (count <= 1 || layout.pageSize <= 0 || layout.viewportSize.width <= 0) continue
+                                    val current = pagerState.currentPage.coerceIn(0, count - 1)
+                                    if (!pagerState.currentPageOffsetFraction.isFinite()) {
+                                        pagerState.scrollToPage(current)
+                                        continue
+                                    }
+                                    try {
+                                        pagerState.animateScrollToPage((current + 1) % count)
+                                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                        throw cancelled
+                                    } catch (_: IllegalArgumentException) {
+                                        if (pagerState.pageCount > 0 && pagerState.layoutInfo.pageSize > 0) {
+                                            pagerState.scrollToPage(pagerState.currentPage.coerceIn(0, pagerState.pageCount - 1))
+                                        }
+                                    }
                                 }
                             }
                         }
