@@ -384,6 +384,9 @@ fun RoomProfile(
 
                         // Tags flow in their current availability order: 3 per row.
                         // Lv.1 artwork and its sizing remain unchanged.
+                        val newTagImage = loadedProfile?.optString("newTagImage", "").orEmpty().takeIf {
+                            it.isNotBlank() && (loadedProfile?.optLong("newTagExpiresAt", 0L) ?: 0L).let { expiry -> expiry == 0L || expiry > System.currentTimeMillis() }
+                        }
                         val roomProfileTags = listOfNotNull(
                             if (officialHeadTag) Triple("file_000000005c388246a5d95dba880d7eb9.png", "Official Head", 27) else null,
                             if (officialTag) Triple("IMG_20261027_102250.png", "Official", 19) else null,
@@ -392,7 +395,8 @@ fun RoomProfile(
                             if (hostTag) Triple("IMG_20261028_154914.png", "Host", 17) else null,
                             if (coinSellerTag) Triple("IMG_20261028_110222.png", "Coin Seller", 19) else null,
                             if (vipTag) Triple("IMG_20261027_102250.png", "VIP", 19) else null,
-                            if (premiumTag) Triple("IMG_20261027_102250.png", "Premium", 19) else null
+                            if (premiumTag) Triple("IMG_20261027_102250.png", "Premium", 19) else null,
+                            newTagImage?.let { Triple(it.trimStart('/'), "New", 19) }
                         )
 
                         Row(
