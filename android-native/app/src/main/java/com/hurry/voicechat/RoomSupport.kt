@@ -66,8 +66,8 @@ private const val ROOM_SUPPORT_HEADER = "https://raw.githubusercontent.com/khaiw
 private const val ROOM_SUPPORT_BACK_ICON = "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/file_000000006ad88211b52616418e319e94.png"
 
 @Composable
-fun RoomSupport(onBack: () -> Unit) {
-    BackHandler(onBack = onBack)
+fun RoomSupport(onBack: () -> Unit, isVisible: Boolean = true) {
+    BackHandler(enabled = isVisible, onBack = onBack)
     
     // Light blue color
     val bgColor = Color(0xFF0F265C) 
@@ -93,7 +93,8 @@ fun RoomSupport(onBack: () -> Unit) {
         RoomSupportContent(
             bgColor = bgColor,
             onShowPopup = { msg -> popupMessage = msg },
-            onBack = onBack
+            onBack = onBack,
+            isVisible = isVisible
         )
 
         // Room Support duplicate-registration alert card (black at 70% opacity).
@@ -234,25 +235,34 @@ private fun roomSupportCoinLabel(v:Long):String=when{v>=1_000_000_000->String.fo
 // 1. ROOM SUPPORT PAGE 
 // ==========================================
 @Composable
-fun RoomSupportContent(bgColor:Color,onShowPopup:(String)->Unit,onBack:()->Unit){
+fun RoomSupportContent(bgColor:Color,onShowPopup:(String)->Unit,onBack:()->Unit,isVisible:Boolean){
  val scroll=rememberScrollState()
  var data by remember { mutableStateOf(RoomSupportSnapshot()) }
  var token by remember{mutableStateOf("")}
  var loading by remember{mutableStateOf(true)}
- LaunchedEffect(Unit){
+ var hasLoaded by remember{mutableStateOf(false)}
+ LaunchedEffect(isVisible){
+  if(!isVisible) return@LaunchedEffect
+  if(!hasLoaded) loading=true
   try{
-   token=roomSupportToken()
-   data=parseRoomSupport(roomSupportRequest("GET",token))
+   // Keep the last good snapshot while the page is hidden. Only the first
+   // entry shows loading; returning from Back does not blank the content.
+   val freshToken=roomSupportToken()
+   val freshData=parseRoomSupport(roomSupportRequest("GET",freshToken))
+   token=freshToken
+   if(freshData!=data) data=freshData
+   hasLoaded=true
   }catch(e:Exception){
-   onShowPopup(e.message?:"Could not load your room")
+   if(!hasLoaded) onShowPopup(e.message?:"Could not load your room")
   }finally{loading=false}
   while(true){
    delay(30_000)
    try{
-    // Refresh the Firebase token when needed; the SDK reuses a valid token
-    // and renews an expired one before the next authenticated request.
-    token=roomSupportToken()
-    data=parseRoomSupport(roomSupportRequest("GET",token))
+    val freshToken=roomSupportToken()
+    val freshData=parseRoomSupport(roomSupportRequest("GET",freshToken))
+    token=freshToken
+    if(freshData!=data) data=freshData
+    hasLoaded=true
    }catch(_:Exception){ /* Keep the last good snapshot and retry next cycle. */ }
   }
  }
