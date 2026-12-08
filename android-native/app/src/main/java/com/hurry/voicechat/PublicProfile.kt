@@ -219,7 +219,7 @@ fun PublicProfileScreen(
             .filter { it.isNotBlank() && it != "—" }.toSet()
     }
     var liveRoomId by remember(targetPresenceId) { mutableStateOf("") }
-    var profileRefreshTick by remember(targetPresenceIds) { mutableIntStateOf(0) }
+    var giftRefreshTick by remember(targetPresenceIds) { mutableIntStateOf(0) }
     var followRefreshTick by remember(targetPresenceIds) { mutableIntStateOf(0) }
     DisposableEffect(targetPresenceId) {
         if (targetPresenceId.isBlank()) return@DisposableEffect onDispose { }
@@ -473,7 +473,7 @@ fun PublicProfileScreen(
         }
     }
 
-    LaunchedEffect(profileRequestTarget?.uid, profileRequestTarget?.id, profileRequestTarget?.accountId, profileCacheKey, profileRefreshTick) {
+    LaunchedEffect(profileRequestTarget?.uid, profileRequestTarget?.id, profileRequestTarget?.accountId, profileCacheKey) {
         // Fetch independent server snapshots concurrently. Serial requests made every
         // time this screen is opened multiplied backend latency and made the profile
         // appear to reload repeatedly when returning from Me.
