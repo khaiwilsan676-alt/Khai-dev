@@ -11,7 +11,7 @@ private const val API_BASE = "https://zyora-server-emo9.onrender.com"
 private const val ROOM_API_BASE = "https://zyora-server-emo9.onrender.com"
 
 data class RoomSyncResult(val rooms: List<HurryRoom>, val serverTime: Long)
-data class HomeBanner(val imageUrl: String, val link: String, val imageRes: Int? = null, val backgroundUrl: String? = null, val foregroundUrl: String? = null)
+data class HomeBanner(val imageUrl: String, val link: String, val imageRes: Int? = null)
 
 object HurryApi {
     suspend fun fetchHomeBanners(): List<HomeBanner>? = withContext(Dispatchers.IO) {
