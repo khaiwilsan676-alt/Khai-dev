@@ -7,12 +7,16 @@ import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 
 private const val ONE_DOLLAR_RECHARGE_RAW =
     "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/"
+
+private val OneDollarRechargeBackground = Color(0xFF380308)
 
 @Composable
 fun OneDollarRecharge(onBack: () -> Unit = {}) {
@@ -21,7 +25,7 @@ fun OneDollarRecharge(onBack: () -> Unit = {}) {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(androidx.compose.ui.graphics.Color(0xFF380308))
+            .background(OneDollarRechargeBackground)
     ) {
         Box(
             modifier = Modifier
@@ -36,10 +40,27 @@ fun OneDollarRecharge(onBack: () -> Unit = {}) {
                 alignment = Alignment.TopCenter
             )
 
+            // Top banner image ke bottom par 5% mix fade
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .fillMaxHeight(0.05f)
+                    .align(Alignment.BottomCenter)
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                Color.Transparent,
+                                OneDollarRechargeBackground
+                            )
+                        )
+                    )
+            )
+
             IconButton(
                 onClick = onBack,
                 modifier = Modifier
                     .align(Alignment.TopStart)
+                    .statusBarsPadding()
                     .padding(start = 8.dp, top = 8.dp)
                     .size(44.dp)
             ) {
@@ -56,7 +77,9 @@ fun OneDollarRecharge(onBack: () -> Unit = {}) {
             model = ONE_DOLLAR_RECHARGE_RAW + "IMG_20261208_133026.png",
             contentDescription = "1 dollar recharge details",
             modifier = Modifier
-                .fillMaxWidth()
+                .padding(top = 18.dp)
+                .fillMaxWidth(0.92f)
+                .align(Alignment.CenterHorizontally)
                 .wrapContentHeight(),
             contentScale = ContentScale.FillWidth
         )
