@@ -243,6 +243,8 @@ fun PublicProfileScreen(
     }
     var liveRoomId by remember(targetPresenceId) { mutableStateOf("") }
     var giftRefreshTick by remember(targetPresenceIds) { mutableIntStateOf(0) }
+    var levelRefreshTick by remember(targetPresenceIds) { mutableIntStateOf(0) }
+    var profileSectionRefreshTick by remember(targetPresenceIds) { mutableIntStateOf(0) }
     var followRefreshTick by remember(targetPresenceIds) { mutableIntStateOf(0) }
     DisposableEffect(targetPresenceId) {
         if (targetPresenceId.isBlank()) return@DisposableEffect onDispose { }
@@ -285,7 +287,20 @@ fun PublicProfileScreen(
             val recipientIds = payload.optJSONArray("recipientAliases")
             val matches = targetPresenceIds.contains(payload.optString("recipientId")) ||
                 (0 until (recipientIds?.length() ?: 0)).any { targetPresenceIds.contains(recipientIds?.optString(it).orEmpty()) }
-            if (matches) mainHandler.post { giftRefreshTick++ }
+            if (matches) mainHandler.post { giftRefreshTick++; levelRefreshTick++ }
+        }
+        // User profile writes broadcast this event. Refresh the profile snapshot only
+        // after an actual server change, then patch visible sections in place.
+        val profileUpdatedListener = Emitter.Listener { args ->
+            val payload = args.firstOrNull() as? JSONObject ?: return@Listener
+            val changedIds = listOf(payload.optString("uid"), payload.optString("accountId"), payload.optString("userId"), payload.optString("id"))
+                .map { it.trim() }.filter { it.isNotBlank() }
+            if (changedIds.any { it in targetPresenceIds }) mainHandler.post { profileSectionRefreshTick++ }
+        }
+        val familyUpdatedListener = Emitter.Listener { args ->
+            val payload = args.firstOrNull() as? JSONObject ?: return@Listener
+            val changedFamilyId = payload.optString("familyId").trim()
+            if (changedFamilyId.isNotBlank()) mainHandler.post { profileSectionRefreshTick++ }
         }
         val inventoryListener = Emitter.Listener { args ->
             val payload = args.firstOrNull() as? JSONObject ?: return@Listener
@@ -303,6 +318,8 @@ fun PublicProfileScreen(
         presenceSocket.on("user_room_status_updated", statusListener)
         presenceSocket.on("avatar_frame_updated", frameListener)
         presenceSocket.on("profile_gifts_updated", giftsListener)
+        presenceSocket.on("owner_users_changed", profileUpdatedListener)
+        presenceSocket.on("family_members_updated", familyUpdatedListener)
         presenceSocket.on("store_inventory_updated", inventoryListener)
         presenceSocket.on("follow_updated", followListener)
         presenceSocket.on("profile_follow_updated", followListener)
@@ -319,6 +336,8 @@ fun PublicProfileScreen(
             presenceSocket.off("user_room_status_updated", statusListener)
             presenceSocket.off("avatar_frame_updated", frameListener)
             presenceSocket.off("profile_gifts_updated", giftsListener)
+            presenceSocket.off("owner_users_changed", profileUpdatedListener)
+            presenceSocket.off("family_members_updated", familyUpdatedListener)
             presenceSocket.off("store_inventory_updated", inventoryListener)
             presenceSocket.off("follow_updated", followListener)
             presenceSocket.off("profile_follow_updated", followListener)
@@ -801,6 +820,42 @@ fun PublicProfileScreen(
                 coverPhotos = emptyList() 
             }
         }
+    }
+
+    // Level/EXP is an independent section: gift/level events fetch only the level
+    // snapshot and patch its fields without rerunning the initial profile/family load.
+    LaunchedEffect(levelRefreshTick, targetPresenceId) {
+        if (levelRefreshTick <= 0 || targetPresenceId.isBlank()) return@LaunchedEffect
+        val latestLevel = withContext(Dispatchers.IO) {
+            runCatching { ProfilePersistence.loadLevelProfile(profileRequestTarget) }.getOrNull()
+        }
+        if (latestLevel != null) {
+            val patched = JSONObject(liveProfileTags?.toString() ?: "{}")
+            listOf("levelExp", "exp", "level", "userLevel", "lv").forEach { key ->
+                if (latestLevel.has(key) && !latestLevel.isNull(key)) patched.put(key, latestLevel.opt(key))
+            }
+            liveProfileTags = patched
+        }
+    }
+
+    // Generic profile metadata refresh is event-driven. It never reloads family,
+    // gifts, or the whole screen; only changed profile fields are patched in place.
+    LaunchedEffect(profileSectionRefreshTick, targetPresenceId) {
+        if (profileSectionRefreshTick <= 0 || targetPresenceId.isBlank()) return@LaunchedEffect
+        val latest = withContext(Dispatchers.IO) {
+            runCatching { ProfilePersistence.load(profileRequestTarget) }.getOrNull()
+        } ?: return@LaunchedEffect
+        val patched = JSONObject(liveProfileTags?.toString() ?: "{}")
+        val fields = listOf("name", "displayName", "userName", "nickname", "image", "dp", "photo", "photoURL", "photoUrl", "avatar", "avatarUrl", "profileImage", "profileImageUrl", "profile_image", "imageUrl", "picture", "bio", "age", "gender", "country", "countryName", "countryCode", "country_code", "nationality", "location", "officialHeadTag", "officialTag", "adminTag", "serviceTag", "csTag", "hostTag", "isHost", "coinSellerTag", "coinSeller", "sellerTag", "vipId", "vipIdDays", "vipIdAssignedAt", "vipIdExpiresAt", "vipIdBadge", "vipIdBadgeType", "ownerImageTag", "ownerImageTagExpiresAt", "newTagImage", "newTagExpiresAt")
+        fields.forEach { key -> if (latest.has(key)) patched.put(key, latest.opt(key)) }
+        liveProfileTags = patched
+        latest.optString("name").takeIf { it.isNotBlank() && it != "null" }?.let { userName = it }
+        sequenceOf("image", "dp", "photo", "photoURL", "photoUrl", "avatar", "avatarUrl", "profileImage", "profileImageUrl", "profile_image", "imageUrl", "picture")
+            .mapNotNull { key -> usableProfileImage(latest.optString(key, "")) }.firstOrNull()?.let { selectedAvatarUri = it }
+        if (latest.has("bio")) userBio = latest.optString("bio", "")
+        if (latest.has("age")) userAge = latest.optInt("age", userAge)
+        latest.optString("gender").takeIf { it.isNotBlank() && it != "null" }?.let { userGender = it }
+        sequenceOf("country", "countryName", "countryCode", "country_code", "nationality", "location").map { latest.optString(it, "").trim() }.firstOrNull { it.isNotBlank() && it != "null" }?.let { location = it }
     }
 
     LaunchedEffect(giftRefreshTick, targetPresenceId) {
