@@ -3258,6 +3258,44 @@ io.on("connection", (socket) => {
     io.to("owner-panel").emit("owner_game_round_result", result);
   });
 
+  const GAME_ACCOUNTING_KEYS = ["wildparty", "fruitparty", "dragonbattle", "lucky777"];
+  const recordGameAccounting = async ({ game, round, amount, kind, eventId, userId }) => {
+    if (!db || !GAME_ACCOUNTING_KEYS.includes(game) || !Number.isSafeInteger(round) || round <= 0 ||
+        !Number.isSafeInteger(amount) || amount <= 0 || !["bet", "win"].includes(kind) ||
+        !eventId || String(eventId).length > 180 || !userId || String(userId).length > 256) return false;
+    const events = db.collection("gameAccountingEvents");
+    try {
+      await events.insertOne({ _id: String(eventId), game, round, amount, kind, userId: String(userId), createdAt: Date.now() });
+    } catch (error) {
+      if (error?.code === 11000) return false;
+      throw error;
+    }
+    const stats = db.collection("gameRoundStats");
+    await stats.updateOne(
+      { _id: game + ":" + round },
+      { $setOnInsert: { game, round, createdAt: Date.now() },
+        $inc: kind === "bet" ? { totalBet: amount } : { totalPayout: amount },
+        $addToSet: { users: String(userId) }, $set: { updatedAt: Date.now() } },
+      { upsert: true }
+    );
+    io.to("owner-panel").emit("owner_game_stats", await stats.findOne({ _id: game + ":" + round }));
+    return true;
+  };
+
+  socket.on("game_accounting_bet", payload => {
+    recordGameAccounting({ ...payload, kind: "bet" }).catch(error => console.error("Game bet accounting failed:", error.message));
+  });
+  socket.on("game_accounting_win", payload => {
+    recordGameAccounting({ ...payload, kind: "win" }).catch(error => console.error("Game payout accounting failed:", error.message));
+  });
+  socket.on("owner_game_stats_request", async () => {
+    if (!socket.ownerPanelAuthorized || !db) return;
+    try {
+      const rows = await db.collection("gameRoundStats").find({ game: { $in: GAME_ACCOUNTING_KEYS } }).sort({ round: -1 }).limit(500).toArray();
+      socket.emit("owner_game_stats_snapshot", rows);
+    } catch (error) { console.error("Owner game stats request failed:", error.message); }
+  });
+
   socket.on("owner_game_round_results_request", () => {
     if (!socket.ownerPanelAuthorized) {
       socket.emit("owner_game_round_result", { error: "owner_access_required" });
@@ -3483,6 +3521,8 @@ io.on("connection", (socket) => {
       payload.appLongId, payload.displayUserNumber
     ].map(value => String(value || "").trim()).filter(Boolean))];
     const identity = identities[0] || "";
+    const accountingUserId = String(payload.userId || payload.uid || payload.accountId || identity || "").trim();
+    if (accountingUserId) recordGameAccounting({ game: gameName, round, amount: Math.floor(win), kind: "win", eventId: `${gameName}:${round}:payout:${accountingUserId}`, userId: accountingUserId }).catch(error => console.error("Game payout accounting failed:", error.message));
     if (identity) recordGameAccounting({ game: gameName, round, amount: Math.floor(win), kind: "win", eventId: `${gameName}:${round}:payout:${identity}`, userId: identity }).catch(error => console.error("Game payout accounting failed:", error.message));
     let profile = null;
     if (db && identities.length) {
