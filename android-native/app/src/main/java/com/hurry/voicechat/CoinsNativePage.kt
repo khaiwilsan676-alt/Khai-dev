@@ -240,6 +240,13 @@ private fun formatSellerCoins(value: Long): String {
     return formatted + suffix
 }
 
+private fun formatSellerDeal(value: String): String {
+    val raw = value.trim()
+    if (raw.isBlank() || raw.equals("null", true) || raw.equals("undefined", true)) return "0"
+    val numeric = raw.replace(",", "").replace(" ", "").toLongOrNull()
+    return numeric?.let(::formatSellerCoins) ?: raw
+}
+
 private fun JSONObject.firstAgentValue(vararg keys: String): String =
     keys.firstNotNullOfOrNull { key ->
         if (!has(key) || isNull(key)) null else opt(key)?.toString()?.trim()?.takeIf {
@@ -1519,6 +1526,23 @@ private fun AgentContent(onChat: (String, String, String) -> Unit, currentUserId
                             AsyncImage(
                                 model = RAW_WALLET + "file_00000000e56882119c217d508b6733dc.png",
                                 contentDescription = "Coins",
+                                modifier = Modifier.size(13.dp),
+                                contentScale = ContentScale.Fit
+                            )
+                            Text(
+                                formatSellerDeal(seller.dealLast30Days),
+                                fontSize = 12.sp, color = Color(0xFF6B7280), maxLines = 1
+                            )
+                        }
+                        Row(
+                            Modifier.padding(top = 1.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text("Seller Coins:", fontSize = 12.sp, color = Color(0xFF6B7280), maxLines = 1)
+                            AsyncImage(
+                                model = RAW_WALLET + "file_00000000e56882119c217d508b6733dc.png",
+                                contentDescription = "Seller wallet coins",
                                 modifier = Modifier.size(13.dp),
                                 contentScale = ContentScale.Fit
                             )
