@@ -605,7 +605,7 @@ fun HomeScreen(
         if (selectedTab != HurryTab.HOME) return@LaunchedEffect
         if (banners.isEmpty()) return@LaunchedEffect
         if (pager.currentPage !in banners.indices) pager.scrollToPage(0)
-        while (kotlinx.coroutines.currentCoroutineContext().isActive) {
+        while (true) {
             kotlinx.coroutines.delay(5_000L)
 
             // Pager can be temporarily measured at 0px while Home is entering,
@@ -629,9 +629,7 @@ fun HomeScreen(
             } catch (_: IllegalArgumentException) {
                 // A layout pass can still be invalidated between the checks and
                 // animation start. Recover to a valid page instead of crashing.
-                if (kotlinx.coroutines.currentCoroutineContext().isActive &&
-                    pager.pageCount > 0 && pager.layoutInfo.pageSize > 0
-                ) {
+                if (pager.pageCount > 0 && pager.layoutInfo.pageSize > 0) {
                     pager.scrollToPage(pager.currentPage.coerceIn(0, pager.pageCount - 1))
                 }
             }
