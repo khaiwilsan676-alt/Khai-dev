@@ -65,12 +65,6 @@ fun JitsiRoomAudio(
     onMusicActivityChanged: (String, Boolean) -> Unit = { _, _ -> }
 ) {
     val context = LocalContext.current
-    val mainHandler = remember { Handler(Looper.getMainLooper()) }
-    val latestOnSpeakingChanged by rememberUpdatedState(onSpeakingChanged)
-    fun publishSpeakingChanged(speaking: Boolean) {
-        if (Looper.myLooper() == Looper.getMainLooper()) latestOnSpeakingChanged(speaking)
-        else mainHandler.post { latestOnSpeakingChanged(speaking) }
-    }
     val latestMusicUri by rememberUpdatedState(musicUri)
     val latestCanSpeak by rememberUpdatedState(canSpeak)
     val latestCanShareMusic by rememberUpdatedState(canShareMusic)
@@ -197,13 +191,13 @@ fun JitsiRoomAudio(
             automaticGainControl = null
             runCatching { recorder?.release() }
             recorder = null
-            publishSpeakingChanged(false)
+            onSpeakingChanged(false)
         }
 
         fun failCaptureStart() {
             recording.set(false)
             voiceAllowed.set(false)
-            publishSpeakingChanged(false)
+            onSpeakingChanged(false)
             if (roomSocket.connected()) {
                 roomSocket.emit("room_voice_stop", JSONObject().put("roomId", roomId))
             }
@@ -291,7 +285,7 @@ fun JitsiRoomAudio(
                 failCaptureStart()
                 return
             }
-            publishSpeakingChanged(false)
+            onSpeakingChanged(false)
             captureThread = thread(name = "ZyoraRoomMic", isDaemon = true) {
                 val frame = ByteArray(ROOM_VOICE_FRAME_BYTES)
                 var filled = 0
@@ -322,7 +316,7 @@ fun JitsiRoomAudio(
                                         if (roomSocket.connected()) {
                                             roomSocket.emit("room_voice_activity", JSONObject().put("roomId", roomId).put("speaking", true))
                                         }
-                                        publishSpeakingChanged(true)
+                                        Handler(Looper.getMainLooper()).post { onSpeakingChanged(true) }
                                     }
                                 } else {
                                     speechFrames = 0
@@ -334,7 +328,7 @@ fun JitsiRoomAudio(
                                             if (roomSocket.connected()) {
                                                 roomSocket.emit("room_voice_activity", JSONObject().put("roomId", roomId).put("speaking", false))
                                             }
-                                            publishSpeakingChanged(false)
+                                            onSpeakingChanged(false)
                                         }
                                     }
                                 }
@@ -358,7 +352,7 @@ fun JitsiRoomAudio(
                             if (roomSocket.connected()) {
                                 roomSocket.emit("room_voice_stop", JSONObject().put("roomId", roomId))
                             }
-                            publishSpeakingChanged(false)
+                            onSpeakingChanged(false)
                             runCatching { created.stop() }
                             runCatching { created.release() }
                             if (recorder === created) recorder = null
@@ -763,7 +757,7 @@ fun JitsiRoomAudio(
             clearMusicPublisherActivity()
             roomSocket.off(Socket.EVENT_DISCONNECT, disconnectListener)
             roomSocket.off(Socket.EVENT_CONNECT, connectListener)
-            publishSpeakingChanged(false)
+            onSpeakingChanged(false)
 
             val cleanupRecorder = recorder
             val cleanupEchoCanceler = echoCanceler
