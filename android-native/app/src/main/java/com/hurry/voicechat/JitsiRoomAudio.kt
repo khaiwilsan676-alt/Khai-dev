@@ -204,7 +204,10 @@ fun JitsiRoomAudio(
             stoppedThread?.interrupt()
             thread(name = "ZyoraMicCleanup", isDaemon = true) {
                 if (stoppedThread !== Thread.currentThread()) {
-                    runCatching { stoppedThread?.join(1500) }
+                    // This is a background cleanup worker, not the UI thread.
+                    // Wait until AudioRecord.read() has definitely exited before
+                    // releasing the recorder and its attached effects.
+                    runCatching { stoppedThread?.join() }
                 }
                 runCatching { stoppedEcho?.release() }
                 runCatching { stoppedNoise?.release() }
@@ -784,16 +787,14 @@ fun JitsiRoomAudio(
                 runCatching { playbackVoiceMuteWatcherThread.join(350) }
                 runCatching { cleanupMusicWatcher?.join(350) }
                 runCatching { cleanupMusicThread?.interrupt(); cleanupMusicThread?.join(350) }
-                // Give blocking AudioTrack writes time to observe interruption. If a
-                // device driver remains blocked, pause/flush before final release.
-                runCatching { cleanupVoicePlayerThread?.join(1200) }
-                runCatching { cleanupMusicPlayerThread?.join(1200) }
+                // Wake blocking writes first, then wait off the UI thread until both
+                // output workers have stopped touching their native AudioTrack objects.
                 synchronized(playerLock) {
                     runCatching { voicePlayer?.pause(); voicePlayer?.flush() }
                     runCatching { musicPlayer?.pause(); musicPlayer?.flush() }
                 }
-                runCatching { cleanupVoicePlayerThread?.join(500) }
-                runCatching { cleanupMusicPlayerThread?.join(500) }
+                runCatching { cleanupVoicePlayerThread?.join() }
+                runCatching { cleanupMusicPlayerThread?.join() }
                 synchronized(playerLock) {
                     runCatching { voicePlayer?.stop(); voicePlayer?.release() }
                     runCatching { musicPlayer?.stop(); musicPlayer?.release() }
