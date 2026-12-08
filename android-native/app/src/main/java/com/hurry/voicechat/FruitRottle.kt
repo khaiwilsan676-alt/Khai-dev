@@ -3596,6 +3596,7 @@ fun FruitRottle(onClose: () -> Unit = {}) {
                 roundTotalBet += amount
                 playFruitChipClick()
                 triggerFruitBetCoins(fruitIndex, amount)
+                fruitGameSocket?.emit("game_accounting_bet", JSONObject().put("game", "fruitparty").put("round", betRound).put("amount", amount).put("userId", walletUserId).put("eventId", "fr-bet-" + java.util.UUID.randomUUID()))
                 fruitGameSocket?.emit(
                     "fruitrottle_bet_update",
                     JSONObject()
