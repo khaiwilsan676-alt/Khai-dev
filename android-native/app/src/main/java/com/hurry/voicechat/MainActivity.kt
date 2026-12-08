@@ -702,32 +702,7 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
                     }
                 }
             }
-            if (openedFamilyFromBanner) {
-                Family(
-                    onBack = { openedFamilyFromBanner = false },
-                    onOpenFamily = { familyId -> openedFamilyId = familyId }
-                )
-            } else if (openedRoyalRecharge) {
-                RoyalRecharge(onBack = { openedRoyalRecharge = false })
-            } else if (openedFamilyId != null) {
-                FamilyProfile(familyId = openedFamilyId!!, onBack = { openedFamilyId = null }, onOpenChat = { uid, name, image -> openedFamilyId = null; openedChat = Triple(uid, name, image) }, onOpenProfile = { profile -> openedFamilyId = null; openedPublicProfile = profile })
-            } else if (openedPublicProfile != null) {
-                PublicProfile(user=openedPublicProfile!!,onBack={openedPublicProfile=null},onMessage={ val profile = openedPublicProfile!!; val receiverId = profile.accountId?.takeIf { it.isNotBlank() } ?: profile.id?.takeIf { it.isNotBlank() } ?: profile.uid.orEmpty(); if (receiverId.isNotBlank() && receiverId != userId) { openedChat = Triple(receiverId, profile.name, profile.image); openedPublicProfile = null } },currentUserId=userId,onJoinRoom={ targetRoomId -> openedPublicProfile=null; tryOpenRoomById(targetRoomId) },onOpenFamily={ id -> openedFamilyId=id; openedPublicProfile=null })
-            } else if (openedRoomSupport) {
-                RoomSupport(onBack = { openedRoomSupport = false })
-            } else if (openedSearch) {
-                SearchPage(onBack={openedSearch=false},onOpenProfile={openedPublicProfile=it;openedSearch=false},onOpenRoom={openedSearch=false;tryOpenRoom(it)})
-            } else if (openedLeaderboard != null) {
-                Leaderboard(onBack = { openedLeaderboard = null }, initialTab = openedLeaderboard!!, onOpenProfile = { profile -> openedPublicProfile = profile; openedLeaderboard = null })
-            } else if (openedInvite) {
-                InviteFriends(onBack = { openedInvite = false })
-            } else if (openedChat != null) {
-                val chat = openedChat!!
-                NativeChatScreen(name = chat.second, image = chat.third, receiverId = chat.first, currentUserId = userId, currentAccountIdOverride = authPrefs.getString("accountId", userId).orEmpty().ifBlank { userId }, onBack = { openedChat = null }, onJoinRoom = { targetRoomId -> openedChat=null; tryOpenRoomById(targetRoomId) }, onOpenPublicProfile = { openedPublicProfile = RoomProfileUser(id = chat.first, uid = chat.first, accountId = chat.first, name = chat.second, image = chat.third); openedChat = null })
-            } else if (openedRoom != null) {
-                Spacer(Modifier.fillMaxSize())
-            } else {
-                Column(Modifier.fillMaxSize()) {
+                Column(if (openedRoom != null) Modifier.size(1.dp).alpha(0f) else Modifier.fillMaxSize()) {
                     // Keep each root tab composed while switching. The previous host
                     // disposed inactive screens, forcing database hydration, image requests,
                     // and Socket.IO listeners to restart on every tap.
@@ -905,6 +880,30 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
                         }
                     }
                 }
+            if (openedFamilyFromBanner) {
+                Family(
+                    onBack = { openedFamilyFromBanner = false },
+                    onOpenFamily = { familyId -> openedFamilyId = familyId }
+                )
+            } else if (openedRoyalRecharge) {
+                RoyalRecharge(onBack = { openedRoyalRecharge = false })
+            } else if (openedFamilyId != null) {
+                FamilyProfile(familyId = openedFamilyId!!, onBack = { openedFamilyId = null }, onOpenChat = { uid, name, image -> openedFamilyId = null; openedChat = Triple(uid, name, image) }, onOpenProfile = { profile -> openedFamilyId = null; openedPublicProfile = profile })
+            } else if (openedPublicProfile != null) {
+                PublicProfile(user=openedPublicProfile!!,onBack={openedPublicProfile=null},onMessage={ val profile = openedPublicProfile!!; val receiverId = profile.accountId?.takeIf { it.isNotBlank() } ?: profile.id?.takeIf { it.isNotBlank() } ?: profile.uid.orEmpty(); if (receiverId.isNotBlank() && receiverId != userId) { openedChat = Triple(receiverId, profile.name, profile.image); openedPublicProfile = null } },currentUserId=userId,onJoinRoom={ targetRoomId -> openedPublicProfile=null; tryOpenRoomById(targetRoomId) },onOpenFamily={ id -> openedFamilyId=id; openedPublicProfile=null })
+            } else if (openedRoomSupport) {
+                RoomSupport(onBack = { openedRoomSupport = false })
+            } else if (openedSearch) {
+                SearchPage(onBack={openedSearch=false},onOpenProfile={openedPublicProfile=it;openedSearch=false},onOpenRoom={openedSearch=false;tryOpenRoom(it)})
+            } else if (openedLeaderboard != null) {
+                Leaderboard(onBack = { openedLeaderboard = null }, initialTab = openedLeaderboard!!, onOpenProfile = { profile -> openedPublicProfile = profile; openedLeaderboard = null })
+            } else if (openedInvite) {
+                InviteFriends(onBack = { openedInvite = false })
+            } else if (openedChat != null) {
+                val chat = openedChat!!
+                NativeChatScreen(name = chat.second, image = chat.third, receiverId = chat.first, currentUserId = userId, currentAccountIdOverride = authPrefs.getString("accountId", userId).orEmpty().ifBlank { userId }, onBack = { openedChat = null }, onJoinRoom = { targetRoomId -> openedChat=null; tryOpenRoomById(targetRoomId) }, onOpenPublicProfile = { openedPublicProfile = RoomProfileUser(id = chat.first, uid = chat.first, accountId = chat.first, name = chat.second, image = chat.third); openedChat = null })
+            } else if (openedRoom != null) {
+                Spacer(Modifier.fillMaxSize())
             }
             if (keptRoom != null) {
                 KeptRoomGlobalOverlay(
