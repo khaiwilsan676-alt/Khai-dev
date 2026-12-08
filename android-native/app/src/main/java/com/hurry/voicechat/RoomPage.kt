@@ -160,7 +160,9 @@ fun TransparentGreenImage(url: String, modifier: Modifier = Modifier) {
                 val result = if (decoded.isMutable && decoded.config == android.graphics.Bitmap.Config.ARGB_8888) {
                     decoded
                 } else {
-                    decoded.copy(android.graphics.Bitmap.Config.ARGB_8888, true).also { decoded.recycle() }
+                    val mutableCopy = decoded.copy(android.graphics.Bitmap.Config.ARGB_8888, true)
+                    decoded.recycle()
+                    mutableCopy ?: return@runCatching null
                 }
                 val width = result.width
                 val height = result.height
