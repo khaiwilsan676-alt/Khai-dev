@@ -1,7 +1,6 @@
 package com.hurry.voicechat
 
 import android.net.Uri
-import android.widget.VideoView
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -23,7 +22,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.text.font.FontWeight
@@ -54,7 +52,6 @@ fun BagPage(onBack: () -> Unit = {}) {
     var rewards by remember { mutableStateOf<List<BagRewardItem>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var selectedEntry by remember { mutableStateOf<BagRewardItem?>(null) }
-    var entryVideoView by remember { mutableStateOf<VideoView?>(null) }
 
     LaunchedEffect(userId) {
         if (userId.isBlank()) { loading = false; return@LaunchedEffect }
@@ -174,27 +171,22 @@ fun BagPage(onBack: () -> Unit = {}) {
             entry.video else "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/" + entry.video.removePrefix("/")
         Dialog(
             onDismissRequest = {
-                entryVideoView?.stopPlayback()
-                entryVideoView = null
                 selectedEntry = null
             },
             properties = DialogProperties(usePlatformDefaultWidth = false)
         ) {
             Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
-                AndroidView(
-                    factory = { viewContext ->
-                        VideoView(viewContext).apply {
-                            entryVideoView = this
-                            setVideoURI(Uri.parse(videoUrl))
-                            setOnPreparedListener { player -> player.isLooping = true; start() }
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth().height(320.dp)
+                StoreVideoPreview(
+                    url = videoUrl,
+                    modifier = Modifier.fillMaxWidth().height(320.dp),
+                    pause = false,
+                    removeGreenScreen = true,
+                    removeBlackBackground = false,
+                    loop = true,
+                    cacheVideo = true
                 )
                 IconButton(
                     onClick = {
-                        entryVideoView?.stopPlayback()
-                        entryVideoView = null
                         selectedEntry = null
                     },
                     modifier = Modifier.align(Alignment.TopEnd).padding(12.dp)
