@@ -2373,3 +2373,10 @@ Current documentation does not certify that all historical features are build-, 
 - Fix: add a backward-compatible isActive parameter to native StorePage; MainActivity sets it only while the matching Store or Bag subpage is visible. Pause the Bag clock/expiry scheduler and wallet polling while hidden. On re-entry the expiry scheduler immediately rechecks elapsed expiry timestamps before scheduling the next one.
 - No UI redesign, API contract, wallet transaction, inventory ownership, room presence event payload, or navigation state behavior changed.
 - Verification: changes require Native APK GitHub Actions build and device profiling. Previous APK build at a204f8e succeeded; this lifecycle patch is not yet build-verified. Socket reconnection, background polling reduction, and expiry behavior require real-device checks.
+
+
+## 2026-12-08 — Room entry video memory and error cleanup
+- Root cause found in shared native `StoreVideoPreview`: each TextureView doubled both surface buffer dimensions, allocating four times the pixels for every preview. Room entry vehicle videos use this renderer, so large room video surfaces could create avoidable memory pressure on lower-memory Android devices.
+- Fix: size the SurfaceTexture buffer to the actual TextureView dimensions; retain the existing layout, video assets, fades, chroma-key behavior, audio, and playback flow.
+- Fix: release the MediaPlayer and output Surface immediately on playback error, and read the latest completion callback so queued room-entry videos do not invoke a stale callback.
+- Commit: `1967fe23dec748406f5ac81836b5a35bbc741bef`. Native APK build and real-device repeated room-entry/video playback checks are pending; this does not yet establish that every room crash cause is resolved.
