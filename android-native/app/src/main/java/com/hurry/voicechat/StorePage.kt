@@ -1557,8 +1557,6 @@ fun NativeOwnedMedalShowcase(userId: String, onDataLoaded: ((Boolean) -> Unit)? 
                 .filter { it.optString("tab") == "Medal" && it.optLong("expiresAt") > System.currentTimeMillis() }
         })
     }
-    var clock by remember(userId) { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(userId) { while (true) { clock = System.currentTimeMillis(); delay(60_000L) } }
     LaunchedEffect(userId) {
         if (userId.isNotBlank()) withContext(Dispatchers.IO) {
             runCatching {
@@ -1601,7 +1599,7 @@ fun NativeOwnedMedalShowcase(userId: String, onDataLoaded: ((Boolean) -> Unit)? 
         }
     } else {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            medals.chunked(3).forEach { row ->
+            medals.chunked(4).forEach { row ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
                     row.forEach { owned ->
                         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -1613,11 +1611,9 @@ fun NativeOwnedMedalShowcase(userId: String, onDataLoaded: ((Boolean) -> Unit)? 
                                     AsyncImage(model = "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/file_0000000004e881fa84e61b8616f8eaf8.png", contentDescription = "Star", modifier = Modifier.size(12.dp))
                                 }
                             }
-                            val remaining = ((owned.optLong("expiresAt") - clock).coerceAtLeast(0L) / 1000L)
-                            Text("${remaining / 86400L}d ${(remaining % 86400L) / 3600L}h", color = Color.LightGray, fontSize = 11.sp, fontWeight = FontWeight.Medium)
                         }
                     }
-                    repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                    repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
         }
@@ -1632,8 +1628,6 @@ fun NativeOwnedVehicleShowcase(userId: String, onDataLoaded: ((Boolean) -> Unit)
                 .filter { it.optString("tab") == "Vehicle" && it.optLong("expiresAt") > System.currentTimeMillis() }
         })
     }
-    var showcaseClock by remember(userId) { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(userId) { while (true) { showcaseClock = System.currentTimeMillis(); delay(60_000L) } }
     LaunchedEffect(userId) {
         if (userId.isNotBlank()) withContext(Dispatchers.IO) {
             runCatching {
@@ -1671,7 +1665,7 @@ fun NativeOwnedVehicleShowcase(userId: String, onDataLoaded: ((Boolean) -> Unit)
     }
     if (validVehicles.isNotEmpty()) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            validVehicles.chunked(3).forEach { rowVehicles ->
+            validVehicles.chunked(4).forEach { rowVehicles ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     rowVehicles.forEach { (owned, item) ->
                         val image = owned.optString("image").ifBlank { item.image }
@@ -1691,16 +1685,9 @@ fun NativeOwnedVehicleShowcase(userId: String, onDataLoaded: ((Boolean) -> Unit)
                                     )
                                 }
                             }
-                            val remaining = ((owned.optLong("expiresAt") - showcaseClock).coerceAtLeast(0L) / 1000L)
-                            Text(
-                                text = "${remaining / 86400L}d ${(remaining % 86400L) / 3600L}h",
-                                color = Color.LightGray,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Medium
-                            )
                         }
                     }
-                    repeat(3 - rowVehicles.size) { Spacer(Modifier.weight(1f)) }
+                    repeat(4 - rowVehicles.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
         }

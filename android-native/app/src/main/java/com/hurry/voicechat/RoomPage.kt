@@ -2911,34 +2911,7 @@ Column(Modifier.fillMaxSize()) { // REMOVED imePadding() FROM HERE TO PREVENT TO
             "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/file_000000002a20824393cd535aab661417.png"
         )
         val sideBannerPager = androidx.compose.foundation.pager.rememberPagerState(pageCount = { sideBannerImages.size })
-        // The room can remain composed beneath a sheet/profile or while covered.
-        // Stop the autoplay coroutine while it is not visible to avoid needless frames.
-        LaunchedEffect(isCovered, sideBannerPager, sideBannerImages.size) {
-            if (isCovered || sideBannerImages.size < 2) return@LaunchedEffect
-            while (true) {
-                kotlinx.coroutines.delay(3000)
-                val count = sideBannerPager.pageCount
-                val layout = sideBannerPager.layoutInfo
-                if (isCovered || sideBannerPager.isScrollInProgress || count <= 1 ||
-                    layout.pageSize <= 0 || layout.viewportSize.width <= 0
-                ) continue
-                val current = sideBannerPager.currentPage.coerceIn(0, count - 1)
-                if (!sideBannerPager.currentPageOffsetFraction.isFinite()) {
-                    sideBannerPager.scrollToPage(current)
-                    continue
-                }
-                try {
-                    sideBannerPager.animateScrollToPage((current + 1) % count)
-                } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                    throw cancelled
-                } catch (_: IllegalArgumentException) {
-                    if (sideBannerPager.pageCount > 0 && sideBannerPager.layoutInfo.pageSize > 0) {
-                        sideBannerPager.scrollToPage(sideBannerPager.currentPage.coerceIn(0, sideBannerPager.pageCount - 1))
-                    }
-                }
-            }
-        }
-
+        // Keep the side banner swipe-driven. Avoid autoplay pager animations during Room remeasurement.
         // BOTTOM RIGHT CORNER (Task Image Reverted back here)
         Column(modifier=Modifier.align(Alignment.BottomEnd).padding(end=10.dp, bottom=68.dp).heightIn(max=380.dp).verticalScroll(rememberScrollState()),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(1.dp)) {
             // Lucky Bag sits in its own row immediately BEFORE the room banner.
