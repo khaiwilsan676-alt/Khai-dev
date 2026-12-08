@@ -619,6 +619,7 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
     var openedEventCarnival by remember { mutableStateOf(false) }
     var openedOneDollarRecharge by remember { mutableStateOf(false) }
     var openedPublicProfile by remember { mutableStateOf<RoomProfileUser?>(null) }
+    var openedFamilyId by remember { mutableStateOf<String?>(null) }
     var retainedPublicProfile by remember { mutableStateOf<RoomProfileUser?>(null) }
     LaunchedEffect(openedPublicProfile) { openedPublicProfile?.let { retainedPublicProfile = it } }
     val publicProfileContent = remember {
@@ -640,7 +641,6 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
             )
         }
     }
-    var openedFamilyId by remember { mutableStateOf<String?>(null) }
 
     BackHandler(enabled = true) {
         when {
