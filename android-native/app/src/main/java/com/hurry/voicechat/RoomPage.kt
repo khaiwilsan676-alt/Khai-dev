@@ -118,22 +118,46 @@ fun TransparentGreenImage(url: String, modifier: Modifier = Modifier) {
                     readTimeout = 9_000
                     useCaches = true
                 }
-                val source = try {
-                    connection.inputStream.use { android.graphics.BitmapFactory.decodeStream(it) }
+                val encoded = try {
+                    connection.inputStream.use { input -> input.readBytes() }
                 } finally {
                     connection.disconnect()
-                } ?: return@runCatching null
-                val result = source.copy(android.graphics.Bitmap.Config.ARGB_8888, true)
+                }
+                if (encoded.isEmpty()) return@runCatching null
+
+                // Decode only the pixels this 52dp room icon can display. The old
+                // full-resolution decode + copy + IntArray could briefly hold three
+                // full-size bitmaps and trigger an OOM on low-memory devices.
+                val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                android.graphics.BitmapFactory.decodeByteArray(encoded, 0, encoded.size, bounds)
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
+                var sampleSize = 1
+                while (
+                    bounds.outWidth / sampleSize > 1024 ||
+                    bounds.outHeight / sampleSize > 1024 ||
+                    (bounds.outWidth.toLong() / sampleSize) * (bounds.outHeight.toLong() / sampleSize) > 1_048_576L
+                ) {
+                    sampleSize *= 2
+                }
+                val options = android.graphics.BitmapFactory.Options().apply {
+                    inSampleSize = sampleSize
+                    inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888
+                    inMutable = true
+                }
+                val result = android.graphics.BitmapFactory.decodeByteArray(encoded, 0, encoded.size, options)
+                    ?: return@runCatching null
                 val width = result.width
                 val height = result.height
                 val pixels = IntArray(width * height)
                 result.getPixels(pixels, 0, width, 0, 0, width, height)
                 for (i in pixels.indices) {
                     val color = pixels[i]
-                    val r = (color shr 16) and 0xFF
-                    val g = (color shr 8) and 0xFF
-                    val b = color and 0xFF
-                    if (g > 90 && g > r * 1.1 && g > b * 1.1) pixels[i] = android.graphics.Color.TRANSPARENT
+                    val red = (color shr 16) and 0xFF
+                    val green = (color shr 8) and 0xFF
+                    val blue = color and 0xFF
+                    if (green > 90 && green > red * 1.1 && green > blue * 1.1) {
+                        pixels[i] = android.graphics.Color.TRANSPARENT
+                    }
                 }
                 result.setPixels(pixels, 0, width, 0, 0, width, height)
                 result
