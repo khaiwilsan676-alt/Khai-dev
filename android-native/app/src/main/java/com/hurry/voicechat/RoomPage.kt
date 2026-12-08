@@ -2913,12 +2913,28 @@ Column(Modifier.fillMaxSize()) { // REMOVED imePadding() FROM HERE TO PREVENT TO
         val sideBannerPager = androidx.compose.foundation.pager.rememberPagerState(pageCount = { sideBannerImages.size })
         // The room can remain composed beneath a sheet/profile or while covered.
         // Stop the autoplay coroutine while it is not visible to avoid needless frames.
-        LaunchedEffect(isCovered, sideBannerImages.size) {
+        LaunchedEffect(isCovered, sideBannerPager, sideBannerImages.size) {
             if (isCovered || sideBannerImages.size < 2) return@LaunchedEffect
             while (true) {
                 kotlinx.coroutines.delay(3000)
-                if (!isCovered && !sideBannerPager.isScrollInProgress) {
-                    sideBannerPager.animateScrollToPage((sideBannerPager.currentPage + 1) % sideBannerImages.size)
+                val count = sideBannerPager.pageCount
+                val layout = sideBannerPager.layoutInfo
+                if (isCovered || sideBannerPager.isScrollInProgress || count <= 1 ||
+                    layout.pageSize <= 0 || layout.viewportSize.width <= 0
+                ) continue
+                val current = sideBannerPager.currentPage.coerceIn(0, count - 1)
+                if (!sideBannerPager.currentPageOffsetFraction.isFinite()) {
+                    sideBannerPager.scrollToPage(current)
+                    continue
+                }
+                try {
+                    sideBannerPager.animateScrollToPage((current + 1) % count)
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: IllegalArgumentException) {
+                    if (sideBannerPager.pageCount > 0 && sideBannerPager.layoutInfo.pageSize > 0) {
+                        sideBannerPager.scrollToPage(sideBannerPager.currentPage.coerceIn(0, sideBannerPager.pageCount - 1))
+                    }
                 }
             }
         }
