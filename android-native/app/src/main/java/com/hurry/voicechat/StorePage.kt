@@ -2893,6 +2893,7 @@ fun StoreVideoPreview(
     cacheVideo: Boolean = false
 ) {
     val context = LocalContext.current.applicationContext
+    val latestOnComplete by rememberUpdatedState(onComplete)
     val playbackUrl by produceState(initialValue = if (cacheVideo) "" else url, url, cacheVideo) {
         if (!cacheVideo) {
             value = url
@@ -3024,17 +3025,20 @@ fun StoreVideoPreview(
                     textureView.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
                         override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
                             try {
-                                // Increase the video surface buffer density to reduce blur
-                                // while keeping the Compose layout and frame X/Y position unchanged.
+                                // Match the decoder buffer to the actual view size.
+                                // Doubling both dimensions allocated 4x the pixel buffer for every
+                                // room-entry preview and could exhaust memory on lower-end phones.
                                 if (width > 0 && height > 0) {
-                                    surface.setDefaultBufferSize(width * 2, height * 2)
+                                    surface.setDefaultBufferSize(width, height)
                                 }
                                 outputSurface = Surface(surface)
                                 mediaPlayer.setSurface(outputSurface)
                                 mediaPlayer.setDataSource(ctx, Uri.parse(playbackUrl))
                                 mediaPlayer.isLooping = loop
-                                if (!loop && onComplete != null) {
-                                    mediaPlayer.setOnCompletionListener { if (!released.get()) onComplete() }
+                                if (!loop && latestOnComplete != null) {
+                                    mediaPlayer.setOnCompletionListener {
+                                        if (!released.get()) latestOnComplete?.invoke()
+                                    }
                                 }
                                 mediaPlayer.setOnVideoSizeChangedListener { _, w, h ->
                                     if (w > 0 && h > 0) videoRatio = w.toFloat() / h.toFloat()
@@ -3055,6 +3059,7 @@ fun StoreVideoPreview(
                                 }
                                 mediaPlayer.setOnErrorListener { _, _, _ ->
                                     isVideoReady = false
+                                    releasePlayer()
                                     true
                                 }
                                 mediaPlayer.prepareAsync()
