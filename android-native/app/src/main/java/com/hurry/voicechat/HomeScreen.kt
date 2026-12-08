@@ -590,9 +590,11 @@ fun HomeScreen(
         }
     }
     val fallbackBanners = listOf(
-        HomeBanner("", "", R.drawable.home_banner_one),
+        HomeBanner(RAW + "file_00000000733082108b77cff496257481.png", ""),
         HomeBanner("", "", R.drawable.home_banner_two),
-        HomeBanner("", "", R.drawable.home_banner_three)
+        HomeBanner("", "", R.drawable.home_banner_three),
+        HomeBanner(RAW + "file_00000000562881f4926a796225a68ada.png", ""),
+        HomeBanner(RAW + "file_00000000bb8081f6bca8641370b67106.png", "")
     )
     // Keep repository homepage banners visible; owner-uploaded banners are additional slides.
     val banners = fallbackBanners + remoteBanners
