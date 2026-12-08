@@ -1450,8 +1450,6 @@ fun NativeOwnedFrameShowcase(userId: String, onDataLoaded: ((Boolean) -> Unit)? 
                 .filter { it.optString("tab") == "Avatar Frame" && it.optLong("expiresAt") > System.currentTimeMillis() }
         })
     }
-    var showcaseClock by remember(userId) { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(userId) { while (true) { showcaseClock = System.currentTimeMillis(); delay(60_000L) } }
     val refreshVersion = nativeAvatarFrameRefreshVersions[userId] ?: 0L
     LaunchedEffect(userId, refreshVersion) {
         if (userId.isNotBlank()) withContext(Dispatchers.IO) {
@@ -1501,7 +1499,7 @@ fun NativeOwnedFrameShowcase(userId: String, onDataLoaded: ((Boolean) -> Unit)? 
             Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            validFrames.chunked(3).forEach { rowFrames ->
+            validFrames.chunked(4).forEach { rowFrames ->
                 Row(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1532,16 +1530,9 @@ fun NativeOwnedFrameShowcase(userId: String, onDataLoaded: ((Boolean) -> Unit)? 
                                     )
                                 }
                             }
-                            val remaining = ((owned.optLong("expiresAt") - showcaseClock).coerceAtLeast(0L) / 1000L)
-                            Text(
-                                text = "${remaining / 86400L}d ${(remaining % 86400L) / 3600L}h",
-                                color = Color.LightGray,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Medium
-                            )
                         }
                     }
-                    repeat(3 - rowFrames.size) { Spacer(Modifier.weight(1f)) }
+                    repeat(4 - rowFrames.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
         }
