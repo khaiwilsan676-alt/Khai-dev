@@ -759,8 +759,9 @@ fun JitsiRoomAudio(
             musicPlaybackQueue.clear()
             voicePlaybackThread?.interrupt()
             musicPlaybackThread?.interrupt()
-            runCatching { recorder?.stop() }
-            captureThread?.interrupt()
+            // Use the same synchronized owner as mute/disconnect/error cleanup.
+            // This prevents onDispose from releasing AudioRecord while read() is active.
+            stopCapture()
             roomSocket.emit("room_voice_stop", JSONObject().put("roomId", roomId))
             roomSocket.off("room_moderation_mute", moderationMuteListener)
             roomSocket.off("room_voice_permission", permissionListener)
@@ -772,14 +773,6 @@ fun JitsiRoomAudio(
             roomSocket.off(Socket.EVENT_CONNECT, connectListener)
             onSpeakingChanged(false)
 
-            val cleanupRecorder = recorder
-            val cleanupEchoCanceler = echoCanceler
-            val cleanupNoiseSuppressor = noiseSuppressor
-            val cleanupAutomaticGainControl = automaticGainControl
-            recorder = null
-            echoCanceler = null
-            noiseSuppressor = null
-            automaticGainControl = null
             val cleanupVoicePlayerThread = voicePlaybackThread
             val cleanupMusicPlayerThread = musicPlaybackThread
             voicePlaybackThread = null
@@ -791,16 +784,19 @@ fun JitsiRoomAudio(
                 runCatching { playbackVoiceMuteWatcherThread.join(350) }
                 runCatching { cleanupMusicWatcher?.join(350) }
                 runCatching { cleanupMusicThread?.interrupt(); cleanupMusicThread?.join(350) }
-                runCatching { captureThread?.join(350) }
-                runCatching { cleanupRecorder?.release() }
-                runCatching { cleanupEchoCanceler?.release() }
-                runCatching { cleanupNoiseSuppressor?.release() }
-                runCatching { cleanupAutomaticGainControl?.release() }
+                // Give blocking AudioTrack writes time to observe interruption. If a
+                // device driver remains blocked, pause/flush before final release.
+                runCatching { cleanupVoicePlayerThread?.join(1200) }
+                runCatching { cleanupMusicPlayerThread?.join(1200) }
+                synchronized(playerLock) {
+                    runCatching { voicePlayer?.pause(); voicePlayer?.flush() }
+                    runCatching { musicPlayer?.pause(); musicPlayer?.flush() }
+                }
                 runCatching { cleanupVoicePlayerThread?.join(500) }
                 runCatching { cleanupMusicPlayerThread?.join(500) }
                 synchronized(playerLock) {
-                    runCatching { voicePlayer?.pause(); voicePlayer?.flush(); voicePlayer?.stop(); voicePlayer?.release() }
-                    runCatching { musicPlayer?.pause(); musicPlayer?.flush(); musicPlayer?.stop(); musicPlayer?.release() }
+                    runCatching { voicePlayer?.stop(); voicePlayer?.release() }
+                    runCatching { musicPlayer?.stop(); musicPlayer?.release() }
                     voicePlayer = null
                     musicPlayer = null
                 }
