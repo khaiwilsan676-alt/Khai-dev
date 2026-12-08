@@ -674,7 +674,9 @@ fun PublicProfileScreen(
         }
         // A failed/missing Family lookup must keep both the card and image tag hidden.
         hasOwnFamily = false
-        if (ownFamilyCode.isNotBlank()) runCatching {
+        // The own-profile /mine snapshot above already contains authoritative membership.
+        // Only fetch a family-by-id when viewing another user or when /mine was unavailable.
+        if (ownFamilyCode.isNotBlank() && (isOtherUser || ownFamilySnapshot == null)) runCatching {
             val joinedFamily = FamilyProfileApi.load(ownFamilyCode)
             val targetIds = if (isOtherUser) {
                 setOf(targetUser?.uid.orEmpty(), targetUser?.accountId.orEmpty(), targetUser?.id.orEmpty(), targetUser?.displayAccountNumber.orEmpty())
