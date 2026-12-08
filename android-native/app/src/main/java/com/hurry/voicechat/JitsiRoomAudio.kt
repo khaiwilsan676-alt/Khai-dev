@@ -774,8 +774,12 @@ fun JitsiRoomAudio(
 
             val cleanupRecorder = recorder
             val cleanupEchoCanceler = echoCanceler
+            val cleanupNoiseSuppressor = noiseSuppressor
+            val cleanupAutomaticGainControl = automaticGainControl
             recorder = null
             echoCanceler = null
+            noiseSuppressor = null
+            automaticGainControl = null
             val cleanupVoicePlayerThread = voicePlaybackThread
             val cleanupMusicPlayerThread = musicPlaybackThread
             voicePlaybackThread = null
@@ -790,6 +794,8 @@ fun JitsiRoomAudio(
                 runCatching { captureThread?.join(350) }
                 runCatching { cleanupRecorder?.release() }
                 runCatching { cleanupEchoCanceler?.release() }
+                runCatching { cleanupNoiseSuppressor?.release() }
+                runCatching { cleanupAutomaticGainControl?.release() }
                 runCatching { cleanupVoicePlayerThread?.join(500) }
                 runCatching { cleanupMusicPlayerThread?.join(500) }
                 synchronized(playerLock) {
