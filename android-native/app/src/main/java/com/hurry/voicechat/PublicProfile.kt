@@ -245,6 +245,7 @@ fun PublicProfileScreen(
     var giftRefreshTick by remember(targetPresenceIds) { mutableIntStateOf(0) }
     var levelRefreshTick by remember(targetPresenceIds) { mutableIntStateOf(0) }
     var profileSectionRefreshTick by remember(targetPresenceIds) { mutableIntStateOf(0) }
+    var familyRefreshTick by remember(targetPresenceIds) { mutableIntStateOf(0) }
     var followRefreshTick by remember(targetPresenceIds) { mutableIntStateOf(0) }
     DisposableEffect(targetPresenceId) {
         if (targetPresenceId.isBlank()) return@DisposableEffect onDispose { }
@@ -300,7 +301,7 @@ fun PublicProfileScreen(
         val familyUpdatedListener = Emitter.Listener { args ->
             val payload = args.firstOrNull() as? JSONObject ?: return@Listener
             val changedFamilyId = payload.optString("familyId").trim()
-            if (changedFamilyId.isNotBlank()) mainHandler.post { profileSectionRefreshTick++ }
+            if (changedFamilyId.isNotBlank()) mainHandler.post { familyRefreshTick++ }
         }
         val inventoryListener = Emitter.Listener { args ->
             val payload = args.firstOrNull() as? JSONObject ?: return@Listener
@@ -856,6 +857,36 @@ fun PublicProfileScreen(
         if (latest.has("age")) userAge = latest.optInt("age", userAge)
         latest.optString("gender").takeIf { it.isNotBlank() && it != "null" }?.let { userGender = it }
         sequenceOf("country", "countryName", "countryCode", "country_code", "nationality", "location").map { latest.optString(it, "").trim() }.firstOrNull { it.isNotBlank() && it != "null" }?.let { location = it }
+    }
+
+    LaunchedEffect(familyRefreshTick, ownFamilyCode, isOtherUser, targetPresenceIds) {
+        if (familyRefreshTick <= 0) return@LaunchedEffect
+        val latestFamily = withContext(Dispatchers.IO) {
+            runCatching {
+                if (!isOtherUser) FamilyProfileApi.mine()
+                else ownFamilyCode.takeIf { it.isNotBlank() }?.let { FamilyProfileApi.load(it) }
+            }.getOrNull()
+        }
+        if (latestFamily != null && latestFamily.id.isNotBlank()) {
+            val targetIds = if (isOtherUser) targetPresenceIds else setOf(
+                authPrefs.getString("uid", "").orEmpty(), currentUserId,
+                authPrefs.getString("id", "").orEmpty(), authPrefs.getString("accountId", "").orEmpty()
+            ).filter { it.isNotBlank() }.toSet()
+            val isMember = latestFamily.members.any { it.uid in targetIds || it.accountId in targetIds } ||
+                latestFamily.ownerUid in targetIds || latestFamily.ownerAccountId in targetIds
+            ownFamilyCode = if (isMember) latestFamily.id else ""
+            hasOwnFamily = isMember
+            ownFamilyName = if (isMember) latestFamily.name else ""
+            ownFamilyImage = if (isMember) latestFamily.image else ""
+            ownFamilyCreatorId = latestFamily.ownerAccountId
+            ownFamilyMemberCount = if (isMember) latestFamily.members.size else 0
+        } else if (!isOtherUser) {
+            hasOwnFamily = false
+            ownFamilyCode = ""
+            ownFamilyName = ""
+            ownFamilyImage = ""
+            ownFamilyMemberCount = 0
+        }
     }
 
     LaunchedEffect(giftRefreshTick, targetPresenceId) {
