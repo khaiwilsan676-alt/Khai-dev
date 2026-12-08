@@ -417,6 +417,9 @@ fun PublicProfileScreen(
     val showService = !is500002Official && (isCoreOfficial || isProfileTagActive("serviceTag", targetUser?.serviceTag) || liveProfileTags?.optBoolean("csTag", false) == true)
     val showHost = !is500002Official && (isCoreOfficial || isProfileTagActive("hostTag", null) || liveProfileTags?.optBoolean("isHost", false) == true)
     val showCoinSeller = isCoreOfficial || isProfileTagActive("coinSellerTag", targetUser?.coinSellerTag) || liveProfileTags?.optBoolean("coinSeller", false) == true || liveProfileTags?.optBoolean("sellerTag", false) == true
+    val newTagImage = liveProfileTags?.optString("newTagImage", "").orEmpty().takeIf {
+        it.isNotBlank() && (liveProfileTags?.optLong("newTagExpiresAt", 0L) ?: 0L).let { expiry -> expiry == 0L || expiry > System.currentTimeMillis() }
+    }
     
     val defaultAvatar = ZYORA_DEFAULT_AVATAR_URL
     val userPhotoRaw = selectedAvatarUri ?: defaultAvatar
@@ -916,7 +919,8 @@ fun PublicProfileScreen(
                             if (showHost) Triple("/IMG_20261028_154914.png", "Host", 19) else null,
                             if (showCoinSeller) Triple("/IMG_20261027_105359.png", "Coin Seller", 22) else null,
                             if (isProfileTagActive("vipTag", targetUser?.vipTag)) Triple("/IMG_20261027_102250.png", "VIP", 22) else null,
-                            if (isProfileTagActive("premiumTag", targetUser?.premiumTag)) Triple("/IMG_20261027_102250.png", "Premium", 22) else null
+                            if (isProfileTagActive("premiumTag", targetUser?.premiumTag)) Triple("/IMG_20261027_102250.png", "Premium", 22) else null,
+                            newTagImage?.let { Triple("/" + it.trimStart('/'), "New", 22) }
                         )
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -942,12 +946,12 @@ fun PublicProfileScreen(
                                 )
                             }
                         }
-                        if (publicProfileTags.size > 2) {
+                        publicProfileTags.drop(2).chunked(3).forEach { tagRow ->
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                publicProfileTags.drop(2).forEach { (asset, description, height) ->
+                                tagRow.forEach { (asset, description, height) ->
                                     AsyncImage(
                                         model = profileAsset(asset),
                                         contentDescription = description,
