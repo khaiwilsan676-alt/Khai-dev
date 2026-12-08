@@ -108,7 +108,7 @@ export default function GameManagementTab({
       <div className="mx-auto w-full max-w-7xl space-y-6 p-5 md:p-8">
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
           {[
-            ['Total Users', selectedStats.users?.length ? coinLabel(selectedStats.users.length) : '0'],
+            ['Total Users', coinLabel(Number(selectedStats.totalUsers ?? selectedStats.userIds?.length ?? 0))],
             ['Round Number', selectedStats.round ? `#${selectedStats.round}` : (rounds[selectedGame.key] ? `#${rounds[selectedGame.key]}` : '—')],
             ['Total Loss Coins', coinLabel(totalBet)],
             ['Total Win Coins', coinLabel(totalPayout)],
@@ -116,13 +116,13 @@ export default function GameManagementTab({
             <div key={title} className="min-w-0 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
               <p className="text-xs font-bold uppercase tracking-wide text-slate-500">{title}</p>
               <p className="mt-4 text-3xl font-extrabold tracking-tight text-slate-900">{value}</p>
+              {title === 'Total Loss Coins' && (
+                <p className={`mt-2 text-xs font-bold ${roundNetProfit >= 0 ? 'text-emerald-700' : 'text-rose-700'}`}>
+                  Net {roundNetProfit >= 0 ? 'Profit' : 'Loss'}: {coinLabel(Math.abs(roundNetProfit))} Coins
+                </p>
+              )}
             </div>
           ))}
-        </div>
-        <div className="max-w-md rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-          <p className="text-xs font-bold uppercase tracking-wide text-slate-500">Current Round Net Profit / Loss</p>
-          <p className={`mt-2 text-2xl font-extrabold ${roundNetProfit >= 0 ? 'text-emerald-700' : 'text-rose-700'}`}>{coinLabel(roundNetProfit)} Coins</p>
-          <p className="mt-1 text-xs text-slate-500">Round-wise net profit = total bet coins − total payout coins</p>
         </div>
 
         <div className="max-w-md">
