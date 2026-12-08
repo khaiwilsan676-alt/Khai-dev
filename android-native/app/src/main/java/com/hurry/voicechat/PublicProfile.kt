@@ -68,6 +68,29 @@ import io.socket.emitter.Emitter
 import org.json.JSONObject
 import kotlin.math.abs
 
+private fun normalizePublicProfileReceivedGifts(profile: JSONObject?): List<Pair<String, Int>> = runCatching {
+    val giftArray = profile?.optJSONArray("receivedGifts")
+        ?: org.json.JSONArray(profile?.optString("receivedGifts", "[]") ?: "[]")
+    val grouped = linkedMapOf<String, Pair<String, Int>>()
+    for (index in 0 until giftArray.length()) {
+        val gift = giftArray.optJSONObject(index) ?: continue
+        val image = sequenceOf("image", "giftImage", "giftImageUrl", "giftUrl", "imageUrl")
+            .map { gift.optString(it, "").trim() }
+            .firstOrNull { it.isNotBlank() && it != "null" && it != "undefined" }.orEmpty()
+        val count = sequenceOf("count", "multiplier", "giftCount", "quantity")
+            .map { gift.optInt(it, 0) }.firstOrNull { it > 0 }
+            ?: gift.optJSONArray("transferIds")?.length()?.takeIf { it > 0 } ?: 1
+        if (image.isBlank() || count <= 0) continue
+        val key = runCatching {
+            val path = URL(image).path
+            path.substringAfterLast("/public/", path).trimStart('/').removePrefix("public/").lowercase()
+        }.getOrElse { image.substringAfterLast("/public/", image).trimStart('/').removePrefix("public/").lowercase() }
+        if (key.isBlank()) continue
+        val previous = grouped[key]
+        grouped[key] = (previous?.first ?: image) to ((previous?.second ?: 0) + count)
+    }
+    grouped.values.toList()
+}.getOrDefault(emptyList())
 @Composable
 fun LucidePublicProfileIcon(
     warning: Boolean,
@@ -765,37 +788,7 @@ fun PublicProfileScreen(
         val albums = ProfilePersistence.stringList(merged.optString("albumImages", ""))
         albumImages = albums
 
-        receivedGifts = runCatching {
-            val giftArray = merged.optJSONArray("receivedGifts")
-                ?: org.json.JSONArray(merged.optString("receivedGifts", "[]"))
-            val grouped = linkedMapOf<String, Pair<String, Int>>()
-            for (index in 0 until giftArray.length()) {
-                val gift = giftArray.optJSONObject(index) ?: continue
-                // API versions and older gift receipts used different field names.
-                // Normalize them here so valid received gifts are never silently dropped.
-                val image = sequenceOf("image", "giftImage", "giftImageUrl", "giftUrl", "imageUrl")
-                    .map { gift.optString(it, "").trim() }
-                    .firstOrNull { it.isNotBlank() && it != "null" && it != "undefined" }
-                    .orEmpty()
-                val count = sequenceOf("count", "multiplier", "giftCount", "quantity")
-                    .map { key -> gift.optInt(key, 0) }
-                    .firstOrNull { it > 0 }
-                    ?: gift.optJSONArray("transferIds")?.length()?.takeIf { it > 0 }
-                    ?: 1
-                if (image.isBlank() || count <= 0) continue
-                // Merge the same gift asset even if records use different hosts or public/ paths.
-                val key = runCatching {
-                    val path = URL(image).path
-                    path.substringAfterLast("/public/", path).trimStart('/').removePrefix("public/").lowercase()
-                }.getOrElse {
-                    image.substringAfterLast("/public/", image).trimStart('/').removePrefix("public/").lowercase()
-                }
-                if (key.isBlank()) continue
-                val previous = grouped[key]
-                grouped[key] = (previous?.first ?: image) to ((previous?.second ?: 0) + count)
-            }
-            grouped.values.toList()
-        }.getOrDefault(emptyList())
+        receivedGifts = normalizePublicProfileReceivedGifts(merged)
 
         val covers = ProfilePersistence.stringList(merged.optString("coverPhotos", ""))
         if (covers.isNotEmpty()) {
@@ -810,6 +803,28 @@ fun PublicProfileScreen(
         }
     }
 
+    LaunchedEffect(giftRefreshTick, targetPresenceId) {
+        if (giftRefreshTick <= 0 || targetPresenceId.isBlank()) return@LaunchedEffect
+        val latestGifts = withContext(Dispatchers.IO) {
+            runCatching {
+                val encoded = java.net.URLEncoder.encode(targetPresenceId, "UTF-8")
+                val connection = (URL("${SocketIOConfig.BASE_URL}/api/users?accountId=$encoded&giftsOnly=true").openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 8000
+                    readTimeout = 8000
+                    useCaches = false
+                    setRequestProperty("Cache-Control", "no-cache, no-store")
+                    setRequestProperty("Pragma", "no-cache")
+                }
+                try {
+                    val code = connection.responseCode
+                    if (code !in 200..299) error("Gift update unavailable")
+                    val response = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+                    normalizePublicProfileReceivedGifts(response.optJSONObject("user"))
+                } finally { connection.disconnect() }
+            }.getOrNull()
+        }
+        if (latestGifts != null) receivedGifts = latestGifts
+    }
     val avatarLetter = userName.take(1).uppercase()
     
     Box(
