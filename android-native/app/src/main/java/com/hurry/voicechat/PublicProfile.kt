@@ -293,8 +293,8 @@ fun PublicProfileScreen(
             if (changedIds.any { it in targetPresenceIds }) {
                 val tab = payload.optString("tab").trim()
                 mainHandler.post {
-                    if (tab.isBlank() || tab.equals("Vehicle", true)) nativeVehicleRefreshVersions[targetPresenceId] = (nativeVehicleRefreshVersions[targetPresenceId] ?: 0L) + 1L
-                    if (tab.isBlank() || tab.equals("Medal", true)) nativeMedalRefreshVersions[targetPresenceId] = (nativeMedalRefreshVersions[targetPresenceId] ?: 0L) + 1L
+                    if (tab.isBlank() || tab.equals("Vehicle", true)) targetPresenceIds.forEach { id -> nativeVehicleRefreshVersions[id] = (nativeVehicleRefreshVersions[id] ?: 0L) + 1L }
+                    if (tab.isBlank() || tab.equals("Medal", true)) targetPresenceIds.forEach { id -> nativeMedalRefreshVersions[id] = (nativeMedalRefreshVersions[id] ?: 0L) + 1L }
                     if (tab.equals("Avatar Frame", true)) targetPresenceIds.forEach { id -> nativeAvatarFrameRefreshVersions[id] = (nativeAvatarFrameRefreshVersions[id] ?: 0L) + 1L }
                 }
             }
