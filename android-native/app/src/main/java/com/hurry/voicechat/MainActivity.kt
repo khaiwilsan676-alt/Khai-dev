@@ -659,6 +659,8 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
                     ),
                     currentUser = RoomPageCurrentUser(id = userId, uid = userId, accountId = authPrefs.getString("accountId", userId).orEmpty(), name = authPrefs.getString("name", "User").orEmpty(), image = authPrefs.getString("image", "").orEmpty()),
                     onOpenPublicProfile = { profile -> openedPublicProfile = profile },
+                    onOpenEventCarnival = { openedEventCarnival = true },
+                    onOpenOneDollarRecharge = { openedOneDollarRecharge = true },
                     onBack = { openedRoom = null; roomSession = null },
                     onRoomSupport = { openedRoomSupport = true },
                     onJoinRoom = { targetRoomId -> tryOpenRoomById(targetRoomId) },
