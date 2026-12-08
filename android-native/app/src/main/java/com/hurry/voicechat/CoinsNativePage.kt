@@ -399,6 +399,7 @@ private fun WalletNativePage(onBack: () -> Unit, initialTab: Int, onChat: (Strin
     var rate by remember { mutableStateOf("100%") }
 
     var showFirstRechargePopup by remember { mutableStateOf(false) }
+    var firstRechargeCompleted by remember(walletUserId) { mutableStateOf(walletCachePrefs.getBoolean("first_recharge_completed_$walletUserId", false)) }
     var showPaymentSheet by remember { mutableStateOf(false) }
     var showPayUsingSheet by remember { mutableStateOf(false) }
     var selectedPrice by remember { mutableStateOf(100) }
@@ -701,13 +702,15 @@ private fun WalletNativePage(onBack: () -> Unit, initialTab: Int, onChat: (Strin
         }
 
         // ─── Floating Right-Corner Promo Icon (All Tabs, 140dp Bottom, Pulse + Shine) ───
-        FirstRechargeFloatingButton(
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .navigationBarsPadding()
-                .padding(end = 10.dp, bottom = 140.dp),
-            onClick = { showFirstRechargePopup = true }
-        )
+        if (!firstRechargeCompleted) {
+            FirstRechargeFloatingButton(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .navigationBarsPadding()
+                    .padding(end = 10.dp, bottom = 140.dp),
+                onClick = { showFirstRechargePopup = true }
+            )
+        }
 
         // ─── First Recharge Package Popup (No Dim, No Cross Button) ───
         if (showFirstRechargePopup) {
@@ -758,6 +761,10 @@ private fun WalletNativePage(onBack: () -> Unit, initialTab: Int, onChat: (Strin
                                     .putLong("last_sync_$walletUserId", System.currentTimeMillis())
                                     .apply()
                                 coins = newBalance
+                                if (selectedPrice == 100) {
+                                    firstRechargeCompleted = true
+                                    walletCachePrefs.edit().putBoolean("first_recharge_completed_$walletUserId", true).apply()
+                                }
                                 showPayUsingSheet = false
                             }
                         }
