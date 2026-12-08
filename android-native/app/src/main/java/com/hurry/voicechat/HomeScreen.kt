@@ -589,13 +589,12 @@ fun HomeScreen(
             kotlinx.coroutines.delay(60_000L)
         }
     }
-    // Keep the existing homepage slides and replace only the first Family banner image.
     val fallbackBanners = listOf(
-        HomeBanner(RAW + "file_00000000733082108b77cff496257481.png", ""),
+        HomeBanner("", "", R.drawable.home_banner_one),
         HomeBanner("", "", R.drawable.home_banner_two),
         HomeBanner("", "", R.drawable.home_banner_three)
     )
-    // Keep owner-uploaded banners after the existing homepage slides.
+    // Keep repository homepage banners visible; owner-uploaded banners are additional slides.
     val banners = fallbackBanners + remoteBanners
     val pager = rememberPagerState(pageCount = { banners.size })
     LaunchedEffect(pager, banners.size, selectedTab) {
@@ -872,7 +871,7 @@ fun HomeScreen(
                                                 interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
                                             ) {
                                                 val banner = banners[page]
-                                                if (page >= fallbackBanners.size) {
+                                                if (remoteBanners.isNotEmpty()) {
                                                     if (banner.link.isNotBlank()) {
                                                         runCatching {
                                                             val intent = Intent(Intent.ACTION_VIEW, Uri.parse(banner.link))
