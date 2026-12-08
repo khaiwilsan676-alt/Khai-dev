@@ -21,6 +21,7 @@ import androidx.core.app.NotificationCompat
 class RoomMusicService : Service() {
     private var player: MediaPlayer? = null
     private var currentUri: String? = null
+    private var playerPrepared = false
     private var playbackVolume: Float = 1f
     private var repeatOne: Boolean = false
 
@@ -43,49 +44,79 @@ class RoomMusicService : Service() {
                 val title = intent.getStringExtra(EXTRA_TITLE).orEmpty().ifBlank { "Room music" }
                 if (uri.isBlank()) return START_NOT_STICKY
                 startForeground(NOTIFICATION_ID, buildNotification(title))
+
                 if (currentUri != uri || player == null) {
                     releasePlayer()
                     currentUri = uri
-                    runCatching {
-                        player = MediaPlayer().apply {
-                            setAudioAttributes(
-                                AudioAttributes.Builder()
-                                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                                    .build()
-                            )
-                            setDataSource(this@RoomMusicService, Uri.parse(uri))
-                            setVolume(playbackVolume, playbackVolume)
-                            isLooping = repeatOne
-                            setOnCompletionListener {
-                                if (!repeatOne) {
-                                    releasePlayer()
-                                    stopForeground(STOP_FOREGROUND_REMOVE)
-                                    stopSelf()
-                                }
+                    val activePlayer = MediaPlayer()
+                    player = activePlayer
+                    playerPrepared = false
+                    try {
+                        activePlayer.setAudioAttributes(
+                            AudioAttributes.Builder()
+                                .setUsage(AudioAttributes.USAGE_MEDIA)
+                                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                                .build()
+                        )
+                        activePlayer.setDataSource(this, Uri.parse(uri))
+                        activePlayer.setVolume(playbackVolume, playbackVolume)
+                        activePlayer.isLooping = repeatOne
+                        activePlayer.setOnPreparedListener { prepared ->
+                            // Ignore late callbacks from a player that was replaced/stopped.
+                            if (player !== activePlayer || currentUri != uri) {
+                                runCatching { prepared.release() }
+                                return@setOnPreparedListener
                             }
-                            setOnErrorListener { _, _, _ ->
+                            playerPrepared = true
+                            runCatching {
+                                prepared.setVolume(playbackVolume, playbackVolume)
+                                prepared.isLooping = repeatOne
+                                prepared.start()
+                            }.onFailure {
                                 releasePlayer()
                                 stopForeground(STOP_FOREGROUND_REMOVE)
                                 stopSelf()
-                                true
                             }
-                            prepare()
-                            start()
                         }
-                    }.onFailure {
-                        releasePlayer()
+                        activePlayer.setOnCompletionListener {
+                            if (player === activePlayer && !repeatOne) {
+                                releasePlayer()
+                                stopForeground(STOP_FOREGROUND_REMOVE)
+                                stopSelf()
+                            }
+                        }
+                        activePlayer.setOnErrorListener { failedPlayer, _, _ ->
+                            if (player === activePlayer) {
+                                releasePlayer()
+                                stopForeground(STOP_FOREGROUND_REMOVE)
+                                stopSelf()
+                            } else {
+                                runCatching { failedPlayer.release() }
+                            }
+                            true
+                        }
+                        // Network-backed MediaPlayer.prepare() blocks the service's main
+                        // thread and can trigger an ANR/force-close on slow connections.
+                        // prepareAsync keeps the room UI and service command loop responsive.
+                        activePlayer.prepareAsync()
+                    } catch (_: Exception) {
+                        if (player === activePlayer) releasePlayer()
+                        else runCatching { activePlayer.release() }
                         stopForeground(STOP_FOREGROUND_REMOVE)
                         stopSelf()
                     }
-                } else if (player?.isPlaying == false) {
+                } else if (playerPrepared && player?.isPlaying == false) {
                     runCatching { player?.start() }
                 }
             }
-            ACTION_PAUSE -> runCatching { if (player?.isPlaying == true) player?.pause() }
+            ACTION_PAUSE -> runCatching {
+                if (playerPrepared && player?.isPlaying == true) player?.pause()
+            }
             ACTION_SEEK -> runCatching {
-                val position = intent.getIntExtra(EXTRA_POSITION_MS, 0).coerceAtLeast(0)
-                player?.let { active -> active.seekTo(position.coerceAtMost(active.duration.coerceAtLeast(0))) }
+                if (playerPrepared) {
+                    val position = intent.getIntExtra(EXTRA_POSITION_MS, 0).coerceAtLeast(0)
+                    player?.let { active -> active.seekTo(position.coerceAtMost(active.duration.coerceAtLeast(0))) }
+                }
             }
             ACTION_REPEAT_ONE -> {
                 repeatOne = intent.getBooleanExtra(EXTRA_REPEAT_ONE, false)
@@ -126,10 +157,15 @@ class RoomMusicService : Service() {
     }
 
     private fun releasePlayer() {
-        runCatching { player?.stop() }
-        runCatching { player?.release() }
+        playerPrepared = false
+        val oldPlayer = player
         player = null
         currentUri = null
+        runCatching { oldPlayer?.setOnPreparedListener(null) }
+        runCatching { oldPlayer?.setOnCompletionListener(null) }
+        runCatching { oldPlayer?.setOnErrorListener(null) }
+        runCatching { oldPlayer?.stop() }
+        runCatching { oldPlayer?.release() }
     }
 
     // Swiping Zyora away from Recents means the user explicitly closed the app.
