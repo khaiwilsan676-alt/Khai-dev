@@ -68,6 +68,43 @@ import io.socket.emitter.Emitter
 import org.json.JSONObject
 import kotlin.math.abs
 
+private suspend fun loadAuthoritativePublicProfileGifts(
+    target: TargetUser?,
+    baseUrl: String
+): List<Pair<String, Int>>? = withContext(Dispatchers.IO) {
+    val lookups = listOf(
+        "uid" to target?.uid.orEmpty(),
+        "q" to target?.id.orEmpty(),
+        "accountId" to target?.accountId.orEmpty(),
+        "accountId" to target?.displayAccountNumber.orEmpty()
+    ).filter { it.second.isNotBlank() && it.second != "—" }.distinct()
+    var successfulEmpty: List<Pair<String, Int>>? = null
+    for ((key, value) in lookups) {
+        val result = runCatching {
+            val encoded = java.net.URLEncoder.encode(value, "UTF-8")
+            val connection = (URL("$baseUrl/api/users?$key=$encoded").openConnection() as HttpURLConnection).apply {
+                connectTimeout = 8000
+                readTimeout = 8000
+                useCaches = false
+                setRequestProperty("Cache-Control", "no-cache, no-store")
+                setRequestProperty("Pragma", "no-cache")
+            }
+            try {
+                val code = connection.responseCode
+                if (code !in 200..299) return@runCatching null
+                val response = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+                val user = response.optJSONObject("user")
+                    ?: response.optJSONArray("users")?.optJSONObject(0)
+                    ?: response.optJSONObject("profile")
+                if (user == null) null else normalizePublicProfileReceivedGifts(user)
+            } finally { connection.disconnect() }
+        }.getOrNull() ?: continue
+        if (result.isNotEmpty()) return@withContext result
+        successfulEmpty = result
+    }
+    successfulEmpty
+}
+
 private fun normalizePublicProfileReceivedGifts(profile: JSONObject?): List<Pair<String, Int>> = runCatching {
     val giftArray = profile?.optJSONArray("receivedGifts")
         ?: org.json.JSONArray(profile?.optString("receivedGifts", "[]") ?: "[]")
@@ -889,26 +926,16 @@ fun PublicProfileScreen(
         }
     }
 
-    LaunchedEffect(giftRefreshTick, targetPresenceId) {
-        if (giftRefreshTick <= 0 || targetPresenceId.isBlank()) return@LaunchedEffect
-        val latestGifts = withContext(Dispatchers.IO) {
-            runCatching {
-                val encoded = java.net.URLEncoder.encode(targetPresenceId, "UTF-8")
-                val connection = (URL("${SocketIOConfig.BASE_URL}/api/users?accountId=$encoded&giftsOnly=true").openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 8000
-                    readTimeout = 8000
-                    useCaches = false
-                    setRequestProperty("Cache-Control", "no-cache, no-store")
-                    setRequestProperty("Pragma", "no-cache")
-                }
-                try {
-                    val code = connection.responseCode
-                    if (code !in 200..299) error("Gift update unavailable")
-                    val response = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
-                    normalizePublicProfileReceivedGifts(response.optJSONObject("user"))
-                } finally { connection.disconnect() }
-            }.getOrNull()
-        }
+    // Fetch gifts once on first composition, then only on a matching gift event.
+    // Query all stable Mongo user aliases: accountId-only lookup can miss older
+    // gift-history rows that were recorded against Firebase uid/id.
+    LaunchedEffect(targetPresenceIds) {
+        val latestGifts = loadAuthoritativePublicProfileGifts(profileRequestTarget, SocketIOConfig.BASE_URL)
+        if (latestGifts != null) receivedGifts = latestGifts
+    }
+    LaunchedEffect(giftRefreshTick, targetPresenceIds) {
+        if (giftRefreshTick <= 0) return@LaunchedEffect
+        val latestGifts = loadAuthoritativePublicProfileGifts(profileRequestTarget, SocketIOConfig.BASE_URL)
         if (latestGifts != null) receivedGifts = latestGifts
     }
     val avatarLetter = userName.take(1).uppercase()
