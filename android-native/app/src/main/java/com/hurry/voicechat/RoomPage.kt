@@ -3760,9 +3760,18 @@ if (musicControllerVisible && miniMusicTrack != null && !musicControllerMinimize
         })
         }
 
+        var retainedChatProfileMessage by remember(roomId) { mutableStateOf<NativeRoomMessage?>(null) }
+        LaunchedEffect(selectedChatProfile) {
+            selectedChatProfile?.let { retainedChatProfileMessage = it }
+        }
+        var retainedSeatProfile by remember(roomId) { mutableStateOf<NativeRoomSeat?>(null) }
+        LaunchedEffect(selectedSeat, seats.getOrNull((selectedSeat - 1).coerceAtLeast(0))) {
+            if (selectedSeat > 0) seats.firstOrNull { it.number == selectedSeat && it.occupied }?.let { retainedSeatProfile = it }
+        }
+
         @Composable
         fun RoomPageProfilesAndSheets() {
-        selectedChatProfile?.let { profileMessage ->
+        retainedChatProfileMessage?.let { profileMessage ->
             // Room chat payloads can arrive with senderAccountId empty even though
             // the sender is currently seated. Resolve that case only when the display
             // name maps to exactly one occupied seat; never guess between duplicate names.
@@ -3772,6 +3781,7 @@ if (musicControllerVisible && miniMusicTrack != null && !musicControllerMinimize
                 }?.accountId.orEmpty()
             }
             RoomProfile(
+                isVisible = selectedChatProfile != null,
                 user = RoomUser(
                     id = profileId, uid = profileId, accountId = profileId,
                     name = profileMessage.sender.ifBlank { "User" }, image = profileMessage.senderImage,
@@ -3961,9 +3971,12 @@ if (musicControllerVisible && miniMusicTrack != null && !musicControllerMinimize
                 }
             )
         }
-        if(selectedSeat>0 && seats.firstOrNull{it.number==selectedSeat}?.occupied==true && !showSeatSheet) {
-            val profileSeat = seats.first { it.number == selectedSeat }
+        if (retainedSeatProfile != null) {
+            val profileSeat = retainedSeatProfile!!
+            val seatProfileVisible = selectedSeat > 0 &&
+                seats.firstOrNull { it.number == selectedSeat }?.occupied == true && !showSeatSheet
             RoomProfile(
+                isVisible = seatProfileVisible,
                 user = RoomUser(
                     id = profileSeat.accountId,
                     uid = profileSeat.accountId,
