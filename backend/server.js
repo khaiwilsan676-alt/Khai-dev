@@ -3483,6 +3483,7 @@ io.on("connection", (socket) => {
       payload.appLongId, payload.displayUserNumber
     ].map(value => String(value || "").trim()).filter(Boolean))];
     const identity = identities[0] || "";
+    if (identity) recordGameAccounting({ game: gameName, round, amount: Math.floor(win), kind: "win", eventId: `${gameName}:${round}:payout:${identity}`, userId: identity }).catch(error => console.error("Game payout accounting failed:", error.message));
     let profile = null;
     if (db && identities.length) {
       try {
