@@ -750,7 +750,7 @@ internal fun NativeChatBubbleMessage(
     }
     val activeBubble = bubble?.takeIf { (it.itemId == "c1" || it.itemId == "c2" || it.image.isNotBlank()) && it.expiresAt > System.currentTimeMillis() }
     val messageShape = RoundedCornerShape(topStart = 2.dp, topEnd = 12.dp, bottomStart = 12.dp, bottomEnd = 12.dp)
-    Box(modifier.widthIn(max = 240.dp)) {
+    Box(if (activeBubble != null) modifier.widthIn(max = 240.dp) else modifier) {
         if (activeBubble != null) {
             when (activeBubble.itemId) {
                 "c1" -> PinkHeartChatBubble(showWelcomeText = false, modifier = Modifier.matchParentSize())
