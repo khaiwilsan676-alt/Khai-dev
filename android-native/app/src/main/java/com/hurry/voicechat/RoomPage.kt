@@ -3548,12 +3548,15 @@ if (musicControllerVisible && miniMusicTrack != null && !musicControllerMinimize
                 showInfo=false
             }
         )
+        // Pass live room presence into movable content as parameters. Capturing
+        // activeRoomUsers inside remember { ... } froze the initial (often empty)
+        // list, so the Online Users tab incorrectly showed "No active users".
         val retainedRoomCupSheet = remember {
-            movableContentOf {
+            movableContentOf { liveRoomUsers: List<ActiveUserNative>, liveRoomSocket: Socket? ->
                 RoomCupSheet(
                     roomId, accountId, roomDisplayName, roomDisplayImage,
                     { showRoomCup = false; showRoomCupOnline = false },
-                    showRoomCupOnline, activeRoomUsers,
+                    showRoomCupOnline, liveRoomUsers,
                     roomOwner.accountId.ifBlank { roomOwner.id }, roomAdminIds,
                     { user ->
                         selectedChatProfile = NativeRoomMessage("active-profile-" + user.accountId, "", user.name, user.image, user.accountId)
@@ -3561,13 +3564,15 @@ if (musicControllerVisible && miniMusicTrack != null && !musicControllerMinimize
                         showRoomCupOnline = false
                     },
                     { id -> clipboard.setText(AnnotatedString(id)); copiedId = id },
-                    roomSocketRef.value
+                    liveRoomSocket
                 )
             }
         }
-        if (showRoomCup) retainedRoomCupSheet()
+        if (showRoomCup) retainedRoomCupSheet(activeRoomUsers, roomSocketRef.value)
         if (!showRoomCup && keepRoomCupMounted) {
-            Box(Modifier.size(1.dp).alpha(0f)) { retainedRoomCupSheet() }
+            Box(Modifier.size(1.dp).alpha(0f)) {
+                retainedRoomCupSheet(activeRoomUsers, roomSocketRef.value)
+            }
         }
         if(showSeatInviteUsers) ActiveUsers(
             isOpen=true,
