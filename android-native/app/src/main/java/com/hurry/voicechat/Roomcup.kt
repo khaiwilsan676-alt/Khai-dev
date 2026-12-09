@@ -223,6 +223,43 @@ fun RoomCupSheet(roomId:String,userId:String,userName:String,userImage:String,on
     
     LaunchedEffect(roomId,period,refreshTick) {
         val data=withContext(Dispatchers.IO) { runCatching {
+            val mirrorRecords = ZyoraXmlMirror.fetch()?.optJSONObject("roomCup")?.optJSONArray("records")
+            if (mirrorRecords != null && mirrorRecords.length() > 0) {
+                val startCalendar = java.util.Calendar.getInstance(TimeZone.getTimeZone("Asia/Kolkata")).apply {
+                    set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0)
+                    set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
+                    if (period == "weekly") set(java.util.Calendar.DAY_OF_WEEK, java.util.Calendar.MONDAY)
+                }
+                val startMillis = startCalendar.timeInMillis
+                val grouped = linkedMapOf<String, JSONObject>()
+                for (index in 0 until mirrorRecords.length()) {
+                    val row = mirrorRecords.optJSONObject(index) ?: continue
+                    if (row.optString("roomId") != roomId) continue
+                    if (row.optString("kind").lowercase() in setOf("received", "receive", "gift_received", "giftreceived")) continue
+                    val rawTime = row.opt("timestamp") ?: row.opt("createdAt") ?: row.opt("created_at") ?: row.opt("time") ?: row.opt("ts")
+                    val time = rawTime?.toString()?.toLongOrNull()?.let { if (it < 1_000_000_000_000L) it * 1000L else it } ?: 0L
+                    if (time < startMillis || time > System.currentTimeMillis()) continue
+                    val id = listOf("senderId", "senderUid", "senderAccountId", "senderUserId", "userId", "accountId")
+                        .firstNotNullOfOrNull { row.optString(it).takeIf { value -> value.isNotBlank() } } ?: continue
+                    val amount = listOf("amount", "coins", "coinAmount", "coinsSpent", "giftAmount")
+                        .firstNotNullOfOrNull { row.opt(it)?.toString()?.toDoubleOrNull() }?.toLong()?.coerceAtLeast(0L) ?: 0L
+                    if (amount <= 0L) continue
+                    val item = grouped.getOrPut(id) {
+                        JSONObject().put("userId", id).put("name", row.optString("senderName", row.optString("name", "User")))
+                            .put("image", row.optString("senderImage", row.optString("image", ""))).put("gender", row.optString("gender", ""))
+                            .put("level", row.optInt("level", 0)).put("coins", 0L).put("giftCount", 0L)
+                    }
+                    item.put("coins", item.optLong("coins") + amount)
+                    item.put("giftCount", item.optLong("giftCount") + row.optLong("count", row.optLong("quantity", row.optLong("multiplier", 1L))).coerceAtLeast(1L))
+                }
+                if (grouped.isNotEmpty()) {
+                    val ranked = grouped.values.sortedByDescending { it.optLong("coins") }
+                    val array = JSONArray()
+                    ranked.forEachIndexed { index, item -> item.put("rank", index + 1); array.put(item) }
+                    val mine = ranked.firstOrNull { it.optString("userId") == userId }
+                    return@runCatching JSONObject().put("leaderboard", array).put("currentUser", mine)
+                }
+            }
             val r=java.net.URLEncoder.encode(roomId,"UTF-8")
             val u=java.net.URLEncoder.encode(userId,"UTF-8")
             val c=URL("${SocketIOConfig.BASE_URL}/api/rooms/$r/contributions?period=$period&userId=$u&_=${System.currentTimeMillis()}").openConnection() as HttpURLConnection
