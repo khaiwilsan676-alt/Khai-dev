@@ -52,7 +52,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.awaitEachGesture
 import androidx.compose.ui.input.pointer.awaitFirstDown
-import androidx.compose.ui.input.pointer.waitForUpOrCancellation
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
@@ -2313,12 +2313,18 @@ fun RoomPage(
             .onGloballyPositioned { roomRootSize = it.size }
             .pointerInput(musicControllerVisible, musicControllerMinimized, musicControllerBounds) {
                 awaitEachGesture {
-                    awaitFirstDown(requireUnconsumed = false)
-                    val up = waitForUpOrCancellation()
-                    if (up != null && musicControllerVisible && !musicControllerMinimized &&
-                        musicControllerBounds != Rect.Zero && !musicControllerBounds.contains(up.position)
-                    ) {
-                        musicControllerMinimized = true
+                    awaitPointerEventScope {
+                        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                        var up = down
+                        do {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            up = event.changes.firstOrNull { it.id == down.id } ?: up
+                        } while (up.pressed)
+                        if (musicControllerVisible && !musicControllerMinimized &&
+                            musicControllerBounds != Rect.Zero && !musicControllerBounds.contains(up.position)
+                        ) {
+                            musicControllerMinimized = true
+                        }
                     }
                 }
             }
