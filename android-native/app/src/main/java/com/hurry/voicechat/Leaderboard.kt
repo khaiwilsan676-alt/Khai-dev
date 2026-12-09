@@ -508,11 +508,11 @@ private suspend fun loadZyoraLeaderboardFromXml(tab: String, period: String): Zy
                 ?: 0L
         }
         if (timestamp > 0L && timestamp < start) continue
-        val id = if (tab == "room") row.optString("roomId") else if (tab == "charm") {
+        val id = (if (tab == "room") row.optString("roomId") else if (tab == "charm") {
             listOf("recipientId", "recipientUid", "recipientAccountId", "receiverId", "userId").firstNotNullOfOrNull { row.optString(it).takeIf(String::isNotBlank) }
         } else {
             listOf("senderId", "senderUid", "senderAccountId", "senderUserId", "userId", "accountId").firstNotNullOfOrNull { row.optString(it).takeIf(String::isNotBlank) }
-        } ?: continue
+        }) ?: continue
         if (id.isBlank()) continue
         val amount = (if (tab == "charm") listOf("diamondAmount", "amount", "diamonds", "diamond") else listOf("amount", "coins", "coinAmount", "coinsSpent", "giftAmount"))
             .firstNotNullOfOrNull { row.opt(it)?.toString()?.toDoubleOrNull() }?.toLong()?.coerceAtLeast(0L) ?: 0L
