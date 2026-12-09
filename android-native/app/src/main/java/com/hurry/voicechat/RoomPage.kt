@@ -918,6 +918,25 @@ fun RoomPage(
     LaunchedEffect(isCovered) {
         if (isCovered && musicControllerVisible) musicControllerMinimized = true
     }
+    // Minimize the floating music controller whenever an in-room secondary
+    // screen/sheet is opened; keep the compact pill available to restore it.
+    LaunchedEffect(
+        showPkPage, showStore, showGames, showLucky777, showWildParty,
+        showDragonBattle, showFruitRottle, showInfo, showRoomCup,
+        showRoomCupOnline, showSettings, showRoomTask, showGift, showEmoji,
+        showSeatSheet, selectedOfficialChat, selectedChatProfile,
+        MusicPlaybackState.isMusicPageOpen
+    ) {
+        val secondaryRoomScreenOpen =
+            showPkPage || showStore || showGames || showLucky777 || showWildParty ||
+            showDragonBattle || showFruitRottle || showInfo || showRoomCup ||
+            showRoomCupOnline || showSettings || showRoomTask || showGift ||
+            showEmoji || showSeatSheet || selectedOfficialChat != null ||
+            selectedChatProfile != null || MusicPlaybackState.isMusicPageOpen
+        if (secondaryRoomScreenOpen && musicControllerVisible) {
+            musicControllerMinimized = true
+        }
+    }
     val musicCardDragOffset = remember { Animatable(0f) }
     val musicDragScope = rememberCoroutineScope()
     // Room UI jobs must be cancelled automatically when this room composition leaves.
