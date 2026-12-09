@@ -3031,6 +3031,7 @@ function roomCupPeriodStart(period, now = Date.now()) {
   const IST_OFFSET_MS = 330 * 60 * 1000;
   const ist = new Date(now + IST_OFFSET_MS);
   const midnightUtc = Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth(), ist.getUTCDate()) - IST_OFFSET_MS;
+  if (period === "monthly") return Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth(), 1) - IST_OFFSET_MS;
   if (period !== "weekly") return midnightUtc;
   const mondayOffset = (ist.getUTCDay() + 6) % 7;
   return midnightUtc - mondayOffset * 24 * 60 * 60 * 1000;
@@ -3042,6 +3043,126 @@ function roomCupProfileValue(profile, keys, fallback = "") {
   }
   return fallback;
 }
+app.get("/api/leaderboard", async (req, res) => {
+  try {
+    if (!db) return res.status(503).json({ error: "Leaderboard storage unavailable", leaderboard: [], endsAt: 0 });
+    const tab = String(req.query.tab || "rich").trim().toLowerCase();
+    const period = String(req.query.period || "daily").trim().toLowerCase();
+    if (!["rich", "charm", "room"].includes(tab) || !["daily", "weekly", "monthly"].includes(period)) {
+      return res.status(400).json({ error: "Invalid leaderboard tab or period", leaderboard: [], endsAt: 0 });
+    }
+    const now = Date.now();
+    const start = roomCupPeriodStart(period, now);
+    const records = await db.collection("room_gift_contributions")
+      .find({ timestamp: { $gte: start, $lte: now } })
+      .toArray();
+    const grouped = new Map();
+    const add = (key, initial, amount, count = 1) => {
+      if (!key || amount <= 0) return;
+      const current = grouped.get(key) || { ...initial, coins: 0, giftCount: 0, aliases: new Set() };
+      current.coins += amount;
+      current.giftCount += count;
+      grouped.set(key, current);
+    };
+    for (const record of records) {
+      const amount = Math.max(0, Math.floor(Number(record.amount) || 0));
+      if (tab === "rich") {
+        const id = String(record.senderId || "").trim();
+        const aliases = [...new Set([id, ...(Array.isArray(record.senderAliases) ? record.senderAliases : [])]
+          .map(value => String(value || "").trim()).filter(Boolean))];
+        add(id, {
+          userId: id, name: String(record.senderName || "User"), image: String(record.senderImage || ""),
+          gender: String(record.gender || ""), level: Math.max(0, Number(record.level) || 0), aliases: new Set(aliases)
+        }, amount, Math.max(1, Number(record.count) || 1));
+        const entry = grouped.get(id);
+        aliases.forEach(alias => entry.aliases.add(alias));
+      } else if (tab === "charm") {
+        const diamondAmount = Math.max(0, Math.floor(Number(record.diamondAmount) || 0));
+        const recipients = Array.isArray(record.recipientIds) ? record.recipientIds : [];
+        for (const rawId of recipients) {
+          const id = String(rawId || "").trim();
+          add(id, { userId: id, name: "User", image: "", gender: "", level: 0, aliases: new Set([id]) }, diamondAmount,
+            Math.max(1, Number(record.count) || 1));
+        }
+      } else {
+        const id = String(record.roomId || "").trim();
+        add(id, {
+          roomId: id, name: String(record.roomName || id), image: String(record.roomImage || ""),
+          country: String(record.roomCountry || ""), ownerId: String(record.ownerId || ""),
+          ownerName: String(record.ownerName || "")
+        }, amount, Math.max(1, Number(record.count) || 1));
+      }
+    }
+
+    const entries = [...grouped.values()];
+    const identities = [...new Set(entries.flatMap(entry => [...(entry.aliases || [])]))];
+    const profiles = identities.length ? await db.collection("users").find({
+      $or: [
+        { uid: { $in: identities } }, { id: { $in: identities } }, { userId: { $in: identities } },
+        { appLongId: { $in: identities } }, { accountId: { $in: identities } },
+        { accountNumber: { $in: identities } }, { displayAccountNumber: { $in: identities } },
+        { displayUserNumber: { $in: identities } }
+      ]
+    }).toArray() : [];
+    const profileByAlias = new Map();
+    for (const profile of profiles) {
+      const aliases = [profile.uid, profile.id, profile.userId, profile.appLongId, profile.accountId,
+        profile.accountNumber, profile.displayAccountNumber, profile.displayUserNumber]
+        .map(value => String(value || "").trim()).filter(Boolean);
+      aliases.forEach(alias => profileByAlias.set(alias, profile));
+    }
+
+    let roomById = new Map();
+    if (tab === "room" && entries.length) {
+      const roomIds = entries.map(entry => entry.roomId);
+      const rooms = await db.collection("rooms").find({
+        $or: [{ roomId: { $in: roomIds } }, { accountId: { $in: roomIds } }, { id: { $in: roomIds } }]
+      }).toArray();
+      for (const room of rooms) {
+        for (const alias of [room.roomId, room.accountId, room.id, room._id].map(value => String(value || "").trim()).filter(Boolean)) {
+          roomById.set(alias, room);
+        }
+      }
+    }
+
+    const leaderboard = entries.map(entry => {
+      if (tab === "room") {
+        const room = roomById.get(entry.roomId);
+        return {
+          roomId: entry.roomId,
+          name: roomCupProfileValue(room, ["name", "roomName", "title"], entry.name || entry.roomId),
+          image: roomCupProfileValue(room, ["dp", "image", "roomDp", "cover", "avatar"], entry.image),
+          country: roomCupProfileValue(room, ["country", "roomCountry"], entry.country),
+          ownerId: roomCupProfileValue(room, ["ownerId", "hostId", "creatorId"], entry.ownerId),
+          ownerName: roomCupProfileValue(room, ["ownerName", "hostName", "creatorName"], entry.ownerName),
+          coins: entry.coins, giftCount: entry.giftCount
+        };
+      }
+      const profile = [...(entry.aliases || [])].map(alias => profileByAlias.get(alias)).find(Boolean);
+      return {
+        userId: entry.userId,
+        name: roomCupProfileValue(profile, ["name", "displayName", "userName", "nickname", "profile.name"], entry.name || "User"),
+        image: roomCupProfileValue(profile, ["image", "avatar", "photoURL", "photo", "profile.image"], entry.image),
+        gender: roomCupProfileValue(profile, ["gender", "sex", "profile.gender"], entry.gender),
+        country: roomCupProfileValue(profile, ["country", "countryName", "profile.country"], ""),
+        level: roomLevelFromProfile(profile, entry.level),
+        coins: entry.coins, giftCount: entry.giftCount
+      };
+    }).sort((a, b) => b.coins - a.coins || (b.giftCount || 0) - (a.giftCount || 0));
+    leaderboard.forEach((entry, index) => { entry.rank = index + 1; });
+    const IST_OFFSET_MS = 330 * 60 * 1000;
+    const ist = new Date(now + IST_OFFSET_MS);
+    const endsAt = period === "monthly"
+      ? Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth() + 1, 1) - IST_OFFSET_MS
+      : start + (period === "weekly" ? 7 : 1) * 24 * 60 * 60 * 1000;
+    res.set("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
+    return res.json({ tab, period, leaderboard: leaderboard.slice(0, 100), endsAt });
+  } catch (error) {
+    console.error("GET /api/leaderboard error:", error.message);
+    return res.status(500).json({ error: "Could not load leaderboard", leaderboard: [], endsAt: 0 });
+  }
+});
+
 app.get("/api/rooms/:roomId/contributions", async (req, res) => {
   try {
     if (!db) return res.status(503).json({ error: "Room Cup storage unavailable", leaderboard: [], currentUser: null, totalRoomCoins: 0 });
@@ -4371,6 +4492,8 @@ io.on("connection", (socket) => {
               giftImage: String(giftImage || "").trim().slice(0, 2048),
               giftType: String(giftType || "").slice(0, 40),
               count: sentGiftCount, amount: Math.floor(value),
+              recipientIds: validRecipients.map(id => String(id)),
+              diamondAmount: diamondCredit,
               transferId: eventId, timestamp: Date.now()
             } },
           { upsert: true }
@@ -4469,9 +4592,30 @@ io.on("connection", (socket) => {
           timestamp: transferPayload.timestamp
         });
       }
-      socket.emit("wallet_balance_updated", {
-        userId: sender, balance: await walletBalance(sender), transferId: eventId
-      });
+      // Broadcast confirmed balances to every connected device for the sender and
+      // every gift recipient. The previous sender-socket-only event left wallet
+      // diamonds stale on the recipient and left other signed-in devices unchanged.
+      try {
+        const publishWallet = async (identity, reason) => {
+          const walletUser = await ensureWalletUser(identity);
+          const aliases = [...new Set([
+            identity, walletUser?.uid, walletUser?.id, walletUser?.userId,
+            walletUser?.appLongId, walletUser?.accountId, walletUser?.accountNumber,
+            walletUser?.displayAccountNumber, walletUser?.displayUserNumber
+          ].map(value => String(value || "").trim()).filter(Boolean))];
+          const updatedAt = Date.now();
+          const payload = {
+            balance: Math.max(0, Number(walletUser?.coins) || 0),
+            diamonds: Math.max(0, Number(walletUser?.diamonds) || 0),
+            updatedAt, transactionId: eventId, reason
+          };
+          aliases.forEach(userId => io.emit("wallet_balance_updated", { ...payload, userId }));
+        };
+        await publishWallet(sender, "gift_sent");
+        await Promise.all(validRecipients.map(id => publishWallet(id, "gift_received")));
+      } catch (walletBroadcastError) {
+        console.error("Gift wallet realtime broadcast failed:", walletBroadcastError.message);
+      }
     } catch (error) {
       console.error("coin_transfer wallet persistence failed:", error.message);
       let balance = -1;
