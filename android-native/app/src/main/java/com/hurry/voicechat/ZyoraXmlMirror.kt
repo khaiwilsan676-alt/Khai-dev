@@ -39,6 +39,13 @@ internal object ZyoraXmlMirror {
     private fun parseElement(parser: XmlPullParser): JSONObject {
         val result = JSONObject()
         val tag = parser.name
+        // Preserve XML attributes: public gift rows store image/name/count
+        // on <gift .../> elements, while records also carry metadata attributes.
+        for (index in 0 until parser.attributeCount) {
+            val attributeName = parser.getAttributeName(index)
+            val attributeValue = parser.getAttributeValue(index)
+            if (!attributeName.isNullOrBlank()) result.put(attributeName, attributeValue)
+        }
         if (tag == "profile" || tag == "room") {
             val id = parser.getAttributeValue(null, "id")
             if (!id.isNullOrBlank()) result.put("_xmlId", id)
