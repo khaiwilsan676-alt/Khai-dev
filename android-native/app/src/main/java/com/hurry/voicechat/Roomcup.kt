@@ -95,7 +95,7 @@ fun RoomDailyCupTotal(roomId: String, roomSocket: Socket? = null) {
                     val mirroredTotal = (0 until records.length()).mapNotNull { records.optJSONObject(it) }
                         .filter { row ->
                             row.optString("roomId") == roomId &&
-                                !setOf("received", "receive", "gift_received", "giftReceived").contains(row.optString("kind"))
+                                !setOf("received", "receive", "gift_received", "giftreceived").contains(row.optString("kind").lowercase())
                         }.filter { row ->
                             val raw = row.opt("timestamp") ?: row.opt("createdAt") ?: row.opt("created_at") ?: row.opt("time") ?: row.opt("ts")
                             val millis = when (raw) {
