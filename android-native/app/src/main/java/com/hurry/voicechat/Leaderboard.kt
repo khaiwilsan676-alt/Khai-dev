@@ -469,8 +469,74 @@ private data class ZyoraOwnRoom(
 
 private data class ZyoraLeaderboardData(val rows: List<ZyoraRank>, val endsAt: Long)
 
+private suspend fun loadZyoraLeaderboardFromXml(tab: String, period: String): ZyoraLeaderboardData? {
+    if (tab == "honour") return null
+    val root = ZyoraXmlMirror.fetch() ?: return null
+    val board = root.optJSONObject("leaderboard") ?: return null
+    val roomRows = board.optJSONObject("roomGiftContributions")?.optJSONArray("records") ?: JSONArray()
+    val chatRows = board.optJSONObject("chatGiftContributions")?.optJSONArray("records") ?: JSONArray()
+    val receiptRows = root.optJSONObject("giftReceipts")?.optJSONArray("records") ?: JSONArray()
+    val rows = when (tab) {
+        "room" -> roomRows
+        "charm" -> if (receiptRows.length() > 0) receiptRows else chatRows
+        else -> JSONArray().apply {
+            for (i in 0 until roomRows.length()) put(roomRows.optJSONObject(i))
+            for (i in 0 until chatRows.length()) put(chatRows.optJSONObject(i))
+        }
+    }
+    if (rows.length() == 0) return null
+    val calendar = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("Asia/Kolkata")).apply {
+        set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0)
+        set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
+        when (period) {
+            "weekly" -> set(java.util.Calendar.DAY_OF_WEEK, java.util.Calendar.MONDAY)
+            "monthly" -> set(java.util.Calendar.DAY_OF_MONTH, 1)
+        }
+    }
+    val start = calendar.timeInMillis
+    val totals = linkedMapOf<String, ZyoraRank>()
+    for (i in 0 until rows.length()) {
+        val row = rows.optJSONObject(i) ?: continue
+        val kind = row.optString("kind").lowercase()
+        if (tab == "charm" && kind !in setOf("received", "receive", "gift_received", "giftreceived")) continue
+        if (tab != "charm" && kind in setOf("received", "receive", "gift_received", "giftreceived")) continue
+        val rawTime = row.opt("timestamp") ?: row.opt("createdAt") ?: row.opt("created_at") ?: row.opt("time") ?: row.opt("ts")
+        val timestamp = when (rawTime) {
+            is Number -> if (rawTime.toLong() < 1_000_000_000_000L) rawTime.toLong() * 1000L else rawTime.toLong()
+            else -> rawTime?.toString()?.toLongOrNull()?.let { if (it < 1_000_000_000_000L) it * 1000L else it }
+                ?: runCatching { java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", java.util.Locale.US).parse(rawTime?.toString().orEmpty())?.time }.getOrNull()
+                ?: 0L
+        }
+        if (timestamp > 0L && timestamp < start) continue
+        val id = if (tab == "room") row.optString("roomId") else if (tab == "charm") {
+            listOf("recipientId", "recipientUid", "recipientAccountId", "receiverId", "userId").firstNotNullOfOrNull { row.optString(it).takeIf(String::isNotBlank) }
+        } else {
+            listOf("senderId", "senderUid", "senderAccountId", "senderUserId", "userId", "accountId").firstNotNullOfOrNull { row.optString(it).takeIf(String::isNotBlank) }
+        } ?: continue
+        if (id.isBlank()) continue
+        val amount = (if (tab == "charm") listOf("diamondAmount", "amount", "diamonds", "diamond") else listOf("amount", "coins", "coinAmount", "coinsSpent", "giftAmount"))
+            .firstNotNullOfOrNull { row.opt(it)?.toString()?.toDoubleOrNull() }?.toLong()?.coerceAtLeast(0L) ?: 0L
+        if (amount <= 0L) continue
+        val current = totals[id]
+        totals[id] = if (current == null) ZyoraRank(
+            id = id,
+            name = if (tab == "room") row.optString("roomName", row.optString("name", "Room")) else row.optString("senderName", row.optString("recipientName", "User")),
+            image = if (tab == "room") row.optString("roomImage", row.optString("image", "")) else row.optString("senderImage", row.optString("image", "")),
+            coins = amount,
+            country = row.optString("country"),
+            gender = row.optString("gender"),
+            level = row.optInt("level", 0),
+            isRoom = tab == "room"
+        ) else current.copy(coins = current.coins + amount)
+    }
+    if (totals.isEmpty()) return null
+    val ranked = totals.values.sortedByDescending { it.coins }.mapIndexed { index, item -> item.copy(level = item.level, ownerId = item.ownerId, ownerName = item.ownerName) }
+    return ZyoraLeaderboardData(ranked, 0L)
+}
+
 private suspend fun loadZyoraLeaderboard(tab: String, period: String): ZyoraLeaderboardData =
     withContext(Dispatchers.IO) {
+        loadZyoraLeaderboardFromXml(tab, period)?.let { return@withContext it }
         val encodedTab = URLEncoder.encode(tab, "UTF-8")
         val encodedPeriod = URLEncoder.encode(period, "UTF-8")
         val connection = (URL("${SocketIOConfig.BASE_URL}/api/leaderboard?tab=$encodedTab&period=$encodedPeriod&_=${System.currentTimeMillis()}").openConnection() as HttpURLConnection).apply {
