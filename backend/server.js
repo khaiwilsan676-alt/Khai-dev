@@ -4345,7 +4345,20 @@ io.on("connection", (socket) => {
             } },
           { upsert: true }
         );
-        io.to("room:" + room).emit("room_cup_updated", { roomId: room, transferId: eventId });
+        const contributionUpdate = {
+          roomId: room, transferId: eventId,
+          senderId: canonicalSenderId,
+          senderAliases: [...new Set([...senderAliases, canonicalSenderId])],
+          senderName: canonicalName, senderImage: canonicalImage,
+          gender: String(senderProfile?.gender || senderProfile?.sex || senderUser?.gender || ""),
+          level: Math.max(0, Number(senderProfile?.level ?? senderProfile?.userLevel ?? senderUser?.level) || 0),
+          amount: Math.floor(value), giftCount: sentGiftCount, timestamp: Date.now()
+        };
+        io.to("room:" + room).emit("room_cup_updated", contributionUpdate);
+        io.emit("leaderboard_updated", {
+          reason: "room_gift", roomId: room, transferId: eventId,
+          senderId: canonicalSenderId, amount: Math.floor(value), timestamp: contributionUpdate.timestamp
+        });
       } catch (cupError) {
         console.error("Room Cup contribution persistence failed:", cupError.message);
       }
