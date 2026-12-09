@@ -1323,7 +1323,8 @@ fun NativeAvatarFrameOverlay(
     gemshineSizeAdjustment: Dp = 0.dp,
     loveBeatSizeAdjustment: Dp = 0.dp,
     officialHostSizeAdjustment: Dp = 0.dp,
-    officialHostOffsetY: Dp = 0.dp
+    officialHostOffsetY: Dp = 0.dp,
+    officialFrameOffsetY: Dp = 0.dp
 ) {
     val appContext = LocalContext.current.applicationContext
     val lookupIds = remember(userId, fallbackUserIds) { (listOf(userId) + fallbackUserIds).filter { it.isNotBlank() }.distinct() }
@@ -1390,7 +1391,7 @@ fun NativeAvatarFrameOverlay(
                 val hostScale = if (frameId == "official-host" && size.minDimension > 0f) (size.minDimension + officialHostSizeAdjustment.toPx()) / size.minDimension else 1f
                 scaleX = 1.28f * hostScale
                 scaleY = 1.28f * hostScale
-                translationY = (if (frameId == "official-host") -2.dp else if (frameId == "a9") -2.dp else -5.dp).toPx() + if (frameId == "official-host") officialHostOffsetY.toPx() else 0f
+                translationY = (if (frameId == "official-host") -2.dp else if (frameId == "a9") -2.dp else -5.dp).toPx() + when (frameId) { "official-host" -> officialHostOffsetY.toPx(); "a9" -> officialFrameOffsetY.toPx(); else -> 0f }
             }
             val isFamilyRewardFrame = frameId in setOf("fr1f", "fr2f", "fr3f", "fr410f") ||
                 selected.optString("type").equals("Family Reward", ignoreCase = true) ||
