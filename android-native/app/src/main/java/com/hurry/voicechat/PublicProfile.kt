@@ -72,6 +72,20 @@ private suspend fun loadAuthoritativePublicProfileGifts(
     target: TargetUser?,
     baseUrl: String
 ): List<Pair<String, Int>>? = withContext(Dispatchers.IO) {
+    // Prefer the live MongoDB-backed XML mirror; keep the existing API as fallback.
+    val mirrorGifts = runCatching {
+        val root = ZyoraXmlMirror.fetch() ?: return@runCatching null
+        val profiles = root.optJSONObject("publicProfiles")?.optJSONArray("profiles") ?: JSONArray()
+        val aliases = setOf(target?.uid, target?.id, target?.accountId, target?.displayAccountNumber)
+            .filterNotNull().map { it.trim() }.filter { it.isNotBlank() && it != "—" }.toSet()
+        val profile = (0 until profiles.length()).mapNotNull { profiles.optJSONObject(it) }.firstOrNull { item ->
+            val ids = listOf("_xmlId", "uid", "id", "appLongId", "accountId", "accountNumber", "displayUserNumber", "displayAccountNumber")
+                .map { item.optString(it).trim() }.filter { it.isNotBlank() }.toSet()
+            ids.any { it in aliases }
+        }
+        profile?.let(::normalizePublicProfileReceivedGifts)
+    }.getOrNull()
+    if (!mirrorGifts.isNullOrEmpty()) return@withContext mirrorGifts
     val lookups = listOf(
         "uid" to target?.uid.orEmpty(),
         "q" to target?.id.orEmpty(),
