@@ -592,28 +592,6 @@ private fun WpHistoryNewPill(modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun WpWinnerAvatarPlaceholder(modifier: Modifier = Modifier) {
- Canvas(
-  modifier = modifier
-   .clip(CircleShape)
-   .background(Color(0xFF16171C))
- ) {
-  val iconColor = Color(0xFF70747D)
-  val cx = size.width / 2f
-  drawCircle(
-   color = iconColor,
-   radius = size.minDimension * 0.17f,
-   center = Offset(cx, size.height * 0.36f)
-  )
-  drawOval(
-   color = iconColor,
-   topLeft = Offset(size.width * 0.21f, size.height * 0.57f),
-   size = Size(size.width * 0.58f, size.height * 0.36f)
-  )
- }
-}
-
-@Composable
 private fun WpLoadingPage(
  progress: Float,
  modifier: Modifier = Modifier
@@ -2525,7 +2503,6 @@ fun Wildparty(onClose:()->Unit={},onMinimize:()->Unit={},modifier:Modifier=Modif
        val isFirst = item.first == "1st"
        val frame = wpAsset( item.second)
        val frameSize = if (isFirst) 84.dp else 76.dp
-       val avatarSize = if (isFirst) 58.dp else 52.dp
        val rankIndex = when(item.first){"1st"->0;"2nd"->1;else->2}
        val globalWinner = globalRoundWinners.getOrNull(rankIndex)
 
@@ -2539,12 +2516,6 @@ fun Wildparty(onClose:()->Unit={},onMinimize:()->Unit={},modifier:Modifier=Modif
          modifier = Modifier.size(frameSize),
          contentAlignment = Alignment.Center
         ) {
-         if (!globalWinner?.avatar.isNullOrBlank()) {
-          AsyncImage(model = globalWinner?.avatar, contentDescription = "Global winner avatar",
-           modifier = Modifier.size(avatarSize).offset(y = 2.dp).clip(CircleShape), contentScale = ContentScale.Crop)
-         } else {
-          WpWinnerAvatarPlaceholder(modifier = Modifier.size(avatarSize).offset(y = 2.dp))
-         }
          if (frame.isNotBlank()) {
           AsyncImage(
            model = frame,
@@ -2554,14 +2525,6 @@ fun Wildparty(onClose:()->Unit={},onMinimize:()->Unit={},modifier:Modifier=Modif
           )
          }
         }
-        Spacer(Modifier.height(6.dp))
-        Text(
-         text = globalWinner?.name ?: "-",
-         color = Color.White,
-         fontSize = 13.sp,
-         fontWeight = FontWeight.Bold,
-         maxLines = 1
-        )
         Spacer(Modifier.height(4.dp))
         Row(
          verticalAlignment = Alignment.CenterVertically,
