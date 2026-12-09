@@ -75,8 +75,9 @@ fun RoomDailyCupTotal(roomId: String, roomSocket: Socket? = null) {
                 totalDayKey = todayKey
                 total = 0L
             }
-            val amount = payload.optLong("amount", 0L).coerceAtLeast(0L)
-            if (amount > 0L) total += amount
+            // The backend broadcasts the committed roomId/transferId, not a client-calculated amount.
+            // Re-read the authoritative MongoDB total instead of silently ignoring that event.
+            refresh++
         }
         roomSocket?.on("room_cup_updated", listener)
         onDispose { roomSocket?.off("room_cup_updated", listener) }
@@ -179,7 +180,13 @@ fun RoomCupSheet(roomId:String,userId:String,userName:String,userImage:String,on
             val payload = args.firstOrNull() as? JSONObject ?: return@Listener
             if (payload.optString("roomId") != roomId) return@Listener
             val senderId = payload.optString("senderId").trim()
-            if (senderId.isBlank()) return@Listener
+            val amount = payload.optLong("amount", 0L).coerceAtLeast(0L)
+            // Current server events are invalidation notices (roomId + transferId).
+            // Refresh from the canonical contribution endpoint when no full row is included.
+            if (senderId.isBlank() || amount <= 0L) {
+                refreshTick++
+                return@Listener
+            }
             val aliasesJson = payload.optJSONArray("senderAliases")
             val aliases = buildSet {
                 add(senderId)
@@ -187,9 +194,7 @@ fun RoomCupSheet(roomId:String,userId:String,userName:String,userImage:String,on
                     aliasesJson?.optString(i)?.trim()?.takeIf { it.isNotBlank() }?.let(::add)
                 }
             }
-            val amount = payload.optLong("amount", 0L).coerceAtLeast(0L)
             val giftCount = payload.optLong("giftCount", 0L).coerceAtLeast(0L)
-            if (amount <= 0L) return@Listener
             val existingIndex = entries.indexOfFirst { it.id in aliases }
             val updated = if (existingIndex >= 0) {
                 val old = entries[existingIndex]
