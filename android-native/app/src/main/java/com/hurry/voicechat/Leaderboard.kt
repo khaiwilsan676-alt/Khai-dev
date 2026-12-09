@@ -537,7 +537,8 @@ private suspend fun loadZyoraLeaderboardFromXml(tab: String, period: String): Zy
 
 private suspend fun loadZyoraLeaderboard(tab: String, period: String): ZyoraLeaderboardData =
     withContext(Dispatchers.IO) {
-        loadZyoraLeaderboardFromXml(tab, period)?.let { return@withContext it }
+        // Prefer the MongoDB-backed leaderboard API. The XML mirror is only a
+        // snapshot and can lag a committed transfer; it must not win over live data.
         val encodedTab = URLEncoder.encode(tab, "UTF-8")
         val encodedPeriod = URLEncoder.encode(period, "UTF-8")
         val connection = (URL("${SocketIOConfig.BASE_URL}/api/leaderboard?tab=$encodedTab&period=$encodedPeriod&_=${System.currentTimeMillis()}").openConnection() as HttpURLConnection).apply {
