@@ -69,6 +69,8 @@ internal object ZyoraXmlMirror {
                             else -> readText(parser)
                         }
                         result.put(name, value)
+                    } else if (childTag == "receivedGifts") {
+                        result.put("receivedGifts", parseGiftArray(parser))
                     } else if (childTag == "profile" || childTag == "room" || childTag == "record") {
                         val value = parseElement(parser)
                         val key = when (childTag) {
@@ -87,6 +89,20 @@ internal object ZyoraXmlMirror {
             }
         }
         return result
+    }
+
+    private fun parseGiftArray(parser: XmlPullParser): JSONArray {
+        val array = JSONArray()
+        while (parser.next() != XmlPullParser.END_DOCUMENT) {
+            when (parser.eventType) {
+                XmlPullParser.START_TAG -> {
+                    if (parser.name == "gift") array.put(parseElement(parser))
+                    else skipElement(parser)
+                }
+                XmlPullParser.END_TAG -> if (parser.name == "receivedGifts") return array
+            }
+        }
+        return array
     }
 
     private fun parseArray(parser: XmlPullParser): JSONArray {
