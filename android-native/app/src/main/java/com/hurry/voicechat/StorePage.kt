@@ -749,34 +749,27 @@ internal fun NativeChatBubbleMessage(
         }
     }
     val activeBubble = bubble?.takeIf { (it.itemId == "c1" || it.itemId == "c2" || it.image.isNotBlank()) && it.expiresAt > System.currentTimeMillis() }
-    Box(modifier) {
+    val messageShape = RoundedCornerShape(topStart = 2.dp, topEnd = 12.dp, bottomStart = 12.dp, bottomEnd = 12.dp)
+    Box(modifier.widthIn(max = 280.dp).wrapContentSize()) {
         if (activeBubble != null) {
-            if (activeBubble.itemId == "c1") {
-                PinkHeartChatBubble(
-                    showWelcomeText = false,
-                    modifier = Modifier.matchParentSize()
-                )
-            } else if (activeBubble.itemId == "c2") {
-                RoyalGoldChatBubble(
-                    showWelcomeText = false,
-                    modifier = Modifier.matchParentSize()
-                )
-            } else {
-                AsyncImage(
+            when (activeBubble.itemId) {
+                "c1" -> PinkHeartChatBubble(showWelcomeText = false, modifier = Modifier.matchParentSize())
+                "c2" -> RoyalGoldChatBubble(showWelcomeText = false, modifier = Modifier.matchParentSize())
+                else -> AsyncImage(
                     model = StoreAssetBase + activeBubble.image,
                     contentDescription = "Equipped chat bubble",
                     modifier = Modifier.matchParentSize(),
-                    contentScale = ContentScale.Fit
+                    contentScale = ContentScale.FillBounds
                 )
             }
         } else {
-            // Use the Store's default chat-card design instead of the old plain black bubble.
-            PinkHeartChatBubble(
-                showWelcomeText = false,
-                modifier = Modifier.matchParentSize()
-            )
+            // The unequipped/default room message remains the original simple black bubble.
+            Box(Modifier.matchParentSize().clip(messageShape).background(Color(0xFF202124)))
         }
-        content()
+        // Keep message text inside the artwork's pill area; reserve room for its right-side decorations.
+        Box(Modifier.padding(start = 14.dp, end = if (activeBubble != null) 48.dp else 10.dp, top = 12.dp, bottom = 12.dp)) {
+            content()
+        }
     }
 }
 
