@@ -80,9 +80,13 @@ class RoomMusicService : Service() {
                         }
                         activePlayer.setOnCompletionListener {
                             if (player === activePlayer && !repeatOne) {
+                                // Keep the foreground service alive between playlist tracks.
+                                // RoomPage advances the queue and sends the next ACTION_PLAY.
+                                // Stopping the service here races that command: the old
+                                // player's completion can stop the service after the next
+                                // track command arrives, leaving the UI "playing" but silent
+                                // until the user taps Play/Pause.
                                 releasePlayer()
-                                stopForeground(STOP_FOREGROUND_REMOVE)
-                                stopSelf()
                             }
                         }
                         activePlayer.setOnErrorListener { failedPlayer, _, _ ->
