@@ -232,6 +232,7 @@ private data class WalletAgentSeller(
 private fun formatSellerCoins(value: Long): String {
     val amount = value.coerceAtLeast(0L)
     val (scaled, suffix) = when {
+        amount >= 1_000_000_000L -> amount / 1_000_000_000.0 to "B"
         amount >= 1_000_000L -> amount / 1_000_000.0 to "M"
         amount >= 1_000L -> amount / 1_000.0 to "K"
         else -> return amount.toString()
@@ -1432,9 +1433,22 @@ private fun AgentContent(onChat: (String, String, String) -> Unit, currentUserId
                 onlineById = onlineById + (seller.uid to false) + (seller.accountId to false)
             }
         }
+        val sellerWalletListener = Emitter.Listener { args ->
+            val payload = args.firstOrNull() as? JSONObject ?: return@Listener
+            val eventUserId = payload.optString("userId").trim()
+            val eventAccountId = payload.optString("accountId").trim()
+            val updatedBalance = payload.optLong("balance", -1L)
+            if (updatedBalance < 0L || (eventUserId.isBlank() && eventAccountId.isBlank())) return@Listener
+            sellers = sellers.map { seller ->
+                if (seller.uid == eventUserId || seller.accountId == eventUserId ||
+                    seller.uid == eventAccountId || seller.accountId == eventAccountId
+                ) seller.copy(coins = updatedBalance) else seller
+            }
+        }
         socket.on("presence_status", statusListener)
         socket.on("user_online", onlineListener)
         socket.on("user_offline", offlineListener)
+        socket.on("seller_wallet_balance_updated", sellerWalletListener)
         socket.on(Socket.EVENT_CONNECT) {
             latestSellers.forEach { seller ->
                 socket.emit("check_presence", seller.uid)
@@ -1447,6 +1461,7 @@ private fun AgentContent(onChat: (String, String, String) -> Unit, currentUserId
             socket.off("presence_status", statusListener)
             socket.off("user_online", onlineListener)
             socket.off("user_offline", offlineListener)
+            socket.off("seller_wallet_balance_updated", sellerWalletListener)
             socket.disconnect()
             socket.close()
             presenceSocket = null
@@ -1530,7 +1545,7 @@ private fun AgentContent(onChat: (String, String, String) -> Unit, currentUserId
                                 contentScale = ContentScale.Fit
                             )
                             Text(
-                                formatSellerDeal(seller.dealLast30Days),
+                                formatSellerCoins(seller.coins),
                                 fontSize = 12.sp, color = Color(0xFF6B7280), maxLines = 1
                             )
                         }
