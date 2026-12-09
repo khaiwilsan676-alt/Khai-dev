@@ -723,7 +723,7 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
                 Box(if (openedRoom != null) Modifier.fillMaxSize() else Modifier.size(1.dp).alpha(0f)) {
                     key(roomSession!!.id) {
                 RoomPage(
-                    isCovered = (openedRoom == null || openedFamilyId != null || openedRoyalRecharge || openedEventCarnival || openedOneDollarRecharge || openedPublicProfile != null || openedRoomSupport || openedSearch || openedLeaderboard != null || openedInvite || openedChat != null || openedMePage != null),
+                    isCovered = (openedRoom == null || tab != HurryTab.HOME || openedFamilyId != null || openedRoyalRecharge || openedEventCarnival || openedOneDollarRecharge || openedPublicProfile != null || openedRoomSupport || openedSearch || openedLeaderboard != null || openedInvite || openedChat != null || openedMePage != null),
                     roomOwner = RoomPageOwner(
                         id = roomSession!!.id,
                         accountId = roomSession!!.accountId.ifBlank { roomSession!!.id },
