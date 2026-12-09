@@ -763,8 +763,8 @@ internal fun NativeChatBubbleMessage(
                 )
             }
         } else {
-            // Keep the original plain black message bubble when no Store bubble is equipped.
-            Box(Modifier.matchParentSize().clip(messageShape).background(Color(0xFF202124)))
+            // Preserve the original room chat bubble background and opacity.
+            Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = .40f)))
         }
         content()
     }
