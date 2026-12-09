@@ -43,18 +43,17 @@ private fun zyoraExpRequiredAtLevel(level: Int): Long = when (level.coerceIn(1, 
 
 internal fun zyoraLevelExp(profile: JSONObject?): Long {
     if (profile == null) return 0L
-    for (key in listOf("levelExp", "exp")) {
-        if (profile.has(key) && !profile.isNull(key)) {
-            val value = profile.optLong(key, -1L)
-            if (value >= 0L) return value
-        }
-    }
-    for (key in listOf("profile", "userData", "stats")) {
-        val nested = profile.optJSONObject(key) ?: continue
-        val value = zyoraLevelExp(nested)
-        if (value > 0L) return value
-    }
-    return 0L
+    // Legacy documents can contain a default top-level levelExp=0 beside the
+    // real nested profile/userData EXP. Read every valid alias and keep the
+    // greatest canonical value so a zero placeholder cannot force Lv.1.
+    val direct = listOf("levelExp", "exp").mapNotNull { key ->
+        if (!profile.has(key) || profile.isNull(key)) null
+        else profile.optString(key, "").trim().toLongOrNull()?.takeIf { it >= 0L }
+    }.maxOrNull() ?: 0L
+    val nested = listOf("profile", "userData", "stats").mapNotNull { key ->
+        zyoraLevelExp(profile.optJSONObject(key))
+    }.maxOrNull() ?: 0L
+    return maxOf(direct, nested)
 }
 
 /** Prefer MongoDB's explicit level for legacy profiles whose EXP field is absent. */
