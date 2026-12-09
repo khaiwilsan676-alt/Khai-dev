@@ -70,7 +70,8 @@ internal object ZyoraXmlMirror {
                         val array = result.optJSONArray(key) ?: JSONArray().also { result.put(key, it) }
                         array.put(value)
                     } else {
-                        skipElement(parser)
+                        val child = parseElement(parser)
+                        result.put(childTag, child)
                     }
                 }
                 XmlPullParser.END_TAG -> if (parser.name == end) return result
