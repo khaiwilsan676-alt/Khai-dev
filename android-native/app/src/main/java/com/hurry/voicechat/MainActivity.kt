@@ -765,10 +765,15 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
                     },
                     onKeepRoom = { roomName, roomImage, roomId ->
                         val active = openedRoom
-                        val miniRoom = HurryRoom(
-                            id = roomId.ifBlank { active?.id.orEmpty() },
-                            name = roomName.ifBlank { active?.name ?: "Room" },
+                        val keptRoomId = roomId.ifBlank { active?.id.orEmpty() }
+                        val keptRoomImage = resolveKeptRoomDp(
                             image = roomImage.ifBlank { active?.image.orEmpty() },
+                            roomId = keptRoomId
+                        )
+                        val miniRoom = HurryRoom(
+                            id = keptRoomId,
+                            name = roomName.ifBlank { active?.name ?: "Room" },
+                            image = keptRoomImage,
                             country = active?.country.orEmpty(),
                             accountId = active?.accountId?.ifBlank { active.id } ?: roomId
                         )
@@ -1273,6 +1278,30 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
 
 
 
+private fun resolveKeptRoomDp(image: String, roomId: String): String {
+    val api = "https://zyora-server-emo9.onrender.com"
+    val raw = image.trim()
+    val encodedRoomId = java.net.URLEncoder.encode(roomId.trim(), "UTF-8")
+    val roomImageEndpoint = "$api/api/rooms/image?roomId=$encodedRoomId"
+
+    if (raw.isBlank() || raw.equals("null", true) || raw.equals("undefined", true) ||
+        raw.equals("default-avatar.png", true) || raw.endsWith("/default-avatar.png", true) ||
+        raw.startsWith("data:image/", true)) {
+        return roomImageEndpoint
+    }
+    if (raw.startsWith("http://", true) || raw.startsWith("https://", true)) {
+        return raw.replace(
+            Regex("^https?://zyora-server(?:-[a-z0-9]+)?\\.onrender\\.com", RegexOption.IGNORE_CASE),
+            api
+        )
+    }
+    if (raw.startsWith("/") || listOf("api/", "uploads/", "storage/", "room-images/", "profile-images/", "images/")
+            .any { raw.startsWith(it, true) }) {
+        return "$api/${raw.trimStart('/')}"
+    }
+    return "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/${raw.trimStart('/')}"
+}
+
 @Composable
 private fun KeptRoomGlobalOverlay(room: HurryRoom, onOpen: () -> Unit, onExit: () -> Unit) {
     var dragOffset by remember(room.id) { mutableStateOf(Offset.Zero) }
@@ -1338,8 +1367,8 @@ private fun KeptRoomGlobalOverlay(room: HurryRoom, onOpen: () -> Unit, onExit: (
                 .clickable(enabled = !isDragging, onClick = onOpen),
             contentAlignment = Alignment.Center
         ) {
-            AsyncImage(
-                model = room.image.ifBlank { "https://zyora-server-emo9.onrender.com/default-avatar.png" },
+            FallbackAsyncImage(
+                model = room.image,
                 contentDescription = "Kept room",
                 modifier = Modifier.fillMaxSize().clip(CircleShape),
                 contentScale = ContentScale.Crop
