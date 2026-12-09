@@ -581,7 +581,7 @@ fun Level(onBack: () -> Unit = {}) {
                     if (canonicalPhoto != null) profilePhoto = canonicalPhoto
                     val storedExp = zyoraLevelExp(profile)
                     val canonicalLevel = zyoraPublicLevel(profile)
-                    profileExp = maxOf(storedExp, zyoraLevelExpAtStart(canonicalLevel))
+                    profileExp = maxOf(profileExp, storedExp, zyoraLevelExpAtStart(canonicalLevel))
                     context.getSharedPreferences("hurry_auth", Context.MODE_PRIVATE).edit()
                         .putInt("level", zyoraLevelProgress(profileExp).level)
                         .putLong("levelExp", profileExp).apply()
