@@ -2250,7 +2250,7 @@ private fun DragonBattleMainOverlay(
             val failedIds = newCoins.map { it.id }.toSet()
             if (failedIds.isNotEmpty()) scatteredCoins = scatteredCoins.filterNot { it.id in failedIds }
         }
-        dragonGameSocket?.emit("game_accounting_bet", JSONObject().put("game", "dragonbattle").put("round", sharedRoundId).put("amount", chipValue).put("userId", dragonWalletUserId).put("eventId", "db-bet-" + java.util.UUID.randomUUID()))
+        dragonGameSocket?.emit("game_accounting_bet", JSONObject().put("game", "dragonbattle").put("round", activeDragonRoundId).put("amount", chipValue).put("userId", dragonWalletUserId).put("eventId", "db-bet-" + java.util.UUID.randomUUID()))
     }
 
     val (cardsA, cardsB, cardsC) = roundCards
