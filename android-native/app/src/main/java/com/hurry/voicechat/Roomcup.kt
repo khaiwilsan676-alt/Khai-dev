@@ -85,34 +85,9 @@ fun RoomDailyCupTotal(roomId: String, roomSocket: Socket? = null) {
     LaunchedEffect(roomId, refresh) {
         val latest = withContext(Dispatchers.IO) {
             runCatching {
-                val mirror = ZyoraXmlMirror.fetch()
-                val records = mirror?.optJSONObject("roomCup")?.optJSONArray("records")
-                if (records != null && records.length() > 0) {
-                    val dayStart = java.util.Calendar.getInstance(TimeZone.getTimeZone("Asia/Kolkata")).apply {
-                        set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0)
-                        set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
-                    }.timeInMillis
-                    val mirroredTotal = (0 until records.length()).mapNotNull { records.optJSONObject(it) }
-                        .filter { row ->
-                            row.optString("roomId") == roomId &&
-                                !setOf("received", "receive", "gift_received", "giftreceived").contains(row.optString("kind").lowercase())
-                        }.filter { row ->
-                            val raw = row.opt("timestamp") ?: row.opt("createdAt") ?: row.opt("created_at") ?: row.opt("time") ?: row.opt("ts")
-                            val millis = when (raw) {
-                                is Number -> if (raw.toLong() < 1_000_000_000_000L) raw.toLong() * 1000L else raw.toLong()
-                                else -> raw?.toString()?.toLongOrNull()?.let { if (it < 1_000_000_000_000L) it * 1000L else it }
-                                    ?: runCatching { java.time.Instant.parse(raw?.toString().orEmpty()).toEpochMilli() }.getOrNull()
-                                    ?: runCatching { java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).parse(raw?.toString().orEmpty())?.time }.getOrNull()
-                                    ?: 0L
-                            }
-                            millis >= dayStart && millis <= System.currentTimeMillis()
-                        }.sumOf { row ->
-                            listOf("amount", "coins", "coinAmount", "coinsSpent", "giftAmount")
-                                .firstNotNullOfOrNull { key -> row.opt(key)?.toString()?.toDoubleOrNull() }
-                                ?.toLong()?.coerceAtLeast(0L) ?: 0L
-                        }
-                    if (mirroredTotal > 0L) return@runCatching mirroredTotal
-                }
+                // Always read the authoritative MongoDB contribution endpoint.
+                // A non-empty XML mirror may still be an older snapshot and must
+                // never mask a newer committed contribution total.
                 val encodedRoom = java.net.URLEncoder.encode(roomId, "UTF-8")
                 val connection = URL("${SocketIOConfig.BASE_URL}/api/rooms/$encodedRoom/contributions?period=daily&_=${System.currentTimeMillis()}").openConnection() as HttpURLConnection
                 connection.connectTimeout = 8_000
@@ -230,55 +205,8 @@ fun RoomCupSheet(roomId:String,userId:String,userName:String,userImage:String,on
     
     LaunchedEffect(roomId,period,refreshTick) {
         val data=withContext(Dispatchers.IO) { runCatching {
-            val mirrorRecords = ZyoraXmlMirror.fetch()?.optJSONObject("roomCup")?.optJSONArray("records")
-            if (mirrorRecords != null && mirrorRecords.length() > 0) {
-                val startCalendar = java.util.Calendar.getInstance(TimeZone.getTimeZone("Asia/Kolkata")).apply {
-                    set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0)
-                    set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
-                    if (period == "weekly") set(java.util.Calendar.DAY_OF_WEEK, java.util.Calendar.MONDAY)
-                }
-                val startMillis = startCalendar.timeInMillis
-                val grouped = linkedMapOf<String, JSONObject>()
-                for (index in 0 until mirrorRecords.length()) {
-                    val row = mirrorRecords.optJSONObject(index) ?: continue
-                    if (row.optString("roomId") != roomId) continue
-                    if (row.optString("kind").lowercase() in setOf("received", "receive", "gift_received", "giftreceived")) continue
-                    val rawTime = row.opt("timestamp") ?: row.opt("createdAt") ?: row.opt("created_at") ?: row.opt("time") ?: row.opt("ts")
-                    val time = rawTime?.toString()?.toLongOrNull()?.let { if (it < 1_000_000_000_000L) it * 1000L else it }
-                        ?: runCatching { java.time.Instant.parse(rawTime?.toString().orEmpty()).toEpochMilli() }.getOrNull()
-                        ?: 0L
-                    if (time < startMillis || time > System.currentTimeMillis()) continue
-                    val id = listOf("senderId", "senderUid", "senderAccountId", "senderUserId", "userId", "accountId")
-                        .firstNotNullOfOrNull { row.optString(it).takeIf { value -> value.isNotBlank() } } ?: continue
-                    val amount = listOf("amount", "coins", "coinAmount", "coinsSpent", "giftAmount")
-                        .firstNotNullOfOrNull { row.opt(it)?.toString()?.toDoubleOrNull() }?.toLong()?.coerceAtLeast(0L) ?: 0L
-                    if (amount <= 0L) continue
-                    val item = grouped.getOrPut(id) {
-                        JSONObject().put("userId", id).put("name", row.optString("senderName", row.optString("name", "User")))
-                            .put("image", row.optString("senderImage", row.optString("image", ""))).put("gender", row.optString("gender", ""))
-                            .put("level", row.optInt("level", 0)).put("coins", 0L).put("giftCount", 0L)
-                    }
-                    item.put("coins", item.optLong("coins") + amount)
-                    item.put("giftCount", item.optLong("giftCount") + row.optLong("count", row.optLong("quantity", row.optLong("multiplier", 1L))).coerceAtLeast(1L))
-                }
-                if (grouped.isNotEmpty()) {
-                    val ranked = grouped.values.sortedByDescending { it.optLong("coins") }
-                    val rankedEntries = ranked.mapIndexed { index, item ->
-                        CupEntry(
-                            id = item.optString("userId"),
-                            name = item.optString("name", "User").ifBlank { "User" },
-                            image = item.optString("image"),
-                            coins = item.optLong("coins", 0L),
-                            rank = index + 1,
-                            level = item.optInt("level", 0).coerceAtLeast(0),
-                            gender = item.optString("gender"),
-                            giftCount = item.optLong("giftCount", 0L)
-                        )
-                    }
-                    val mirrorMine = rankedEntries.firstOrNull { it.id == userId }
-                    return@runCatching rankedEntries to mirrorMine
-                }
-            }
+            // The contribution API is MongoDB-backed and returns canonical sender
+            // profiles/levels. Do not let a stale XML snapshot replace this result.
             val r=java.net.URLEncoder.encode(roomId,"UTF-8")
             val u=java.net.URLEncoder.encode(userId,"UTF-8")
             val c=URL("${SocketIOConfig.BASE_URL}/api/rooms/$r/contributions?period=$period&userId=$u&_=${System.currentTimeMillis()}").openConnection() as HttpURLConnection
