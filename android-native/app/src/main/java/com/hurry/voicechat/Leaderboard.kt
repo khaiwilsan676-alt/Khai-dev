@@ -504,6 +504,7 @@ private suspend fun loadZyoraLeaderboardFromXml(tab: String, period: String): Zy
         val timestamp = when (rawTime) {
             is Number -> if (rawTime.toLong() < 1_000_000_000_000L) rawTime.toLong() * 1000L else rawTime.toLong()
             else -> rawTime?.toString()?.toLongOrNull()?.let { if (it < 1_000_000_000_000L) it * 1000L else it }
+                ?: runCatching { java.time.Instant.parse(rawTime?.toString().orEmpty()).toEpochMilli() }.getOrNull()
                 ?: runCatching { java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", java.util.Locale.US).parse(rawTime?.toString().orEmpty())?.time }.getOrNull()
                 ?: 0L
         }
@@ -525,7 +526,7 @@ private suspend fun loadZyoraLeaderboardFromXml(tab: String, period: String): Zy
             coins = amount,
             country = row.optString("country"),
             gender = row.optString("gender"),
-            level = row.optInt("level", 0),
+            level = if (row.has("levelExp") || row.has("exp")) zyoraLevelProgress(zyoraLevelExp(row)).level else row.optInt("level", 0),
             isRoom = tab == "room"
         ) else current.copy(coins = current.coins + amount)
     }
