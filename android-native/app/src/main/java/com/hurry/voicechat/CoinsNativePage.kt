@@ -165,12 +165,14 @@ private suspend fun recordTransaction(context: Context, userId: String, title: S
 
 private suspend fun fetchCanonicalWallet(userId: String): JSONObject? = withContext(Dispatchers.IO) {
     runCatching {
+        val idToken = SocketIOConfig.getFirebaseIdToken() ?: return@runCatching null
         val encoded = URLEncoder.encode(userId, "UTF-8")
         val connection = (URL("https://zyora-server-emo9.onrender.com/api/lucky-bag/wallet/$encoded").openConnection() as HttpURLConnection).apply {
             connectTimeout = 12000
             readTimeout = 12000
             setRequestProperty("Cache-Control", "no-cache, no-store")
             setRequestProperty("Pragma", "no-cache")
+            setRequestProperty("Authorization", "Bearer $idToken")
         }
         try {
             if (connection.responseCode !in 200..299) return@runCatching null
@@ -181,12 +183,14 @@ private suspend fun fetchCanonicalWallet(userId: String): JSONObject? = withCont
 
 private suspend fun rechargeCanonicalWallet(userId: String, price: Int): JSONObject? = withContext(Dispatchers.IO) {
     runCatching {
+        val idToken = SocketIOConfig.getFirebaseIdToken() ?: return@runCatching null
         val connection = (URL("https://zyora-server-emo9.onrender.com/api/wallet/demo-recharge").openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             connectTimeout = 12000
             readTimeout = 12000
             doOutput = true
             setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            setRequestProperty("Authorization", "Bearer $idToken")
         }
         try {
             connection.outputStream.bufferedWriter().use {
@@ -200,12 +204,14 @@ private suspend fun rechargeCanonicalWallet(userId: String, price: Int): JSONObj
 
 private suspend fun exchangeCanonicalWallet(userId: String, diamonds: Long): JSONObject? = withContext(Dispatchers.IO) {
     runCatching {
+        val idToken = SocketIOConfig.getFirebaseIdToken() ?: return@runCatching null
         val connection = (URL("https://zyora-server-emo9.onrender.com/api/wallet/exchange").openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             connectTimeout = 12000
             readTimeout = 12000
             doOutput = true
             setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            setRequestProperty("Authorization", "Bearer $idToken")
         }
         try {
             val payload = JSONObject().put("userId", userId).put("diamonds", diamonds).put("transactionId", "wallet_exchange_" + java.util.UUID.randomUUID())
