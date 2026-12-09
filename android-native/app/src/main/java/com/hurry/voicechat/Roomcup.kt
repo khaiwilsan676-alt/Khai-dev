@@ -83,6 +83,33 @@ fun RoomDailyCupTotal(roomId: String, roomSocket: Socket? = null) {
     LaunchedEffect(roomId, refresh) {
         val latest = withContext(Dispatchers.IO) {
             runCatching {
+                val mirror = ZyoraXmlMirror.fetch()
+                val records = mirror?.optJSONObject("roomCup")?.optJSONArray("records")
+                if (records != null && records.length() > 0) {
+                    val dayStart = java.util.Calendar.getInstance(TimeZone.getTimeZone("Asia/Kolkata")).apply {
+                        set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0)
+                        set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
+                    }.timeInMillis
+                    val mirroredTotal = (0 until records.length()).mapNotNull { records.optJSONObject(it) }
+                        .filter { row ->
+                            row.optString("roomId") == roomId &&
+                                !setOf("received", "receive", "gift_received", "giftReceived").contains(row.optString("kind"))
+                        }.filter { row ->
+                            val raw = row.opt("timestamp") ?: row.opt("createdAt") ?: row.opt("created_at") ?: row.opt("time") ?: row.opt("ts")
+                            val millis = when (raw) {
+                                is Number -> if (raw.toLong() < 1_000_000_000_000L) raw.toLong() * 1000L else raw.toLong()
+                                else -> raw?.toString()?.toLongOrNull()?.let { if (it < 1_000_000_000_000L) it * 1000L else it }
+                                    ?: runCatching { java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).parse(raw?.toString().orEmpty())?.time }.getOrNull()
+                                    ?: 0L
+                            }
+                            millis >= dayStart && millis <= System.currentTimeMillis()
+                        }.sumOf { row ->
+                            listOf("amount", "coins", "coinAmount", "coinsSpent", "giftAmount")
+                                .firstNotNullOfOrNull { key -> row.opt(key)?.toString()?.toDoubleOrNull() }
+                                ?.toLong()?.coerceAtLeast(0L) ?: 0L
+                        }
+                    if (mirroredTotal > 0L) return@runCatching mirroredTotal
+                }
                 val encodedRoom = java.net.URLEncoder.encode(roomId, "UTF-8")
                 val connection = URL("${SocketIOConfig.BASE_URL}/api/rooms/$encodedRoom/contributions?period=daily&_=${System.currentTimeMillis()}").openConnection() as HttpURLConnection
                 connection.connectTimeout = 8_000
