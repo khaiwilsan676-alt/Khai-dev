@@ -50,13 +50,14 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.awaitEachGesture
-import androidx.compose.ui.input.pointer.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -2313,18 +2314,16 @@ fun RoomPage(
             .onGloballyPositioned { roomRootSize = it.size }
             .pointerInput(musicControllerVisible, musicControllerMinimized, musicControllerBounds) {
                 awaitEachGesture {
-                    awaitPointerEventScope {
-                        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                        var up = down
-                        do {
-                            val event = awaitPointerEvent(PointerEventPass.Initial)
-                            up = event.changes.firstOrNull { it.id == down.id } ?: up
-                        } while (up.pressed)
-                        if (musicControllerVisible && !musicControllerMinimized &&
-                            musicControllerBounds != Rect.Zero && !musicControllerBounds.contains(up.position)
-                        ) {
-                            musicControllerMinimized = true
-                        }
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    var up = down
+                    do {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        up = event.changes.firstOrNull { it.id == down.id } ?: up
+                    } while (up.pressed)
+                    if (musicControllerVisible && !musicControllerMinimized &&
+                        musicControllerBounds != Rect.Zero && !musicControllerBounds.contains(up.position)
+                    ) {
+                        musicControllerMinimized = true
                     }
                 }
             }
