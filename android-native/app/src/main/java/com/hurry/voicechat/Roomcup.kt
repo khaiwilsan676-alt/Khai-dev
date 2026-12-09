@@ -101,6 +101,7 @@ fun RoomDailyCupTotal(roomId: String, roomSocket: Socket? = null) {
                             val millis = when (raw) {
                                 is Number -> if (raw.toLong() < 1_000_000_000_000L) raw.toLong() * 1000L else raw.toLong()
                                 else -> raw?.toString()?.toLongOrNull()?.let { if (it < 1_000_000_000_000L) it * 1000L else it }
+                                    ?: runCatching { java.time.Instant.parse(raw?.toString().orEmpty()).toEpochMilli() }.getOrNull()
                                     ?: runCatching { java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).parse(raw?.toString().orEmpty())?.time }.getOrNull()
                                     ?: 0L
                             }
@@ -243,7 +244,9 @@ fun RoomCupSheet(roomId:String,userId:String,userName:String,userImage:String,on
                     if (row.optString("roomId") != roomId) continue
                     if (row.optString("kind").lowercase() in setOf("received", "receive", "gift_received", "giftreceived")) continue
                     val rawTime = row.opt("timestamp") ?: row.opt("createdAt") ?: row.opt("created_at") ?: row.opt("time") ?: row.opt("ts")
-                    val time = rawTime?.toString()?.toLongOrNull()?.let { if (it < 1_000_000_000_000L) it * 1000L else it } ?: 0L
+                    val time = rawTime?.toString()?.toLongOrNull()?.let { if (it < 1_000_000_000_000L) it * 1000L else it }
+                        ?: runCatching { java.time.Instant.parse(rawTime?.toString().orEmpty()).toEpochMilli() }.getOrNull()
+                        ?: 0L
                     if (time < startMillis || time > System.currentTimeMillis()) continue
                     val id = listOf("senderId", "senderUid", "senderAccountId", "senderUserId", "userId", "accountId")
                         .firstNotNullOfOrNull { row.optString(it).takeIf { value -> value.isNotBlank() } } ?: continue
