@@ -63,19 +63,12 @@ fun RoomDailyCupTotal(roomId: String, roomSocket: Socket? = null) {
         }.format(Date()))
     }
     var refresh by remember(roomId) { mutableIntStateOf(0) }
-    LaunchedEffect(roomId) {
-        while (true) {
-            // Keep the polling interval longer than the 18s HTTP timeout.
-            // A 5s keyed refresh canceled the in-flight request repeatedly,
-            // preventing slow Room Cup responses from ever completing.
-            kotlinx.coroutines.delay(25_000)
-            refresh++
-        }
-    }
     DisposableEffect(roomSocket, roomId) {
         val listener = Emitter.Listener { args ->
-            val payload = args.firstOrNull() as? JSONObject
-            if (payload?.optString("roomId") == roomId) refresh++
+            val payload = args.firstOrNull() as? JSONObject ?: return@Listener
+            if (payload.optString("roomId") != roomId) return@Listener
+            val amount = payload.optLong("amount", 0L).coerceAtLeast(0L)
+            if (amount > 0L) total += amount
         }
         roomSocket?.on("room_cup_updated", listener)
         onDispose { roomSocket?.off("room_cup_updated", listener) }
@@ -144,13 +137,51 @@ fun RoomCupSheet(roomId:String,userId:String,userName:String,userImage:String,on
     // Swipe state handle karne ke liye
     var swipeOffset by remember { mutableFloatStateOf(0f) }
     
-    // Poll sequentially slower than the 18s HTTP timeout. The keyed fetch
-    // effect must not cancel its own in-flight request every five seconds.
-    LaunchedEffect(roomId,period) { while (true) { kotlinx.coroutines.delay(25_000); refreshTick++ } }
-    DisposableEffect(roomSocket, roomId) {
+    // One authoritative fetch on entry/period change; subsequent contribution
+    // changes are applied directly from the server's Socket.IO payload.
+    DisposableEffect(roomSocket, roomId, period, userId) {
         val listener = Emitter.Listener { args ->
-            val payload = args.firstOrNull() as? JSONObject
-            if (payload?.optString("roomId") == roomId) refreshTick++
+            val payload = args.firstOrNull() as? JSONObject ?: return@Listener
+            if (payload.optString("roomId") != roomId) return@Listener
+            val senderId = payload.optString("senderId").trim()
+            if (senderId.isBlank()) return@Listener
+            val aliasesJson = payload.optJSONArray("senderAliases")
+            val aliases = buildSet {
+                add(senderId)
+                for (i in 0 until (aliasesJson?.length() ?: 0)) {
+                    aliasesJson?.optString(i)?.trim()?.takeIf { it.isNotBlank() }?.let(::add)
+                }
+            }
+            val amount = payload.optLong("amount", 0L).coerceAtLeast(0L)
+            val giftCount = payload.optLong("giftCount", 0L).coerceAtLeast(0L)
+            if (amount <= 0L) return@Listener
+            val existingIndex = entries.indexOfFirst { it.id in aliases }
+            val updated = if (existingIndex >= 0) {
+                val old = entries[existingIndex]
+                old.copy(
+                    name = payload.optString("senderName").ifBlank { old.name },
+                    image = payload.optString("senderImage").ifBlank { old.image },
+                    coins = old.coins + amount,
+                    giftCount = old.giftCount + giftCount,
+                    level = payload.optInt("level", old.level),
+                    gender = payload.optString("gender").ifBlank { old.gender }
+                )
+            } else {
+                CupEntry(
+                    id = senderId,
+                    name = payload.optString("senderName").ifBlank { "User" },
+                    image = payload.optString("senderImage"),
+                    coins = amount,
+                    rank = 0,
+                    level = payload.optInt("level").coerceAtLeast(0),
+                    gender = payload.optString("gender"),
+                    giftCount = giftCount
+                )
+            }
+            val next = entries.filterNot { it.id in aliases || it.id == senderId } + updated
+            entries = next.sortedWith(compareByDescending<CupEntry> { it.coins }.thenByDescending { it.giftCount })
+                .take(100).mapIndexed { index, entry -> entry.copy(rank = index + 1) }
+            if (userId in aliases || mine?.id in aliases) mine = updated
         }
         roomSocket?.on("room_cup_updated", listener)
         onDispose { roomSocket?.off("room_cup_updated", listener) }
