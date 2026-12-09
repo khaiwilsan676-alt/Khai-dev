@@ -514,7 +514,15 @@ fun Level(onBack: () -> Unit = {}) {
     }
     var profileName by remember { mutableStateOf(userName.orEmpty()) }
     var profilePhoto by remember { mutableStateOf(userPhoto) }
-    var profileExp by remember { mutableLongStateOf(0L) }
+    // Keep the last MongoDB-confirmed level visible while the fresh snapshot loads.
+    var profileExp by remember(profileLookupId) {
+        mutableLongStateOf(
+            maxOf(
+                authPrefs.getLong("levelExp", 0L).coerceAtLeast(0L),
+                zyoraLevelExpAtStart(authPrefs.getInt("level", 0).coerceIn(0, 100))
+            )
+        )
+    }
     var levelRefreshSignal by remember { mutableIntStateOf(0) }
 
     DisposableEffect(profileLookupId) {
@@ -557,17 +565,17 @@ fun Level(onBack: () -> Unit = {}) {
         if (profileLookupId.isNotBlank()) {
                 val profile = withContext(Dispatchers.IO) {
                     runCatching {
-                        ProfilePersistence.loadLevelProfile(
-                            TargetUser(
-                                id = authPrefs.getString("id", "")?.trim().orEmpty().ifBlank { userUid },
-                                uid = userUid.ifBlank { profileLookupId },
-                                name = userName,
-                                accountId = userAccountId.ifBlank { profileLookupId },
-                                displayAccountNumber = userAccountId.ifBlank { profileLookupId },
-                                photo = userPhoto,
-                                image = userPhoto
-                            )
+                        val target = TargetUser(
+                            id = authPrefs.getString("id", "")?.trim().orEmpty().ifBlank { userUid },
+                            uid = userUid.ifBlank { profileLookupId },
+                            name = userName,
+                            accountId = userAccountId.ifBlank { profileLookupId },
+                            displayAccountNumber = userAccountId.ifBlank { profileLookupId },
+                            photo = userPhoto,
+                            image = userPhoto
                         )
+                        ProfilePersistence.loadLevelProfile(target)
+                            ?: ProfilePersistence.load(target)
                     }.getOrNull()
                 }
                 if (profile != null) {
