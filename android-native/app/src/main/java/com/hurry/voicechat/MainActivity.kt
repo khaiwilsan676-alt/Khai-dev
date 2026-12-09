@@ -949,7 +949,7 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
                     }
                 }
                 if (discoverPage && tab == HurryTab.HOME && openedMePage == null) DiscoverPage()
-                if ((tab != HurryTab.HOME || discoverPage) && openedMePage == null) {
+                if (openedRoom == null && (tab != HurryTab.HOME || discoverPage) && openedMePage == null) {
                     Box(Modifier.fillMaxSize()) {
                         Box(Modifier.align(Alignment.BottomCenter)) {
                             HurryBottomNav(tab, languageCode = languageCode, unreadMessageCount = unreadMessageCount, discoverSelected = discoverPage, onDiscover = { discoverPage = true }, onTab = { selected ->
