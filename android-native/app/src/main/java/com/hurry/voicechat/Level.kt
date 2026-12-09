@@ -528,10 +528,26 @@ fun Level(onBack: () -> Unit = {}) {
                 (0 until (aliases?.length() ?: 0)).any { aliases?.optString(it) == profileLookupId }
             if (matches) levelRefreshSignal++
         }
+        val levelListener = io.socket.emitter.Emitter.Listener { args ->
+            val payload = args.firstOrNull() as? org.json.JSONObject ?: return@Listener
+            val aliases = payload.optJSONArray("aliases")
+            val matches = profileLookupId == payload.optString("userId") ||
+                profileLookupId == payload.optString("accountId") ||
+                (0 until (aliases?.length() ?: 0)).any { aliases?.optString(it) == profileLookupId }
+            if (matches && payload.has("levelExp")) {
+                val liveExp = payload.optLong("levelExp", 0L).coerceAtLeast(0L)
+                profileExp = liveExp
+                context.getSharedPreferences("hurry_auth", Context.MODE_PRIVATE).edit()
+                    .putInt("level", zyoraLevelProgress(liveExp).level)
+                    .putLong("levelExp", liveExp).apply()
+            }
+        }
         socket.on("profile_gifts_updated", listener)
+        socket.on("level_exp_updated", levelListener)
         socket.connect()
         onDispose {
             socket.off("profile_gifts_updated", listener)
+            socket.off("level_exp_updated", levelListener)
             socket.disconnect()
             socket.close()
         }
@@ -539,7 +555,6 @@ fun Level(onBack: () -> Unit = {}) {
 
     LaunchedEffect(profileLookupId, levelRefreshSignal) {
         if (profileLookupId.isNotBlank()) {
-            while (true) {
                 val profile = withContext(Dispatchers.IO) {
                     runCatching {
                         ProfilePersistence.loadLevelProfile(
@@ -571,10 +586,7 @@ fun Level(onBack: () -> Unit = {}) {
                         .putInt("level", zyoraLevelProgress(profileExp).level)
                         .putLong("levelExp", profileExp).apply()
                 }
-                // Socket events refresh gifts immediately; this is only a safety poll.
-                // A 60-second fallback avoids repeated profile/MongoDB reads every 10 seconds.
-                delay(60_000)
-            }
+
         }
     }
 
