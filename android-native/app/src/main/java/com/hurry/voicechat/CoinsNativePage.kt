@@ -1534,23 +1534,6 @@ private fun AgentContent(onChat: (String, String, String) -> Unit, currentUserId
                                 fontSize = 12.sp, color = Color(0xFF6B7280), maxLines = 1
                             )
                         }
-                        Row(
-                            Modifier.padding(top = 1.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Text("Seller Coins:", fontSize = 12.sp, color = Color(0xFF6B7280), maxLines = 1)
-                            AsyncImage(
-                                model = RAW_WALLET + "file_00000000e56882119c217d508b6733dc.png",
-                                contentDescription = "Seller wallet coins",
-                                modifier = Modifier.size(13.dp),
-                                contentScale = ContentScale.Fit
-                            )
-                            Text(
-                                formatSellerCoins(seller.coins),
-                                fontSize = 12.sp, color = Color(0xFF6B7280), maxLines = 1
-                            )
-                        }
                     }
 
                     // Scaled down chat icon
