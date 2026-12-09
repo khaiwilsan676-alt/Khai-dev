@@ -751,12 +751,12 @@ internal fun NativeChatBubbleMessage(
     val activeBubble = bubble?.takeIf { (it.itemId == "c1" || it.itemId == "c2" || it.image.isNotBlank()) && it.expiresAt > System.currentTimeMillis() }
     Box(modifier) {
         if (activeBubble != null) {
-            if (activeBubble.itemId == "c1" && activeBubble.image.isBlank()) {
+            if (activeBubble.itemId == "c1") {
                 PinkHeartChatBubble(
                     showWelcomeText = false,
                     modifier = Modifier.matchParentSize()
                 )
-            } else if (activeBubble.itemId == "c2" && activeBubble.image.isBlank()) {
+            } else if (activeBubble.itemId == "c2") {
                 RoyalGoldChatBubble(
                     showWelcomeText = false,
                     modifier = Modifier.matchParentSize()
