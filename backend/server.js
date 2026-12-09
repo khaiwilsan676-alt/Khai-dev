@@ -523,6 +523,7 @@ function getRoomUsers(roomId) {
     image: data?.image || "/default-avatar.png",
     email: data?.email || "",
     level: roomLevelFromProfile(data?.profile, data?.level ?? 0),
+    gender: data?.gender || "",
   }));
 }
 
@@ -547,6 +548,7 @@ function addUserToRoom(roomId, userId, userData = {}) {
       existing.image ||
       "/default-avatar.png";
     existing.email = userData.email || existing.email || "";
+    existing.gender = userData.gender || existing.gender || "";
     if (userData.level !== undefined && userData.level !== null) existing.level = Math.min(100, Math.max(0, Number(userData.level) || 0));
     if (userData.profile) existing.profile = userData.profile;
     if (userData.accountId) existing.accountId = String(userData.accountId);
@@ -560,6 +562,7 @@ function addUserToRoom(roomId, userId, userData = {}) {
       image: userData.image || "/default-avatar.png",
       email: userData.email || "",
       level: Math.min(100, Math.max(0, Number(userData.level) || 0)),
+      gender: userData.gender || "",
       profile: userData.profile || null,
     });
   }
@@ -3859,13 +3862,16 @@ io.on("connection", (socket) => {
             const savedName = [
               profile.name, profile.displayName, profile.userName, profile.nickname,
               profile.profile?.name, profile.profile?.displayName,
-              profile.userData?.name
+              profile.userData?.name, profile.user?.name, profile.user?.displayName
             ].map((value) => String(value || "").trim())
               .find((value) => value && value.toLowerCase() !== "user" && value !== "null");
             const savedImage = [
-              profile.image, profile.avatar, profile.photoURL, profile.photo,
-              profile.profileImageUrl, profile.dp, profile.profile?.image,
-              profile.userData?.image
+              profile.image, profile.dp, profile.photo, profile.photoURL, profile.photoUrl,
+              profile.avatar, profile.avatarUrl, profile.profileImage, profile.profileImageUrl,
+              profile.profile_image, profile.imageUrl, profile.picture,
+              profile.profile?.image, profile.profile?.dp, profile.profile?.avatar,
+              profile.profile?.photo, profile.userData?.image, profile.userData?.avatar,
+              profile.user?.image, profile.user?.avatar
             ].map((value) => String(value || "").trim())
               .find((value) => value && value !== "null" && value !== "undefined" &&
                 !value.endsWith("/default-avatar.png"));
@@ -3907,7 +3913,15 @@ io.on("connection", (socket) => {
             Math.min(100, Number(existingRoomUser.level) || 0, 100),
             Math.min(100, Number(roomProfileLevel) || 0)
           );
-          if (roomProfileData) existingRoomUser.profile = roomProfileData;
+          if (roomProfileData) {
+            existingRoomUser.profile = roomProfileData;
+            existingRoomUser.gender = String(
+              roomProfileData.gender || roomProfileData.sex ||
+              roomProfileData.profile?.gender || roomProfileData.profile?.sex ||
+              roomProfileData.userData?.gender || roomProfileData.userData?.sex ||
+              existingRoomUser.gender || ""
+            ).trim();
+          }
         }
         const users = getRoomUsers(room);
 
@@ -3980,6 +3994,11 @@ io.on("connection", (socket) => {
           userId: userId ? String(userId) : accId,
           accountId: accId,
           level: roomProfileLevel,
+          gender: String(
+            roomProfileData?.gender || roomProfileData?.sex ||
+            roomProfileData?.profile?.gender || roomProfileData?.profile?.sex ||
+            roomProfileData?.userData?.gender || roomProfileData?.userData?.sex || ""
+          ).trim(),
           profile: roomProfileData,
         });
 
