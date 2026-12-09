@@ -1,0 +1,122 @@
+package com.hurry.voicechat
+
+import android.util.Xml
+import org.json.JSONArray
+import org.json.JSONObject
+import org.xmlpull.v1.XmlPullParser
+import java.net.HttpURLConnection
+import java.net.URL
+import java.io.StringReader
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/**
+ * Reads the live MongoDB-backed XML mirror. No disk cache: each call fetches
+ * the current mirror, while MongoDB change streams keep the server XML current.
+ */
+internal object ZyoraXmlMirror {
+    suspend fun fetch(): JSONObject? = withContext(Dispatchers.IO) {
+        runCatching {
+            val connection = (URL("${SocketIOConfig.BASE_URL}/api/mobile/data.xml?_=${System.currentTimeMillis()}").openConnection() as HttpURLConnection).apply {
+                connectTimeout = 10000
+                readTimeout = 15000
+                useCaches = false
+                setRequestProperty("Cache-Control", "no-cache, no-store")
+                setRequestProperty("Pragma", "no-cache")
+                setRequestProperty("Accept", "application/xml")
+            }
+            try {
+                if (connection.responseCode !in 200..299) return@runCatching null
+                val parser = Xml.newPullParser()
+                parser.setInput(StringReader(connection.inputStream.bufferedReader().use { it.readText() }))
+                while (parser.eventType != XmlPullParser.START_TAG && parser.eventType != XmlPullParser.END_DOCUMENT) parser.next()
+                if (parser.eventType != XmlPullParser.START_TAG) return@runCatching null
+                parseElement(parser)
+            } finally { connection.disconnect() }
+        }.getOrNull()
+    }
+
+    private fun parseElement(parser: XmlPullParser): JSONObject {
+        val result = JSONObject()
+        val tag = parser.name
+        if (tag == "profile" || tag == "room") {
+            val id = parser.getAttributeValue(null, "id")
+            if (!id.isNullOrBlank()) result.put("_xmlId", id)
+        }
+        val end = tag
+        while (parser.next() != XmlPullParser.END_DOCUMENT) {
+            when (parser.eventType) {
+                XmlPullParser.START_TAG -> {
+                    val childTag = parser.name
+                    if (childTag == "field") {
+                        val name = parser.getAttributeValue(null, "name") ?: "field"
+                        val type = parser.getAttributeValue(null, "type") ?: "string"
+                        val value = when (type) {
+                            "object" -> parseElement(parser)
+                            "array" -> parseArray(parser)
+                            "null" -> { skipElement(parser); JSONObject.NULL }
+                            "boolean" -> readText(parser).toBooleanStrictOrNull() ?: false
+                            "number" -> readText(parser).toDoubleOrNull()?.let { if (it % 1.0 == 0.0) it.toLong() else it } ?: 0
+                            else -> readText(parser)
+                        }
+                        result.put(name, value)
+                    } else if (childTag == "profile" || childTag == "room" || childTag == "record") {
+                        val value = parseElement(parser)
+                        val key = when (childTag) {
+                            "profile" -> "profiles"
+                            "room" -> "rooms"
+                            else -> "records"
+                        }
+                        val array = result.optJSONArray(key) ?: JSONArray().also { result.put(key, it) }
+                        array.put(value)
+                    } else {
+                        skipElement(parser)
+                    }
+                }
+                XmlPullParser.END_TAG -> if (parser.name == end) return result
+            }
+        }
+        return result
+    }
+
+    private fun parseArray(parser: XmlPullParser): JSONArray {
+        val array = JSONArray()
+        while (parser.next() != XmlPullParser.END_DOCUMENT) {
+            when (parser.eventType) {
+                XmlPullParser.START_TAG -> {
+                    if (parser.name == "field") {
+                        val type = parser.getAttributeValue(null, "type") ?: "string"
+                        array.put(when (type) {
+                            "object" -> parseElement(parser)
+                            "array" -> parseArray(parser)
+                            "null" -> { skipElement(parser); JSONObject.NULL }
+                            "boolean" -> readText(parser).toBooleanStrictOrNull() ?: false
+                            "number" -> readText(parser).toDoubleOrNull() ?: 0
+                            else -> readText(parser)
+                        })
+                    } else skipElement(parser)
+                }
+                XmlPullParser.END_TAG -> if (parser.name == "field") return array
+            }
+        }
+        return array
+    }
+
+    private fun readText(parser: XmlPullParser): String {
+        val value = parser.nextText()
+        return value
+    }
+
+    private fun skipElement(parser: XmlPullParser) {
+        if (parser.eventType != XmlPullParser.START_TAG) return
+        val name = parser.name
+        var depth = 1
+        while (depth > 0) {
+            when (parser.next()) {
+                XmlPullParser.START_TAG -> depth++
+                XmlPullParser.END_TAG -> depth--
+                XmlPullParser.END_DOCUMENT -> return
+            }
+        }
+    }
+}
