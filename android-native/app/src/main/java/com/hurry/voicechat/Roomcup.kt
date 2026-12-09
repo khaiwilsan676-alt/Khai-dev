@@ -67,6 +67,13 @@ fun RoomDailyCupTotal(roomId: String, roomSocket: Socket? = null) {
         val listener = Emitter.Listener { args ->
             val payload = args.firstOrNull() as? JSONObject ?: return@Listener
             if (payload.optString("roomId") != roomId) return@Listener
+            val todayKey = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
+                timeZone = TimeZone.getTimeZone("Asia/Kolkata")
+            }.format(Date())
+            if (todayKey != totalDayKey) {
+                totalDayKey = todayKey
+                total = 0L
+            }
             val amount = payload.optLong("amount", 0L).coerceAtLeast(0L)
             if (amount > 0L) total += amount
         }
@@ -181,7 +188,7 @@ fun RoomCupSheet(roomId:String,userId:String,userName:String,userImage:String,on
             val next = entries.filterNot { it.id in aliases || it.id == senderId } + updated
             entries = next.sortedWith(compareByDescending<CupEntry> { it.coins }.thenByDescending { it.giftCount })
                 .take(100).mapIndexed { index, entry -> entry.copy(rank = index + 1) }
-            if (userId in aliases || mine?.id in aliases) mine = updated
+            if (userId in aliases || mine?.id?.let { it in aliases } == true) mine = updated
         }
         roomSocket?.on("room_cup_updated", listener)
         onDispose { roomSocket?.off("room_cup_updated", listener) }
