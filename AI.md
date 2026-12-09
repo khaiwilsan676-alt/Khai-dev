@@ -2393,3 +2393,12 @@ Current documentation does not certify that all historical features are build-, 
 - Replaced synchronous preparation with `prepareAsync()`; playback starts only in the prepared callback. Pause/seek are guarded until preparation completes, and late callbacks from replaced/stopped players are ignored.
 - Existing service actions, notification, media attributes, selected track URI, volume, repeat-one, and room UI are preserved.
 - Status: source committed; native APK CI and real-device Room entry with/without music playback still require verification. This is a targeted ANR prevention fix, not proof that the reported 10-second crash is fully resolved.
+
+
+## 2026-12-10 — Wallet, leaderboard, Room Cup, and level sync root-cause pass
+- Native `ZyoraLevelSystem.kt` now resolves the maximum valid EXP across top-level and nested `profile` / `userData` / `stats` aliases. A default top-level `levelExp=0` no longer masks a real nested EXP value and forces Lv.1.
+- Backend `roomLevelFromProfile`, canonical-user selection, and `/api/level/profile` now use the same max-valid-EXP rule, preventing duplicate/default zero fields from winning over the canonical profile.
+- Native `Roomcup.kt` reads the MongoDB-backed `/api/rooms/:roomId/contributions` endpoint directly for both the room total and contributor sheet. A populated but stale XML snapshot can no longer override the committed contribution response.
+- Native `Leaderboard.kt` now requests the live leaderboard API rather than preferring XML snapshot data. Backend `/api/leaderboard` now serves Rich (sent coin amount), Charm (recipient diamond amount recorded from new transfers), and Room (room sent amount) rankings for IST daily/weekly/monthly periods. Existing historical room contribution rows continue to supply Rich and Room totals; Charm amounts are available for transfers persisted after this change because older received-gift rows did not store a diamond amount.
+- Backend room contribution rows now include recipient IDs and per-recipient diamond credits. Successful gift transfers broadcast the updated canonical coins and diamonds to all connected devices for sender and recipients via `wallet_balance_updated`, rather than notifying only the sending socket.
+- Status: source changes committed. Native APK CI and backend hardening/syntax/regression workflow were triggered by the pushes and are pending. Render deployment and real-device/two-account verification are not yet confirmed. No UI redesign was made.
