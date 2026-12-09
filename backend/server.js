@@ -445,15 +445,15 @@ function rebindUserSeatToSocket(roomId, userId, socketId) {
 function roomLevelFromProfile(profile, fallback = 0) {
   const readExp = (value) => {
     if (!value || typeof value !== "object") return null;
-    for (const key of ["levelExp", "exp"]) {
+    const direct = ["levelExp", "exp"].map((key) => {
       const amount = Number(value[key]);
-      if (Number.isFinite(amount) && amount >= 0 && value[key] !== null && value[key] !== "") return amount;
-    }
-    for (const key of ["profile", "userData", "stats"]) {
-      const nested = readExp(value[key]);
-      if (nested !== null) return nested;
-    }
-    return null;
+      return Number.isFinite(amount) && amount >= 0 && value[key] !== null && value[key] !== ""
+        ? amount : null;
+    }).filter((amount) => amount !== null);
+    const nested = ["profile", "userData", "stats"].map((key) => readExp(value[key]))
+      .filter((amount) => amount !== null);
+    const candidates = [...direct, ...nested];
+    return candidates.length ? Math.max(...candidates) : null;
   };
   const readExplicitLevel = (value) => {
     if (!value || typeof value !== "object") return null;
@@ -1151,15 +1151,13 @@ async function findCanonicalLevelUser(uid, accountId) {
   if (!matches.length) return null;
   const readStoredExp = (value) => {
     if (!value || typeof value !== "object") return 0;
-    for (const key of ["levelExp", "exp"]) {
+    const direct = ["levelExp", "exp"].map((key) => {
       const amount = Number(value[key]);
-      if (Number.isFinite(amount) && amount >= 0 && value[key] !== null && value[key] !== "") return amount;
-    }
-    for (const key of ["profile", "userData", "stats"]) {
-      const nested = readStoredExp(value[key]);
-      if (nested > 0) return nested;
-    }
-    return 0;
+      return Number.isFinite(amount) && amount >= 0 && value[key] !== null && value[key] !== ""
+        ? amount : null;
+    }).filter((amount) => amount !== null);
+    const nested = ["profile", "userData", "stats"].map((key) => readStoredExp(value[key]));
+    return Math.max(0, ...direct, ...nested);
   };
   const updatedAt = (value) => {
     const raw = value?.updatedAt ?? value?.updated_at ?? value?.modifiedAt ?? 0;
@@ -1190,11 +1188,11 @@ app.get("/api/level/profile", async (req, res) => {
       return res.status(404).json({ error: "User not found" });
     }
 
-    const levelExpValue = user.levelExp ?? user.exp ?? user.profile?.levelExp ?? user.profile?.exp
-      ?? user.userData?.levelExp ?? user.userData?.exp ?? user.stats?.levelExp ?? user.stats?.exp;
-    const levelExp = Number.isFinite(Number(levelExpValue)) && levelExpValue !== null && levelExpValue !== ""
-      ? Math.max(0, Number(levelExpValue))
-      : null;
+    const levelExpCandidates = [
+      user.levelExp, user.exp, user.profile?.levelExp, user.profile?.exp,
+      user.userData?.levelExp, user.userData?.exp, user.stats?.levelExp, user.stats?.exp
+    ].map((value) => Number(value)).filter((value) => Number.isFinite(value) && value >= 0);
+    const levelExp = levelExpCandidates.length ? Math.max(...levelExpCandidates) : null;
     const level = roomLevelFromProfile(user, 0);
     const publicUser = {
       uid: String(user.uid || user.id || user.appLongId || ""),
