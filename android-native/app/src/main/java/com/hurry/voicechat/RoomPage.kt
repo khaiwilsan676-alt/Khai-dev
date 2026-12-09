@@ -43,12 +43,16 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.awaitEachGesture
+import androidx.compose.ui.input.pointer.awaitFirstDown
+import androidx.compose.ui.input.pointer.waitForUpOrCancellation
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
@@ -913,6 +917,7 @@ fun RoomPage(
     // Controller UI is opt-in for each room visit. Restoring a saved track must not show it.
     var musicControllerVisible by remember { mutableStateOf(false) }
     var musicControllerMinimized by remember { mutableStateOf(false) }
+    var musicControllerBounds by remember { mutableStateOf(Rect.Zero) }
     // Collapse the floating controller whenever an app-level screen/tab covers
     // the room. The compact music pill remains available when the room is revisited.
     LaunchedEffect(isCovered) {
@@ -2303,7 +2308,21 @@ fun RoomPage(
         }
     }
 
-    Box(Modifier.fillMaxSize().background(Color.Black).onGloballyPositioned { roomRootSize = it.size }){
+    Box(
+        Modifier.fillMaxSize().background(Color.Black)
+            .onGloballyPositioned { roomRootSize = it.size }
+            .pointerInput(musicControllerVisible, musicControllerMinimized, musicControllerBounds) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    val up = waitForUpOrCancellation()
+                    if (up != null && musicControllerVisible && !musicControllerMinimized &&
+                        musicControllerBounds != Rect.Zero && !musicControllerBounds.contains(up.position)
+                    ) {
+                        musicControllerMinimized = true
+                    }
+                }
+            }
+    ){
         if (roomToastText.isNotBlank()) {
             Text(
                 text = roomToastText,
@@ -3144,6 +3163,7 @@ if (musicControllerVisible && miniMusicTrack != null && !musicControllerMinimize
                     .padding(bottom = 60.dp)
                     .fillMaxWidth()
                     .height(160.dp)
+                    .onGloballyPositioned { musicControllerBounds = it.boundsInRoot() }
                     // Transform the entire card layer, including its black surface and rounded clip.
                     .graphicsLayer { translationY = musicCardDragOffset.value }
                     .clip(RoundedCornerShape(12.dp))
