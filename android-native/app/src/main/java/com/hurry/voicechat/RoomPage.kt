@@ -913,6 +913,11 @@ fun RoomPage(
     // Controller UI is opt-in for each room visit. Restoring a saved track must not show it.
     var musicControllerVisible by remember { mutableStateOf(false) }
     var musicControllerMinimized by remember { mutableStateOf(false) }
+    // Collapse the floating controller whenever an app-level screen/tab covers
+    // the room. The compact music pill remains available when the room is revisited.
+    LaunchedEffect(isCovered) {
+        if (isCovered && musicControllerVisible) musicControllerMinimized = true
+    }
     val musicCardDragOffset = remember { Animatable(0f) }
     val musicDragScope = rememberCoroutineScope()
     // Room UI jobs must be cancelled automatically when this room composition leaves.
