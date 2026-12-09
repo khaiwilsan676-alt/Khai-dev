@@ -1911,12 +1911,12 @@ private fun DragonBattleMainOverlay(
                     walletIdToken = SocketIOConfig.getFirebaseIdToken()
                 }
             }
-            if (walletIdToken.isNullOrBlank()) {
+            val readyIdToken = walletIdToken?.takeIf { it.isNotBlank() } ?: run {
                 android.util.Log.w("DragonBattle", "Wallet auth is not ready; pending transactions remain queued")
                 return@withLock
             }
             val response = withContext(Dispatchers.IO) {
-                val idToken = walletIdToken
+                val idToken = readyIdToken
                 val connection = (URL("${SocketIOConfig.BASE_URL}/api/wallet/game-batch").openConnection() as HttpURLConnection).apply { setRequestProperty("Authorization", "Bearer $idToken");
                     requestMethod = "POST"
                     connectTimeout = 12000
