@@ -4385,7 +4385,7 @@ private fun RoomChatMessages(
                                             
 
                                         }
-                                        Text("Enter the room",color=Color.White,fontSize=12.sp,fontWeight=FontWeight.Bold, modifier=Modifier.padding(start=2.dp).clickable { onSelectMessage(message) })
+                                        Text("Enter the room",color=Color.White,fontSize=13.sp,fontWeight=FontWeight.Bold, modifier=Modifier.padding(start=2.dp).clickable { onSelectMessage(message) })
                                     }
                                 } else if (message.type == "pk_system") {
                                     Column(Modifier.fillMaxWidth().padding(start = 4.dp, end = 82.dp, bottom = 2.dp)) {
