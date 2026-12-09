@@ -738,17 +738,14 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
     }
 
     LaunchedEffect(tab, period, liveRefreshSignal) {
-        // MongoDB is the only source of leaderboard totals; never hydrate stale
-        // ranks or counts from device preferences.
-        while (true) {
-            val latest = runCatching {
-                loadZyoraLeaderboard(if (tab == "honour") "rich" else tab, period)
-            }.getOrNull()
-            if (latest != null) {
-                leaderboardRows = latest.rows
-                leaderboardEndsAt = latest.endsAt
-            }
-            delay(10_000)
+        // Fetch once on entry/selection, then refresh only when the backend
+        // broadcasts a confirmed leaderboard change over Socket.IO.
+        val latest = runCatching {
+            loadZyoraLeaderboard(if (tab == "honour") "rich" else tab, period)
+        }.getOrNull()
+        if (latest != null) {
+            leaderboardRows = latest.rows
+            leaderboardEndsAt = latest.endsAt
         }
     }
     LaunchedEffect(Unit) {
