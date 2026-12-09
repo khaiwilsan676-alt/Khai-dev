@@ -731,7 +731,12 @@ fun RoomPage(
                 try {
                     if (conn.responseCode in 200..299) {
                         val root = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
-                        val saved = root.optJSONObject("room") ?: root
+                        val mirrorRooms = ZyoraXmlMirror.fetch()?.optJSONObject("rooms")?.optJSONArray("rooms")
+                        val mirrorRoom = (0 until (mirrorRooms?.length() ?: 0)).mapNotNull { mirrorRooms?.optJSONObject(it) }
+                            .firstOrNull { item ->
+                                listOf("_xmlId", "roomId", "id", "accountId").any { key -> item.optString(key).trim() == roomId }
+                            }
+                        val saved = mirrorRoom ?: root.optJSONObject("room") ?: root
                         val name = saved.optString("name", saved.optString("roomName", "")).takeUnless { it == "null" }.orEmpty()
                         val rawRoomImage = sequenceOf("dp", "image", "roomDp", "Room dp", "roomImage", "imageUrl", "avatar", "photo").map { saved.optString(it, "").trim() }.firstOrNull { it.isNotBlank() && it != "null" && it != "undefined" && it != "/default-avatar.png" }.orEmpty()
                         val image = when {
