@@ -770,7 +770,11 @@ internal fun NativeChatBubbleMessage(
                 )
             }
         } else {
-            Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = .40f)))
+            // Use the Store's default chat-card design instead of the old plain black bubble.
+            PinkHeartChatBubble(
+                showWelcomeText = false,
+                modifier = Modifier.matchParentSize()
+            )
         }
         content()
     }
