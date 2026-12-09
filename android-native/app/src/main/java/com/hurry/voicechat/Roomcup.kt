@@ -255,10 +255,20 @@ fun RoomCupSheet(roomId:String,userId:String,userName:String,userImage:String,on
                 }
                 if (grouped.isNotEmpty()) {
                     val ranked = grouped.values.sortedByDescending { it.optLong("coins") }
-                    val array = JSONArray()
-                    ranked.forEachIndexed { index, item -> item.put("rank", index + 1); array.put(item) }
-                    val mine = ranked.firstOrNull { it.optString("userId") == userId }
-                    return@runCatching JSONObject().put("leaderboard", array).put("currentUser", mine)
+                    val rankedEntries = ranked.mapIndexed { index, item ->
+                        CupEntry(
+                            id = item.optString("userId"),
+                            name = item.optString("name", "User").ifBlank { "User" },
+                            image = item.optString("image"),
+                            coins = item.optLong("coins", 0L),
+                            rank = index + 1,
+                            level = item.optInt("level", 0).coerceAtLeast(0),
+                            gender = item.optString("gender"),
+                            giftCount = item.optLong("giftCount", 0L)
+                        )
+                    }
+                    val mirrorMine = rankedEntries.firstOrNull { it.id == userId }
+                    return@runCatching rankedEntries to mirrorMine
                 }
             }
             val r=java.net.URLEncoder.encode(roomId,"UTF-8")
