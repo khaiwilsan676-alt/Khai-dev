@@ -2480,37 +2480,6 @@ fun Wildparty(onClose:()->Unit={},onMinimize:()->Unit={},modifier:Modifier=Modif
       }
      }
 
-     // Show the signed-in player on the personal result card, matching the other games.
-     val personalWinnerName = walletAuthPrefs.getString("name", walletAuthPrefs.getString("displayName", "User"))
-      .orEmpty().ifBlank { "User" }
-     val personalWinnerAvatar = sequenceOf("image", "dp", "photo", "photoURL", "photoUrl", "avatar", "profilePhoto")
-      .map { walletAuthPrefs.getString(it, "").orEmpty() }
-      .firstOrNull { it.isNotBlank() && it != "null" && it != "undefined" }.orEmpty()
-     Row(
-      modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.Center
-     ) {
-      if (personalWinnerAvatar.isNotBlank()) {
-       AsyncImage(
-        model = personalWinnerAvatar,
-        contentDescription = "Your avatar",
-        modifier = Modifier.size(42.dp).clip(CircleShape),
-        contentScale = ContentScale.Crop
-       )
-      } else {
-       WpWinnerAvatarPlaceholder(Modifier.size(42.dp))
-      }
-      Spacer(Modifier.width(9.dp))
-      Text(
-       text = personalWinnerName,
-       color = Color.White,
-       fontSize = 14.sp,
-       fontWeight = FontWeight.Bold,
-       maxLines = 1
-      )
-     }
-
      Spacer(Modifier.height(16.dp))
 
      // Middle Heading Artwork (Top Winner image - thoda niche + size increased without shifting other elements)
