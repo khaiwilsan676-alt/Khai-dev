@@ -2056,7 +2056,7 @@ async function applyGiftSpendLevelExp(userId, coinAmount, transferId) {
   if (!Number.isSafeInteger(amount) || amount <= 0 || !key) return;
   const user = await ensureWalletUser(userId);
   const users = db.collection("users");
-  await users.updateOne(
+  const result = await users.updateOne(
     { _id: user._id, levelGiftExpTransfers: { $ne: key } },
     [{
       $set: {
@@ -2078,6 +2078,19 @@ async function applyGiftSpendLevelExp(userId, coinAmount, transferId) {
       }
     }, { $unset: "_levelGiftExpTotal" }]
   );
+  if (result.modifiedCount) {
+    const updated = await users.findOne({ _id: user._id }, {
+      projection: { levelExp: 1, exp: 1, uid: 1, id: 1, userId: 1, accountId: 1 }
+    });
+    const aliases = [...new Set([
+      userId, updated?.uid, updated?.id, updated?.userId, updated?.accountId
+    ].map(value => String(value || "").trim()).filter(Boolean))];
+    io.emit("level_exp_updated", {
+      userId, accountId: String(updated?.accountId || userId),
+      aliases, levelExp: Math.max(0, Number(updated?.levelExp ?? updated?.exp) || 0),
+      transferId: key, timestamp: Date.now()
+    });
+  }
 }
 
 async function applyCoinTransferDelta(userId, amount, transferId, markerField, balanceField, direction) {
