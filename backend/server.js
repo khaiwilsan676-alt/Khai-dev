@@ -3106,7 +3106,10 @@ app.get("/api/leaderboard", async (req, res) => {
         { firebaseUID: { $in: identities } }, { firebaseUserId: { $in: identities } },
         { authUid: { $in: identities } }, { id: { $in: identities } },
         { userId: { $in: identities } }, { hurryId: { $in: identities } },
-        { appLongId: { $in: identities } }, { accountId: { $in: identities } },
+        { appLongId: { $in: identities } }, { "profile.uid": { $in: identities } },
+        { "profile.id": { $in: identities } }, { "profile.accountId": { $in: identities } },
+        { "userData.uid": { $in: identities } }, { "userData.id": { $in: identities } },
+        { accountId: { $in: identities } },
         { accountNumber: { $in: identities } }, { displayAccountNumber: { $in: identities } },
         { displayUserNumber: { $in: identities } }
       ]
@@ -3114,7 +3117,9 @@ app.get("/api/leaderboard", async (req, res) => {
     const profileByAlias = new Map();
     for (const profile of profiles) {
       const aliases = [profile.uid, profile.firebaseUid, profile.firebaseUID, profile.firebaseUserId,
-        profile.authUid, profile.id, profile.userId, profile.hurryId, profile.appLongId, profile.accountId,
+        profile.authUid, profile.id, profile.userId, profile.hurryId, profile.appLongId,
+        profile.profile?.uid, profile.profile?.id, profile.profile?.accountId,
+        profile.userData?.uid, profile.userData?.id, profile.accountId,
         profile.accountNumber, profile.displayAccountNumber, profile.displayUserNumber]
         .map(value => String(value || "").trim()).filter(Boolean);
       aliases.forEach(alias => profileByAlias.set(alias, profile));
@@ -4511,8 +4516,12 @@ io.on("connection", (socket) => {
         ].map(value => String(value || "").trim()).filter(Boolean))];
         const senderProfile = senderUser?.profile || await db.collection("users").findOne({
           $or: [
-            { uid: sender }, { id: sender }, { userId: sender }, { appLongId: sender },
-            { accountId: sender }, { accountNumber: sender }, { displayUserNumber: sender }
+            { uid: sender }, { firebaseUid: sender }, { firebaseUID: sender }, { firebaseUserId: sender },
+            { authUid: sender }, { id: sender }, { userId: sender }, { hurryId: sender },
+            { appLongId: sender }, { accountId: sender }, { accountNumber: sender },
+            { displayUserNumber: sender }, { displayAccountNumber: sender },
+            { "profile.uid": sender }, { "profile.id": sender }, { "profile.accountId": sender },
+            { "userData.uid": sender }, { "userData.id": sender }
           ]
         });
         const canonicalSenderId = String(senderUser?.accountId || senderUser?.userId || sender);
