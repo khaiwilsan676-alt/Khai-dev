@@ -387,7 +387,7 @@ fun MeScreen(onOpen: (String) -> Unit = {}, onPublicProfile: (RoomProfileUser) -
                         listOf(Color(0xFF2563EB), Color(0xFFEFF6FF), Color(0xFFF1F1F1)),
                         startY = 0f, endY = 620f
                     )
-                ).padding(top = 56.dp, start = 16.dp, end = 16.dp, bottom = 16.dp)
+                ).padding(top = 72.dp, start = 16.dp, end = 16.dp, bottom = 16.dp)
             ) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
                     Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
@@ -482,7 +482,7 @@ fun MeScreen(onOpen: (String) -> Unit = {}, onPublicProfile: (RoomProfileUser) -
         item {
             AsyncImage(
                 model = RAW_ME + "IMG_20261210_135925.png", null,
-                Modifier.fillMaxWidth().padding(horizontal = 12.dp).offset(y = (-40).dp).padding(bottom = 24.dp).heightIn(min = 76.dp).clip(RoundedCornerShape(8.dp)).clickable { onOpen("SVIP") },
+                Modifier.fillMaxWidth().padding(horizontal = 13.5.dp).offset(y = 4.dp).padding(bottom = 24.dp).heightIn(min = 76.dp).clip(RoundedCornerShape(8.dp)).clickable { onOpen("SVIP") },
                 contentScale = ContentScale.Crop
             )
         }
@@ -498,13 +498,13 @@ fun MeScreen(onOpen: (String) -> Unit = {}, onPublicProfile: (RoomProfileUser) -
                         onOpen(label)
                     }
                 },
-                modifier = Modifier.offset(y = (-76).dp)
+                modifier = Modifier.offset(y = (-32).dp)
             )
         }
 
         item {
             val bottom = listOf("Language Setting", "Settings", "Customer Service", "Help & Feedback")
-            Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 0.dp, bottom = 2.dp).offset(y = (-55).dp).clip(RoundedCornerShape(6.dp)).background(Color.White)) {
+            Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 0.dp, bottom = 2.dp).offset(y = (-11).dp).clip(RoundedCornerShape(6.dp)).background(Color.White)) {
                 bottom.forEach { label ->
                     Row(
                         Modifier.fillMaxWidth().clickable { onOpen(label) }.padding(horizontal = 16.dp, vertical = 15.dp),
