@@ -17,9 +17,10 @@ function attachReceivedGiftsToUsers(users, records) {
   const byRecipient = new Map();
   records.forEach((record, index) => {
     const recordKey = String(record?._id || "").trim() || `record-${index}`;
-    const count = Array.isArray(record?.transferIds)
-      ? record.transferIds.length
-      : Number(record?.count || 0);
+    const storedCount = Number(record?.count || 0);
+    const count = Number.isFinite(storedCount) && storedCount > 0
+      ? storedCount
+      : (Array.isArray(record?.transferIds) ? record.transferIds.length : 0);
     const image = String(record?.giftImage || "").trim();
     if (!Number.isFinite(count) || count <= 0 || !image) return;
 
