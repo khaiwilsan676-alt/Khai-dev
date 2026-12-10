@@ -635,7 +635,7 @@ private fun ChromaKeySvipVideoPlayer(
     modifier: Modifier = Modifier,
     onAspectRatioReady: (Float) -> Unit = {}
 ) {
-    val rendererHolder = remember(videoUrl) { mutableStateOf<ChromaKeyVideoRenderer?>(null) }
+    val rendererHolder = remember(videoUrl) { mutableStateOf<SvipChromaKeyGlRenderer?>(null) }
 
     DisposableEffect(videoUrl) {
         onDispose {
@@ -653,7 +653,7 @@ private fun ChromaKeySvipVideoPlayer(
                 holder.setFormat(PixelFormat.TRANSLUCENT)
                 setZOrderOnTop(true)
 
-                val renderer = ChromaKeyVideoRenderer(
+                val renderer = SvipChromaKeyGlRenderer(
                     videoUrl = videoUrl,
                     glSurfaceView = this,
                     onAspectRatioReady = onAspectRatioReady
@@ -666,7 +666,7 @@ private fun ChromaKeySvipVideoPlayer(
     )
 }
 
-private class ChromaKeyVideoRenderer(
+private class SvipChromaKeyGlRenderer(
     private val videoUrl: String,
     private val glSurfaceView: GLSurfaceView,
     private val onAspectRatioReady: (Float) -> Unit
