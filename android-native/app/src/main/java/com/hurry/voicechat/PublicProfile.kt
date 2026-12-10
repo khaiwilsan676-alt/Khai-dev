@@ -246,6 +246,7 @@ fun PublicProfileScreen(
 ) {
     val context = LocalContext.current
     val authPrefs = remember(context) { context.getSharedPreferences("hurry_auth", Context.MODE_PRIVATE) }
+    val publicProfileSnapshotPrefs = remember(context) { context.getSharedPreferences("public_profile_snapshots", Context.MODE_PRIVATE) }
     val currentUserId = authPrefs.getString("accountId", "").orEmpty().ifBlank { authPrefs.getString("uid", "").orEmpty() }
     // Own-profile entry points can omit TargetUser; resolve the signed-in identity
     // so profile, gift and level requests still have a stable MongoDB lookup key.
@@ -403,8 +404,16 @@ fun PublicProfileScreen(
     }
     val profileCacheKeys = listOf(profileRequestTarget?.uid, profileRequestTarget?.id, profileRequestTarget?.accountId, profileRequestTarget?.displayAccountNumber).filter { !it.isNullOrBlank() }.map { it!! }.distinct()
     val profileCacheKey = profileCacheKeys.firstOrNull().orEmpty()
-    // Public profile data is server-authoritative; never hydrate it from a device cache.
-    var cachedProfile by remember(profileCacheKeys) { mutableStateOf<JSONObject?>(null) }
+    // Render the last confirmed server snapshot immediately after app/process recreation.
+    // MongoDB remains authoritative: the request below always revalidates in the background,
+    // and socket events patch this snapshot as soon as profile data changes.
+    var cachedProfile by remember(profileCacheKeys) {
+        mutableStateOf(
+            profileCacheKey.takeIf { it.isNotBlank() }?.let { key ->
+                runCatching { publicProfileSnapshotPrefs.getString("profile:$key", null)?.let(::JSONObject) }.getOrNull()
+            }
+        )
+    }
 
     // No periodic full-profile polling: opening the profile performs the authoritative
     // fetch, and relevant Socket.IO changes trigger targeted refreshes. This avoids
@@ -766,6 +775,14 @@ fun PublicProfileScreen(
         } else ""
 
         liveProfileTags = merged
+        // Persist only a confirmed server snapshot for instant first paint on next open.
+        if (profileCacheKey.isNotBlank()) {
+            runCatching {
+                publicProfileSnapshotPrefs.edit()
+                    .putString("profile:$profileCacheKey", merged.toString())
+                    .apply()
+            }
+        }
         val remoteFamilyCode = merged.optString("familyCode").takeIf { it.isNotBlank() && it != "null" }
             ?: merged.optString("familyId").takeIf { it.isNotBlank() && it != "null" }.orEmpty()
         val localFamilyCode = if (isOtherUser) "" else familyPrefs.getString("familyCode", "").orEmpty().ifBlank { familyPrefs.getString("familyId", "").orEmpty() }
@@ -905,6 +922,13 @@ fun PublicProfileScreen(
         val fields = listOf("name", "displayName", "userName", "nickname", "image", "dp", "photo", "photoURL", "photoUrl", "avatar", "avatarUrl", "profileImage", "profileImageUrl", "profile_image", "imageUrl", "picture", "bio", "age", "gender", "country", "countryName", "countryCode", "country_code", "nationality", "location", "officialHeadTag", "officialTag", "adminTag", "serviceTag", "csTag", "hostTag", "isHost", "coinSellerTag", "coinSeller", "sellerTag", "vipId", "vipIdDays", "vipIdAssignedAt", "vipIdExpiresAt", "vipIdBadge", "vipIdBadgeType", "ownerImageTag", "ownerImageTagExpiresAt", "newTagImage", "newTagExpiresAt")
         fields.forEach { key -> if (latest.has(key)) patched.put(key, latest.opt(key)) }
         liveProfileTags = patched
+        if (profileCacheKey.isNotBlank()) {
+            runCatching {
+                publicProfileSnapshotPrefs.edit()
+                    .putString("profile:$profileCacheKey", patched.toString())
+                    .apply()
+            }
+        }
         latest.optString("name").takeIf { it.isNotBlank() && it != "null" }?.let { userName = it }
         sequenceOf("image", "dp", "photo", "photoURL", "photoUrl", "avatar", "avatarUrl", "profileImage", "profileImageUrl", "profile_image", "imageUrl", "picture")
             .mapNotNull { key -> usableProfileImage(latest.optString(key, "")) }.firstOrNull()?.let { selectedAvatarUri = it }
