@@ -378,7 +378,7 @@ fun MeScreen(onOpen: (String) -> Unit = {}, onPublicProfile: (RoomProfileUser) -
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().background(Color(0xFFF1F1F1)),
-        contentPadding = PaddingValues(bottom = 60.dp)
+        contentPadding = PaddingValues(bottom = 75.dp)
     ) {
         item {
             Column(
