@@ -172,8 +172,8 @@ fun SVIP1Page(
                     Box(
                         modifier = Modifier
                             .align(Alignment.CenterEnd)
-                            .offset(x = (-32).dp, y = (-14).dp)
-                            .width(163.dp)
+                            .offset(x = (-40).dp, y = (-19).dp)
+                            .width(168.dp)
                             .aspectRatio(videoAspectRatio.coerceIn(0.65f, 1.5f))
                     ) {
                         ChromaKeySvipVideoPlayer(
