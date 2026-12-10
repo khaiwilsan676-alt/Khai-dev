@@ -3102,7 +3102,10 @@ app.get("/api/leaderboard", async (req, res) => {
     const identities = [...new Set(entries.flatMap(entry => [...(entry.aliases || [])]))];
     const profiles = identities.length ? await db.collection("users").find({
       $or: [
-        { uid: { $in: identities } }, { id: { $in: identities } }, { userId: { $in: identities } },
+        { uid: { $in: identities } }, { firebaseUid: { $in: identities } },
+        { firebaseUID: { $in: identities } }, { firebaseUserId: { $in: identities } },
+        { authUid: { $in: identities } }, { id: { $in: identities } },
+        { userId: { $in: identities } }, { hurryId: { $in: identities } },
         { appLongId: { $in: identities } }, { accountId: { $in: identities } },
         { accountNumber: { $in: identities } }, { displayAccountNumber: { $in: identities } },
         { displayUserNumber: { $in: identities } }
@@ -3110,7 +3113,8 @@ app.get("/api/leaderboard", async (req, res) => {
     }).toArray() : [];
     const profileByAlias = new Map();
     for (const profile of profiles) {
-      const aliases = [profile.uid, profile.id, profile.userId, profile.appLongId, profile.accountId,
+      const aliases = [profile.uid, profile.firebaseUid, profile.firebaseUID, profile.firebaseUserId,
+        profile.authUid, profile.id, profile.userId, profile.hurryId, profile.appLongId, profile.accountId,
         profile.accountNumber, profile.displayAccountNumber, profile.displayUserNumber]
         .map(value => String(value || "").trim()).filter(Boolean);
       aliases.forEach(alias => profileByAlias.set(alias, profile));
@@ -4498,7 +4502,11 @@ io.on("connection", (socket) => {
       try {
         const senderAliases = [...new Set([
           sender, senderUser?.userId, senderUser?.accountId, senderUser?.uid, senderUser?.id,
-          senderUser?.profile?.uid, senderUser?.profile?.id, senderUser?.profile?.appLongId,
+          senderUser?.firebaseUid, senderUser?.firebaseUID, senderUser?.firebaseUserId, senderUser?.authUid,
+          senderUser?.hurryId, senderUser?.appLongId,
+          senderUser?.profile?.uid, senderUser?.profile?.firebaseUid, senderUser?.profile?.firebaseUID,
+          senderUser?.profile?.firebaseUserId, senderUser?.profile?.authUid, senderUser?.profile?.id,
+          senderUser?.profile?.hurryId, senderUser?.profile?.appLongId,
           senderUser?.profile?.accountId, senderUser?.profile?.accountNumber
         ].map(value => String(value || "").trim()).filter(Boolean))];
         const senderProfile = senderUser?.profile || await db.collection("users").findOne({
