@@ -92,16 +92,27 @@ fun NotificationController() {
             val id = payload.optString("id")
             val amount = payload.optLong("win", 0L)
             val game = payload.optString("game").lowercase()
-            if (id.isBlank() || amount < 5_000_000L || (game != "wildparty" && game != "dragonbattle")) return@Listener
-            val dragonBattle = game == "dragonbattle"
+            val gameName = when (game) {
+                "wildparty" -> "Wild Party"
+                "dragonbattle" -> "Dragon Battle"
+                "lucky777" -> "Lucky 777"
+                "fruitparty" -> "Fruit Rottle"
+                else -> return@Listener
+            }
+            if (id.isBlank() || amount <= 0L) return@Listener
+            val gameImage = when (game) {
+                "dragonbattle", "lucky777" -> "IMG_20261121_020906.png"
+                "wildparty" -> "file_000000009d808211b8ffb7c2183b4ef5.png"
+                else -> "IMG_20261121_020906.png"
+            }
             addNotice(
                 RoomBroadcastNotice(
                     id = id,
                     avatar = payload.optString("avatar").ifBlank { ZYORA_NOTIFICATION_PUBLIC + "default-avatar.png" },
                     name = payload.optString("name").ifBlank { "User" },
-                    detail = "Win " + amount.toString() + " • " + if (dragonBattle) "Dragon Battle" else "Wild Party",
-                    giftImage = ZYORA_NOTIFICATION_PUBLIC + if (dragonBattle) "IMG_20261121_020906.png" else "file_000000009d808211b8ffb7c2183b4ef5.png",
-                    giftName = if (dragonBattle) "Dragon Battle" else "Wild Party"
+                    detail = "Top 1 • Win " + amount.toString() + " • " + gameName,
+                    giftImage = ZYORA_NOTIFICATION_PUBLIC + gameImage,
+                    giftName = gameName
                 )
             )
         }
@@ -144,7 +155,7 @@ fun NotificationController() {
                 .padding(top = 6.dp)
         ) {
             activeNotice?.let { notice ->
-                val isGameNotice = notice.giftName == "Wild Party" || notice.giftName == "Dragon Battle"
+                val isGameNotice = notice.giftName in setOf("Wild Party", "Dragon Battle", "Lucky 777", "Fruit Rottle")
 
                 Box(
                     Modifier
