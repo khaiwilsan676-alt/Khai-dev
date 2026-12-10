@@ -2524,6 +2524,33 @@ fun Wildparty(onClose:()->Unit={},onMinimize:()->Unit={},modifier:Modifier=Modif
            contentScale = ContentScale.Fit
           )
          }
+         if (globalWinner != null) {
+          val rawWinnerAvatar = globalWinner.avatar.trim()
+          val winnerAvatarUrl = when {
+           rawWinnerAvatar.startsWith("https://", true) || rawWinnerAvatar.startsWith("http://", true) -> rawWinnerAvatar
+           rawWinnerAvatar.startsWith("/") -> SocketIOConfig.BASE_URL + rawWinnerAvatar
+           rawWinnerAvatar.isNotBlank() -> "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/" + rawWinnerAvatar.trimStart('/')
+           else -> ""
+          }
+          if (winnerAvatarUrl.isNotBlank()) {
+           AsyncImage(
+            model = winnerAvatarUrl,
+            contentDescription = globalWinner.name,
+            modifier = Modifier.size(if (isFirst) 42.dp else 38.dp).clip(CircleShape),
+            contentScale = ContentScale.Crop
+           )
+          }
+         }
+        }
+        if (globalWinner != null) {
+         Text(
+          text = globalWinner.name,
+          color = Color.White,
+          fontSize = 10.sp,
+          fontWeight = FontWeight.SemiBold,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis
+         )
         }
         Spacer(Modifier.height(4.dp))
         Row(
