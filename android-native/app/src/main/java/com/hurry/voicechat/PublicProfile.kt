@@ -76,12 +76,8 @@ private suspend fun loadAuthoritativePublicProfileGifts(
     val lookups = listOf(
         "uid" to target?.uid.orEmpty(),
         "q" to target?.id.orEmpty(),
-        "q" to target?.appLongId.orEmpty(),
-        "q" to target?.id.orEmpty(),
         "accountId" to target?.accountId.orEmpty(),
-        "q" to target?.displayAccountNumber.orEmpty(),
-        "q" to target?.accountNumber.orEmpty(),
-        "q" to target?.displayUserNumber.orEmpty()
+        "q" to target?.displayAccountNumber.orEmpty()
     ).filter { it.second.isNotBlank() && it.second != "—" }.distinct()
     var successfulEmpty: List<Pair<String, Int>>? = null
     for ((key, value) in lookups) {
@@ -114,8 +110,7 @@ private suspend fun loadAuthoritativePublicProfileGifts(
     val mirrorGifts = runCatching {
         val root = ZyoraXmlMirror.fetch() ?: return@runCatching null
         val profiles = root.optJSONObject("publicProfiles")?.optJSONArray("profiles") ?: JSONArray()
-        val aliases = setOf(target?.uid, target?.id, target?.appLongId, target?.accountId,
-            target?.displayAccountNumber, target?.accountNumber, target?.displayUserNumber)
+        val aliases = setOf(target?.uid, target?.id, target?.accountId, target?.displayAccountNumber)
             .filterNotNull().map { it.trim() }.filter { it.isNotBlank() && it != "—" }.toSet()
         val profile = (0 until profiles.length()).mapNotNull { profiles.optJSONObject(it) }.firstOrNull { item ->
             val ids = listOf("_xmlId", "uid", "id", "appLongId", "accountId", "accountNumber",
