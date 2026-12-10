@@ -65,14 +65,14 @@ fun SVIP3Page(
     userName: String = "Shubh",
     svipStatusText: String = "You don't have SVIP yet",
     userAvatarUrl: String? = null,
-    initialTabIndex: Int = 0,
+    initialTabIndex: Int = 2,
     onTabSelected: (Int) -> Unit = {}
 ) {
     var selectedTab by remember { mutableIntStateOf(initialTabIndex) }
     var videoAspectRatio by remember { mutableFloatStateOf(0.95f) }
-    val svipTabs = remember { listOf("SVIP1", "SVIP2", "SVIP3", "SVIP4", "SVIP5", "SVIP6") }
+    val svipTabs = remember { listOf("SVIP1", "SVIP3", "SVIP3", "SVIP4", "SVIP5", "SVIP6") }
 
-    val pageBg = Color(0xFF150520)
+    val pageBg = Color(0xFF160A24)
 
     BoxWithConstraints(
         modifier = Modifier
@@ -176,9 +176,10 @@ fun SVIP3Page(
                             .width(168.dp)
                             .aspectRatio(videoAspectRatio.coerceIn(0.65f, 1.5f))
                     ) {
-                        FamilyBlackKeyVideo(
-                            url = SVIP3_RAW_BASE + "VID_20261210_090145_743_bsl.mp4",
-                            modifier = Modifier.fillMaxSize()
+                        Svip3ChromaKeySvipVideoPlayer(
+                            videoUrl = SVIP3_RAW_BASE + "VID_20261210_090145_743_bsl.mp4",
+                            modifier = Modifier.fillMaxSize(),
+                            onAspectRatioReady = { videoAspectRatio = it }
                         )
                     }
                 }
@@ -290,10 +291,10 @@ private fun Svip3EmptySvipIdentityCard(modifier: Modifier = Modifier) {
             .clip(shape)
             .background(
                 Brush.verticalGradient(
-                    0.00f to Color(0xFF3C0A5E),
-                    0.35f to Color(0xFF3B0A5C),
-                    0.70f to Color(0xFF2B0644),
-                    1.00f to Color(0xFF1A0428)
+                    0.00f to Color(0xFF3F0A5E),
+                    0.35f to Color(0xFF3E0A5C),
+                    0.70f to Color(0xFF2D0644),
+                    1.00f to Color(0xFF1B0428)
                 )
             )
     ) {
@@ -305,8 +306,8 @@ private fun Svip3EmptySvipIdentityCard(modifier: Modifier = Modifier) {
             drawRect(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        Color(0xFF5E158F).copy(alpha = 0.44f),
-                        Color(0xFF450D6B).copy(alpha = 0.18f),
+                        Color(0xFF62158F).copy(alpha = 0.44f),
+                        Color(0xFF490D6B).copy(alpha = 0.18f),
                         Color.Transparent
                     ),
                     center = Offset(size.width * 0.50f, size.height * 0.30f),
@@ -317,20 +318,20 @@ private fun Svip3EmptySvipIdentityCard(modifier: Modifier = Modifier) {
             // Subtle top sheen + bottom deep vignette
             drawRect(
                 brush = Brush.verticalGradient(
-                    0.00f to Color(0xFFA45DD4).copy(alpha = 0.11f),
+                    0.00f to Color(0xFFA85DD4).copy(alpha = 0.11f),
                     0.12f to Color.Transparent,
                     0.78f to Color.Transparent,
-                    1.00f to Color(0xFF0F0218).copy(alpha = 0.42f)
+                    1.00f to Color(0xFF100218).copy(alpha = 0.42f)
                 )
             )
 
             // Subtle side shadow vignette for recessed card feel
             drawRect(
                 brush = Brush.horizontalGradient(
-                    0.00f to Color(0xFF150321).copy(alpha = 0.24f),
+                    0.00f to Color(0xFF160321).copy(alpha = 0.24f),
                     0.14f to Color.Transparent,
                     0.86f to Color.Transparent,
-                    1.00f to Color(0xFF150321).copy(alpha = 0.24f)
+                    1.00f to Color(0xFF160321).copy(alpha = 0.24f)
                 )
             )
 
@@ -338,9 +339,9 @@ private fun Svip3EmptySvipIdentityCard(modifier: Modifier = Modifier) {
             val innerInset = 1.1.dp.toPx()
             drawRoundRect(
                 brush = Brush.verticalGradient(
-                    0.00f to Color(0xFFC98CF2).copy(alpha = 0.16f),
+                    0.00f to Color(0xFFCD8CF2).copy(alpha = 0.16f),
                     0.35f to Color.Transparent,
-                    1.00f to Color(0xFF864CAD).copy(alpha = 0.08f)
+                    1.00f to Color(0xFF894CAD).copy(alpha = 0.08f)
                 ),
                 topLeft = Offset(innerInset, innerInset),
                 size = Size(size.width - innerInset * 2f, size.height - innerInset * 2f),
@@ -356,10 +357,10 @@ private fun Svip3EmptySvipIdentityCard(modifier: Modifier = Modifier) {
             val halfW = borderW / 2f
             drawRoundRect(
                 brush = Brush.verticalGradient(
-                    0.00f to Color(0xFF895BA8).copy(alpha = 0.76f),
-                    0.35f to Color(0xFF6C3E8B).copy(alpha = 0.62f),
-                    0.75f to Color(0xFF5F347C).copy(alpha = 0.62f),
-                    1.00f to Color(0xFF784B96).copy(alpha = 0.72f)
+                    0.00f to Color(0xFF8C5BA8).copy(alpha = 0.76f),
+                    0.35f to Color(0xFF6F3E8B).copy(alpha = 0.62f),
+                    0.75f to Color(0xFF62347C).copy(alpha = 0.62f),
+                    1.00f to Color(0xFF7B4B96).copy(alpha = 0.72f)
                 ),
                 topLeft = Offset(halfW, halfW),
                 size = Size(size.width - borderW, size.height - borderW),
@@ -393,7 +394,7 @@ private fun Svip3SvipGlassIconButton(
             drawRoundRect(
                 brush = Brush.verticalGradient(
                     0.00f to Color(0xFF1F1724).copy(alpha = 0.92f),
-                    0.50f to Color(0xFF1B1420).copy(alpha = 0.94f),
+                    0.50f to Color(0xFF1C1420).copy(alpha = 0.94f),
                     1.00f to Color(0xFF17111B).copy(alpha = 0.95f)
                 ),
                 cornerRadius = cornerRadius
@@ -403,9 +404,9 @@ private fun Svip3SvipGlassIconButton(
             val outerW = 1.2.dp.toPx()
             drawRoundRect(
                 brush = Brush.verticalGradient(
-                    0.00f to Color(0xFF3E2C4A).copy(alpha = 0.62f),
-                    0.55f to Color(0xFF523D60).copy(alpha = 0.65f),
-                    1.00f to Color(0xFF614B70).copy(alpha = 0.72f)
+                    0.00f to Color(0xFF3F2C4A).copy(alpha = 0.62f),
+                    0.55f to Color(0xFF533D60).copy(alpha = 0.65f),
+                    1.00f to Color(0xFF624B70).copy(alpha = 0.72f)
                 ),
                 topLeft = Offset(outerW / 2f, outerW / 2f),
                 size = Size(size.width - outerW, size.height - outerW),
@@ -418,11 +419,11 @@ private fun Svip3SvipGlassIconButton(
             val rimHalf = rimW / 2f
             drawRoundRect(
                 brush = Brush.horizontalGradient(
-                    0.00f to Color(0xFFB09EBC).copy(alpha = 0.80f),
-                    0.16f to Color(0xFF695676).copy(alpha = 0.36f),
-                    0.50f to Color(0xFF4D3B59).copy(alpha = 0.24f),
-                    0.84f to Color(0xFF695676).copy(alpha = 0.36f),
-                    1.00f to Color(0xFFB09EBC).copy(alpha = 0.80f)
+                    0.00f to Color(0xFFB19EBC).copy(alpha = 0.80f),
+                    0.16f to Color(0xFF6A5676).copy(alpha = 0.36f),
+                    0.50f to Color(0xFF4E3B59).copy(alpha = 0.24f),
+                    0.84f to Color(0xFF6A5676).copy(alpha = 0.36f),
+                    1.00f to Color(0xFFB19EBC).copy(alpha = 0.80f)
                 ),
                 topLeft = Offset(rimHalf, rimHalf),
                 size = Size(size.width - rimW, size.height - rimW),
@@ -433,10 +434,10 @@ private fun Svip3SvipGlassIconButton(
             // Soft top dark shade so top edge stays recessed like the reference icon
             drawRoundRect(
                 brush = Brush.verticalGradient(
-                    0.00f to Color(0xFF110A16).copy(alpha = 0.42f),
+                    0.00f to Color(0xFF120A16).copy(alpha = 0.42f),
                     0.26f to Color.Transparent,
                     0.78f to Color.Transparent,
-                    1.00f to Color(0xFF8F7B9C).copy(alpha = 0.14f)
+                    1.00f to Color(0xFF907B9C).copy(alpha = 0.14f)
                 ),
                 cornerRadius = cornerRadius
             )
@@ -461,19 +462,19 @@ private fun Svip3SvipBottomRechargeCard(
             .clip(cardShape)
             .background(
                 Brush.horizontalGradient(
-                    0.00f to Color(0xFF54147E),
-                    0.35f to Color(0xFF7A1DB8),
-                    0.55f to Color(0xFF8621C9),
-                    0.82f to Color(0xFF621694),
-                    1.00f to Color(0xFF48106D)
+                    0.00f to Color(0xFF57147E),
+                    0.35f to Color(0xFF7F1DB8),
+                    0.55f to Color(0xFF8B21C9),
+                    0.82f to Color(0xFF661694),
+                    1.00f to Color(0xFF4B106D)
                 )
             )
             .border(
                 width = 1.dp,
                 brush = Brush.verticalGradient(
                     colors = listOf(
-                        Color(0xFFC163FF).copy(alpha = 0.72f),
-                        Color(0xFF682396).copy(alpha = 0.25f)
+                        Color(0xFFC663FF).copy(alpha = 0.72f),
+                        Color(0xFF6C2396).copy(alpha = 0.25f)
                     )
                 ),
                 shape = cardShape
@@ -494,7 +495,7 @@ private fun Svip3SvipBottomRechargeCard(
                     modifier = Modifier
                         .size(48.dp)
                         .clip(CircleShape)
-                        .background(Color(0xFF2C163B))
+                        .background(Color(0xFF2D163B))
                         .border(0.6.dp, Color.White.copy(alpha = 0.28f), CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
@@ -528,7 +529,7 @@ private fun Svip3SvipBottomRechargeCard(
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = statusText,
-                        color = Color(0xFFE0BDF7),
+                        color = Color(0xFFE2BDF7),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Normal
                     )
@@ -635,7 +636,7 @@ private fun Svip3SvipTopHeader(
     val iconCreamGlow = Color(0xFFFFE2AC)
     val activeTabGold = Color(0xFFFBE2B8)
     val indicatorGold = Color(0xFFF0B975)
-    val inactiveTabColor = Color(0xFFDDD6E2).copy(alpha = 0.82f)
+    val inactiveTabColor = Color(0xFFDED6E2).copy(alpha = 0.82f)
 
     Column(modifier = modifier) {
         Box(
@@ -789,3 +790,275 @@ private fun Svip3SvipTopHeader(
  * - Green screen background cleanly removed with ZERO blur
  * - Clears to 100% transparent while loading and hides cleanly on error (NEVER black)
  */
+
+@Composable
+private fun Svip3ChromaKeySvipVideoPlayer(
+    videoUrl: String,
+    modifier: Modifier = Modifier,
+    onAspectRatioReady: (Float) -> Unit = {}
+) {
+    val rendererHolder = remember(videoUrl) { mutableStateOf<Svip3ChromaKeyGlRenderer?>(null) }
+
+    DisposableEffect(videoUrl) {
+        onDispose {
+            rendererHolder.value?.release()
+            rendererHolder.value = null
+        }
+    }
+
+    AndroidView(
+        modifier = modifier,
+        factory = { context ->
+            GLSurfaceView(context).apply {
+                setEGLContextClientVersion(2)
+                setEGLConfigChooser(8, 8, 8, 8, 16, 0)
+                holder.setFormat(PixelFormat.TRANSLUCENT)
+                setZOrderOnTop(true)
+
+                val renderer = Svip3ChromaKeyGlRenderer(
+                    videoUrl = videoUrl,
+                    glSurfaceView = this,
+                    onAspectRatioReady = onAspectRatioReady,
+                    onVideoError = {
+                        post {
+                            visibility = View.GONE
+                        }
+                    }
+                )
+                rendererHolder.value = renderer
+                setRenderer(renderer)
+                renderMode = GLSurfaceView.RENDERMODE_WHEN_DIRTY
+            }
+        }
+    )
+}
+
+private class Svip3ChromaKeyGlRenderer(
+    private val videoUrl: String,
+    private val glSurfaceView: GLSurfaceView,
+    private val onAspectRatioReady: (Float) -> Unit,
+    private val onVideoError: () -> Unit
+) : GLSurfaceView.Renderer, SurfaceTexture.OnFrameAvailableListener {
+
+    private var program = 0
+    private var textureId = 0
+    private var aPositionHandle = 0
+    private var aTexCoordHandle = 0
+    private var uTexMatrixHandle = 0
+    private var uTextureHandle = 0
+
+    private var surfaceTexture: SurfaceTexture? = null
+    private var surface: Surface? = null
+    private var mediaPlayer: MediaPlayer? = null
+
+    private val stMatrix = FloatArray(16)
+    @Volatile
+    private var frameAvailable = false
+    @Volatile
+    private var hasValidFrame = false
+    @Volatile
+    private var hasError = false
+    @Volatile
+    private var isReleased = false
+
+    private val vertexData = floatArrayOf(
+        -1f, -1f, 0f, 0f,
+         1f, -1f, 1f, 0f,
+        -1f,  1f, 0f, 1f,
+         1f,  1f, 1f, 1f
+    )
+
+    private val vertexBuffer: FloatBuffer = ByteBuffer
+        .allocateDirect(vertexData.size * 4)
+        .order(ByteOrder.nativeOrder())
+        .asFloatBuffer()
+        .apply {
+            put(vertexData)
+            position(0)
+        }
+
+    override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
+        GLES20.glClearColor(0f, 0f, 0f, 0f)
+        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
+        GLES20.glDisable(GLES20.GL_BLEND)
+        Matrix.setIdentityM(stMatrix, 0)
+
+        program = createProgram(VERTEX_SHADER, FRAGMENT_SHADER)
+        aPositionHandle = GLES20.glGetAttribLocation(program, "aPosition")
+        aTexCoordHandle = GLES20.glGetAttribLocation(program, "aTexCoord")
+        uTexMatrixHandle = GLES20.glGetUniformLocation(program, "uTexMatrix")
+        uTextureHandle = GLES20.glGetUniformLocation(program, "uTexture")
+
+        val textures = IntArray(1)
+        GLES20.glGenTextures(1, textures, 0)
+        textureId = textures[0]
+
+        GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, textureId)
+        GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+        GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+
+        setupMediaPlayer()
+        glSurfaceView.requestRender()
+    }
+
+    private fun setupMediaPlayer() {
+        if (isReleased) return
+        try {
+            val st = SurfaceTexture(textureId).also {
+                it.setOnFrameAvailableListener(this)
+            }
+            val surf = Surface(st)
+            surfaceTexture = st
+            surface = surf
+
+            val mp = MediaPlayer().apply {
+                setDataSource(videoUrl)
+                setSurface(surf)
+                isLooping = true
+                setVolume(0f, 0f)
+                setOnVideoSizeChangedListener { _, width, height ->
+                    if (width > 0 && height > 0) {
+                        val ratio = width.toFloat() / height.toFloat()
+                        glSurfaceView.post { onAspectRatioReady(ratio) }
+                    }
+                }
+                setOnPreparedListener { player ->
+                    if (!isReleased && !hasError) {
+                        player.start()
+                    }
+                }
+                setOnErrorListener { _, _, _ ->
+                    hasError = true
+                    glSurfaceView.requestRender()
+                    onVideoError()
+                    true
+                }
+                prepareAsync()
+            }
+            mediaPlayer = mp
+        } catch (_: Exception) {
+            hasError = true
+            glSurfaceView.requestRender()
+            onVideoError()
+        }
+    }
+
+    override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
+        GLES20.glViewport(0, 0, width, height)
+        glSurfaceView.requestRender()
+    }
+
+    override fun onDrawFrame(gl: GL10?) {
+        GLES20.glClearColor(0f, 0f, 0f, 0f)
+        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
+
+        if (hasError || isReleased || program == 0) return
+
+        synchronized(this) {
+            if (frameAvailable) {
+                surfaceTexture?.updateTexImage()
+                surfaceTexture?.getTransformMatrix(stMatrix)
+                frameAvailable = false
+                hasValidFrame = true
+            }
+        }
+
+        // Stay 100% transparent until the first real decoded video frame arrives
+        if (!hasValidFrame) return
+
+        GLES20.glUseProgram(program)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, textureId)
+        GLES20.glUniform1i(uTextureHandle, 0)
+        GLES20.glUniformMatrix4fv(uTexMatrixHandle, 1, false, stMatrix, 0)
+
+        vertexBuffer.position(0)
+        GLES20.glVertexAttribPointer(aPositionHandle, 2, GLES20.GL_FLOAT, false, 16, vertexBuffer)
+        GLES20.glEnableVertexAttribArray(aPositionHandle)
+
+        vertexBuffer.position(2)
+        GLES20.glVertexAttribPointer(aTexCoordHandle, 2, GLES20.GL_FLOAT, false, 16, vertexBuffer)
+        GLES20.glEnableVertexAttribArray(aTexCoordHandle)
+
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+
+        GLES20.glDisableVertexAttribArray(aPositionHandle)
+        GLES20.glDisableVertexAttribArray(aTexCoordHandle)
+    }
+
+    override fun onFrameAvailable(surfaceTexture: SurfaceTexture?) {
+        synchronized(this) {
+            frameAvailable = true
+        }
+        glSurfaceView.requestRender()
+    }
+
+    fun release() {
+        isReleased = true
+        try { mediaPlayer?.stop() } catch (_: Exception) {}
+        try { mediaPlayer?.release() } catch (_: Exception) {}
+        mediaPlayer = null
+        try { surface?.release() } catch (_: Exception) {}
+        surface = null
+        try { surfaceTexture?.release() } catch (_: Exception) {}
+        surfaceTexture = null
+    }
+
+    private fun createProgram(vertexSource: String, fragmentSource: String): Int {
+        val vertexShader = loadShader(GLES20.GL_VERTEX_SHADER, vertexSource)
+        val fragmentShader = loadShader(GLES20.GL_FRAGMENT_SHADER, fragmentSource)
+        return GLES20.glCreateProgram().also { prog ->
+            GLES20.glAttachShader(prog, vertexShader)
+            GLES20.glAttachShader(prog, fragmentShader)
+            GLES20.glLinkProgram(prog)
+        }
+    }
+
+    private fun loadShader(type: Int, source: String): Int {
+        return GLES20.glCreateShader(type).also { shader ->
+            GLES20.glShaderSource(shader, source)
+            GLES20.glCompileShader(shader)
+        }
+    }
+
+    companion object {
+        private const val VERTEX_SHADER = """
+            attribute vec4 aPosition;
+            attribute vec2 aTexCoord;
+            uniform mat4 uTexMatrix;
+            varying vec2 vTexCoord;
+            void main() {
+                gl_Position = aPosition;
+                vTexCoord = (uTexMatrix * vec4(aTexCoord, 0.0, 1.0)).xy;
+            }
+        """
+
+        private const val FRAGMENT_SHADER = """
+            #extension GL_OES_EGL_image_external : require
+            precision mediump float;
+            uniform samplerExternalOES uTexture;
+            varying vec2 vTexCoord;
+            void main() {
+                vec4 color = texture2D(uTexture, vTexCoord);
+                float maxRB = max(color.r, color.b);
+                float greenExcess = color.g - maxRB;
+
+                float isGreenBright = step(0.18, color.g);
+                float alpha = 1.0 - (smoothstep(0.08, 0.16, greenExcess) * isGreenBright);
+
+                if (alpha < 0.05) {
+                    discard;
+                }
+
+                float spillAmount = smoothstep(0.02, 0.10, greenExcess);
+                float despilledG = min(color.g, maxRB + 0.02);
+                vec3 cleanRgb = mix(color.rgb, vec3(color.r, despilledG, color.b), spillAmount);
+
+                gl_FragColor = vec4(cleanRgb * alpha, alpha);
+            }
+        """
+    }
+}
+
