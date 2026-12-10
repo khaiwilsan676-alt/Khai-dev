@@ -4607,6 +4607,7 @@ io.on("connection", (socket) => {
       const normalizedGiftType = String(giftType || "").trim().toLowerCase();
       // Preserve the legacy broadcast: this notification is luxury-gift only.
       if (normalizedGiftType.includes("luxury") ||
+          normalizedGiftName.includes("luxury") ||
           normalizedGiftName === "myalo princess" ||
           normalizedGiftName === "mysalo princess" ||
           normalizedGiftName === "dragon flames" ||
