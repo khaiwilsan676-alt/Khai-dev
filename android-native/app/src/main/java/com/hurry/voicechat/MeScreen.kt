@@ -378,7 +378,7 @@ fun MeScreen(onOpen: (String) -> Unit = {}, onPublicProfile: (RoomProfileUser) -
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().background(Color(0xFFF1F1F1)),
-        contentPadding = PaddingValues(bottom = 24.dp)
+        contentPadding = PaddingValues(bottom = 40.dp)
     ) {
         item {
             Column(
@@ -387,7 +387,7 @@ fun MeScreen(onOpen: (String) -> Unit = {}, onPublicProfile: (RoomProfileUser) -
                         listOf(Color(0xFF2563EB), Color(0xFFEFF6FF), Color(0xFFF1F1F1)),
                         startY = 0f, endY = 620f
                     )
-                ).padding(top = 72.dp, start = 16.dp, end = 16.dp, bottom = 16.dp)
+                ).padding(top = 64.dp, start = 16.dp, end = 16.dp, bottom = 16.dp)
             ) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
                     Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
@@ -469,7 +469,18 @@ fun MeScreen(onOpen: (String) -> Unit = {}, onPublicProfile: (RoomProfileUser) -
         }
 
         item {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            AsyncImage(
+                model = RAW_ME + "IMG_20261210_135925.png", null,
+                Modifier.fillMaxWidth().padding(horizontal = 13.5.dp).offset(y = (-26).dp).heightIn(min = 76.dp).clip(RoundedCornerShape(8.dp)).clickable { onOpen("SVIP") },
+                contentScale = ContentScale.Crop
+            )
+        }
+
+        item {
+            Row(
+                Modifier.fillMaxWidth().offset(y = (-48).dp).padding(horizontal = 12.dp).padding(bottom = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
                 Box(Modifier.weight(1f).height(56.dp).clip(RoundedCornerShape(8.dp)).clickable { onOpen("Coins") }) {
                     FeatureImage("file_00000000f26c81f88083bc494a0f229b.png", Modifier.fillMaxSize())
                 }
@@ -477,14 +488,6 @@ fun MeScreen(onOpen: (String) -> Unit = {}, onPublicProfile: (RoomProfileUser) -
                     FeatureImage("file_00000000fe848207abf557a118ff8a5b.png", Modifier.fillMaxSize())
                 }
             }
-        }
-
-        item {
-            AsyncImage(
-                model = RAW_ME + "IMG_20261210_135925.png", null,
-                Modifier.fillMaxWidth().padding(horizontal = 13.5.dp).offset(y = 4.dp).padding(bottom = 24.dp).heightIn(min = 76.dp).clip(RoundedCornerShape(8.dp)).clickable { onOpen("SVIP") },
-                contentScale = ContentScale.Crop
-            )
         }
 
         item {
@@ -498,13 +501,13 @@ fun MeScreen(onOpen: (String) -> Unit = {}, onPublicProfile: (RoomProfileUser) -
                         onOpen(label)
                     }
                 },
-                modifier = Modifier.offset(y = (-32).dp)
+                modifier = Modifier.offset(y = (-48).dp)
             )
         }
 
         item {
             val bottom = listOf("Language Setting", "Settings", "Customer Service", "Help & Feedback")
-            Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 0.dp, bottom = 2.dp).offset(y = (-11).dp).clip(RoundedCornerShape(6.dp)).background(Color.White)) {
+            Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 2.dp).offset(y = (-48).dp).clip(RoundedCornerShape(6.dp)).background(Color.White)) {
                 bottom.forEach { label ->
                     Row(
                         Modifier.fillMaxWidth().clickable { onOpen(label) }.padding(horizontal = 16.dp, vertical = 15.dp),
