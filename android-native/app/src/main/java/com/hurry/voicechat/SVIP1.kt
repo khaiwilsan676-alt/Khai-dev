@@ -8,6 +8,7 @@ import android.opengl.GLES20
 import android.opengl.GLSurfaceView
 import android.opengl.Matrix
 import android.view.Surface
+import android.view.View
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -28,6 +29,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -135,36 +137,42 @@ fun SVIP1Page(
                     modifier = Modifier
                         .fillMaxSize()
                         .statusBarsPadding()
-                        .padding(top = 104.dp, bottom = 12.dp)
+                        .padding(top = 84.dp, bottom = 12.dp)
                 ) {
-                    // Left SVIP1 Title (same style as reference image)
+                    // Left SVIP1 Title
                     Text(
                         text = "SVIP1",
                         style = TextStyle(
                             brush = Brush.verticalGradient(
                                 colors = listOf(
-                                    Color(0xFFFFF1D0),
-                                    Color(0xFFE7BA73),
-                                    Color(0xFFC58E43)
+                                    Color(0xFFFFF5DC),
+                                    Color(0xFFF3D18E),
+                                    Color(0xFFC58E43),
+                                    Color(0xFFE7C27B)
                                 )
                             ),
-                            fontSize = 33.sp,
+                            fontSize = 27.sp,
                             fontWeight = FontWeight.Bold,
                             fontStyle = FontStyle.Italic,
                             fontFamily = FontFamily.Serif,
-                            letterSpacing = 0.5.sp
+                            letterSpacing = 0.6.sp,
+                            shadow = Shadow(
+                                color = Color.Black.copy(alpha = 0.55f),
+                                offset = Offset(0f, 3f),
+                                blurRadius = 6f
+                            )
                         ),
                         modifier = Modifier
                             .align(Alignment.CenterStart)
-                            .padding(start = 24.dp, bottom = 18.dp)
+                            .padding(start = 24.dp, bottom = 14.dp)
                     )
 
-                    // Video ekdam RIGHT SIDE me + Zero-Blur Green Screen Removal
+                    // Right Side Video (Blank if failed/loading, never black)
                     Box(
                         modifier = Modifier
                             .align(Alignment.CenterEnd)
-                            .padding(end = 0.dp)
-                            .width(195.dp)
+                            .offset(x = (-16).dp, y = (-5).dp)
+                            .width(155.dp)
                             .aspectRatio(videoAspectRatio.coerceIn(0.65f, 1.5f))
                     ) {
                         ChromaKeySvipVideoPlayer(
@@ -181,22 +189,22 @@ fun SVIP1Page(
             // 2. UNLOCK REQUIREMENT LINE
             Text(
                 text = buildAnnotatedString {
-                    withStyle(SpanStyle(color = Color(0xFFD5DCE8))) {
-                        append("Unlock SVIP1  Required ")
+                    withStyle(SpanStyle(color = Color(0xFFDCE2EC))) {
+                        append("Unlock SVIP1 requires ")
                     }
                     withStyle(
                         SpanStyle(
-                            color = Color.White,
-                            fontWeight = FontWeight.SemiBold
+                            color = Color(0xFFD9B57A),
+                            fontWeight = FontWeight.Medium
                         )
                     ) {
                         append("500,000")
                     }
-                    withStyle(SpanStyle(color = Color(0xFFD5DCE8))) {
-                        append(" Points")
+                    withStyle(SpanStyle(color = Color(0xFFDCE2EC))) {
+                        append(" more points")
                     }
                 },
-                fontSize = 14.sp,
+                fontSize = 13.5.sp,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp, vertical = 6.dp)
@@ -204,7 +212,7 @@ fun SVIP1Page(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // 3. SVIP IDENTITY HEADER (Golden Laurel Branches + Title)
+            // 3. SVIP IDENTITY HEADER
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -216,8 +224,8 @@ fun SVIP1Page(
                 Spacer(modifier = Modifier.width(10.dp))
                 Text(
                     text = "SVIP Identity",
-                    color = Color(0xFFF6E1B5),
-                    fontSize = 17.sp,
+                    color = Color(0xFFD8B273),
+                    fontSize = 16.5.sp,
                     fontWeight = FontWeight.Medium,
                     letterSpacing = 0.3.sp
                 )
@@ -227,7 +235,7 @@ fun SVIP1Page(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // 4. SVIP IDENTITY EMPTY CARDS (Same 3-column grid as reference image, empty for now)
+            // 4. SVIP IDENTITY EMPTY CARDS (Exact 2nd image card styling, kept empty)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -249,7 +257,7 @@ fun SVIP1Page(
                     }
                 }
 
-                // Second Row of 3 Empty Cards (peeking above bottom bar just like screenshot)
+                // Second Row of 3 Empty Cards
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -265,7 +273,7 @@ fun SVIP1Page(
             }
         }
 
-        // 5. BOTTOM STICKY CARD (Same to Same as Image)
+        // 5. BOTTOM STICKY CARD (Exact 1st image design)
         SvipBottomRechargeCard(
             userName = userName,
             statusText = svipStatusText,
@@ -280,21 +288,28 @@ fun SVIP1Page(
 
 @Composable
 private fun EmptySvipIdentityCard(modifier: Modifier = Modifier) {
+    val shape = RoundedCornerShape(8.dp)
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
+            .clip(shape)
             .background(
                 Brush.verticalGradient(
                     colors = listOf(
-                        Color(0xFF101D3B),
-                        Color(0xFF0C162E)
+                        Color(0xFF103168),
+                        Color(0xFF0A2047),
+                        Color(0xFF061229)
                     )
                 )
             )
             .border(
                 width = 1.dp,
-                color = Color(0xFF233763).copy(alpha = 0.55f),
-                shape = RoundedCornerShape(12.dp)
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        Color(0xFF2E5792),
+                        Color(0xFF1A3663)
+                    )
+                ),
+                shape = shape
             )
     )
 }
@@ -307,26 +322,26 @@ private fun SvipBottomRechargeCard(
     onRechargeClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val cardShape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)
+    val cardShape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
 
     Box(
         modifier = modifier
             .clip(cardShape)
             .background(
                 Brush.horizontalGradient(
-                    colors = listOf(
-                        Color(0xFF2668C4),
-                        Color(0xFF1C4E99),
-                        Color(0xFF112957)
-                    )
+                    0.00f to Color(0xFF143C7E),
+                    0.35f to Color(0xFF1D62B8),
+                    0.55f to Color(0xFF216DC9),
+                    0.82f to Color(0xFF164894),
+                    1.00f to Color(0xFF10326D)
                 )
             )
             .border(
                 width = 1.dp,
-                brush = Brush.horizontalGradient(
+                brush = Brush.verticalGradient(
                     colors = listOf(
-                        Color(0xFF6CB2FF).copy(alpha = 0.55f),
-                        Color(0xFF2D599E).copy(alpha = 0.35f)
+                        Color(0xFF63ABFF).copy(alpha = 0.72f),
+                        Color(0xFF235296).copy(alpha = 0.25f)
                     )
                 ),
                 shape = cardShape
@@ -339,17 +354,17 @@ private fun SvipBottomRechargeCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            // Left Avatar + Name + Status
+            // Left Circular Avatar + Name + Status
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.weight(1f)
             ) {
                 Box(
                     modifier = Modifier
-                        .size(46.dp)
+                        .size(48.dp)
                         .clip(CircleShape)
                         .background(Color(0xFF16233B))
-                        .border(1.5.dp, Color.White.copy(alpha = 0.75f), CircleShape),
+                        .border(0.6.dp, Color.White.copy(alpha = 0.28f), CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
                     if (!avatarUrl.isNullOrBlank()) {
@@ -375,14 +390,14 @@ private fun SvipBottomRechargeCard(
                     Text(
                         text = userName,
                         color = Color.White,
-                        fontSize = 16.sp,
+                        fontSize = 17.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.Serif
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = statusText,
-                        color = Color(0xFFD2E2FA),
+                        color = Color(0xFFBDD6F7),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Normal
                     )
@@ -391,16 +406,16 @@ private fun SvipBottomRechargeCard(
 
             Spacer(modifier = Modifier.width(12.dp))
 
-            // Right Golden Pill Recharge Button
+            // Right Warm Yellow-Gold Pill Recharge Button
             Box(
                 modifier = Modifier
-                    .height(38.dp)
+                    .height(40.dp)
                     .clip(RoundedCornerShape(50))
                     .background(
                         Brush.horizontalGradient(
                             colors = listOf(
-                                Color(0xFFF6D794),
-                                Color(0xFFE7BC68)
+                                Color(0xFFFFDF5D),
+                                Color(0xFFF6C844)
                             )
                         )
                     )
@@ -410,8 +425,8 @@ private fun SvipBottomRechargeCard(
             ) {
                 Text(
                     text = "Recharge",
-                    color = Color(0xFF2B1E08),
-                    fontSize = 14.sp,
+                    color = Color(0xFF5A3E06),
+                    fontSize = 14.5.sp,
                     fontWeight = FontWeight.SemiBold
                 )
             }
@@ -421,39 +436,54 @@ private fun SvipBottomRechargeCard(
 
 @Composable
 private fun GoldenLaurelBranch(isRightSide: Boolean) {
-    val leafGold = Color(0xFFCFA356)
-    Canvas(modifier = Modifier.size(width = 24.dp, height = 18.dp)) {
+    val leafGold = Color(0xFFD3AC6B)
+    val leafHighlight = Color(0xFFEBD09E)
+    Canvas(modifier = Modifier.size(width = 28.dp, height = 22.dp)) {
         val dir = if (isRightSide) -1f else 1f
         val startX = if (isRightSide) size.width * 0.85f else size.width * 0.15f
 
-        // Curved stem
         val stem = Path().apply {
-            moveTo(startX, size.height * 0.15f)
+            moveTo(startX, size.height * 0.10f)
             quadraticTo(
-                startX + dir * size.width * 0.15f,
+                startX + dir * size.width * 0.12f,
                 size.height * 0.65f,
-                startX + dir * size.width * 0.65f,
-                size.height * 0.88f
+                startX + dir * size.width * 0.72f,
+                size.height * 0.90f
             )
         }
         drawPath(
             path = stem,
             color = leafGold,
-            style = Stroke(width = 1.4.dp.toPx(), cap = StrokeCap.Round)
+            style = Stroke(width = 1.2.dp.toPx(), cap = StrokeCap.Round)
         )
 
-        // Small wheat/laurel leaves along stem
-        val leafOffsets = listOf(
-            Offset(startX + dir * size.width * 0.12f, size.height * 0.25f) to -35f * dir,
-            Offset(startX + dir * size.width * 0.22f, size.height * 0.50f) to -45f * dir,
-            Offset(startX + dir * size.width * 0.42f, size.height * 0.72f) to -55f * dir
+        val outerLeaves = listOf(
+            Offset(startX + dir * size.width * 0.04f, size.height * 0.24f) to -22f * dir,
+            Offset(startX + dir * size.width * 0.10f, size.height * 0.48f) to -36f * dir,
+            Offset(startX + dir * size.width * 0.24f, size.height * 0.70f) to -52f * dir,
+            Offset(startX + dir * size.width * 0.46f, size.height * 0.86f) to -68f * dir
         )
-        leafOffsets.forEach { (pos, angle) ->
+        outerLeaves.forEach { (pos, angle) ->
             rotate(degrees = angle, pivot = pos) {
                 drawOval(
                     color = leafGold,
-                    topLeft = Offset(pos.x - 2.2.dp.toPx(), pos.y - 4.2.dp.toPx()),
-                    size = Size(4.4.dp.toPx(), 8.4.dp.toPx())
+                    topLeft = Offset(pos.x - 1.8.dp.toPx(), pos.y - 3.6.dp.toPx()),
+                    size = Size(3.6.dp.toPx(), 7.2.dp.toPx())
+                )
+            }
+        }
+
+        val innerLeaves = listOf(
+            Offset(startX + dir * size.width * 0.18f, size.height * 0.22f) to 18f * dir,
+            Offset(startX + dir * size.width * 0.26f, size.height * 0.44f) to 6f * dir,
+            Offset(startX + dir * size.width * 0.42f, size.height * 0.64f) to -12f * dir
+        )
+        innerLeaves.forEach { (pos, angle) ->
+            rotate(degrees = angle, pivot = pos) {
+                drawOval(
+                    color = leafHighlight,
+                    topLeft = Offset(pos.x - 1.6.dp.toPx(), pos.y - 3.2.dp.toPx()),
+                    size = Size(3.2.dp.toPx(), 6.4.dp.toPx())
                 )
             }
         }
@@ -473,30 +503,29 @@ private fun SvipTopHeader(
     val iconGold = Color(0xFFF3E2C3)
     val activeTabGold = Color(0xFFFBE2B8)
     val indicatorGold = Color(0xFFF0B975)
-    val inactiveTabColor = Color(0xFFD6DAE2).copy(alpha = 0.80f)
+    val inactiveTabColor = Color(0xFFD6DAE2).copy(alpha = 0.82f)
     val buttonBg = Color(0xFF141821).copy(alpha = 0.72f)
-    val buttonBorder = Color.White.copy(alpha = 0.16f)
+    val buttonBorder = Color.White.copy(alpha = 0.20f)
+    val buttonShape = RoundedCornerShape(8.dp)
 
     Column(modifier = modifier) {
-        // Row 1: Back box | SVIP Title | ? box + Sliders icon
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 8.dp)
-                .height(42.dp)
+                .padding(horizontal = 12.dp, vertical = 4.dp)
+                .height(34.dp)
         ) {
-            // Left Back Button (<)
             Box(
                 modifier = Modifier
                     .align(Alignment.CenterStart)
-                    .size(38.dp)
-                    .clip(RoundedCornerShape(10.dp))
+                    .size(30.dp)
+                    .clip(buttonShape)
                     .background(buttonBg)
-                    .border(1.dp, buttonBorder, RoundedCornerShape(10.dp))
+                    .border(0.8.dp, buttonBorder, buttonShape)
                     .clickable { onBack() },
                 contentAlignment = Alignment.Center
             ) {
-                Canvas(modifier = Modifier.size(16.dp)) {
+                Canvas(modifier = Modifier.size(13.dp)) {
                     val path = Path().apply {
                         moveTo(size.width * 0.65f, size.height * 0.12f)
                         lineTo(size.width * 0.25f, size.height * 0.50f)
@@ -506,7 +535,7 @@ private fun SvipTopHeader(
                         path = path,
                         color = iconGold,
                         style = Stroke(
-                            width = 2.2.dp.toPx(),
+                            width = 1.9.dp.toPx(),
                             cap = StrokeCap.Round,
                             join = StrokeJoin.Round
                         )
@@ -514,51 +543,49 @@ private fun SvipTopHeader(
                 }
             }
 
-            // Center SVIP Title
             Text(
                 text = "SVIP",
                 color = Color.White,
-                fontSize = 21.sp,
+                fontSize = 18.sp,
                 fontWeight = FontWeight.Medium,
-                letterSpacing = 0.5.sp,
+                letterSpacing = 0.4.sp,
                 modifier = Modifier.align(Alignment.Center)
             )
 
-            // Right Buttons (? box + Sliders icon)
             Row(
                 modifier = Modifier.align(Alignment.CenterEnd),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Box(
                     modifier = Modifier
-                        .size(38.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .size(30.dp)
+                        .clip(buttonShape)
                         .background(buttonBg)
-                        .border(1.dp, buttonBorder, RoundedCornerShape(10.dp))
+                        .border(0.8.dp, buttonBorder, buttonShape)
                         .clickable { onHelpClick() },
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = "?",
                         color = iconGold,
-                        fontSize = 20.sp,
+                        fontSize = 16.sp,
                         fontWeight = FontWeight.SemiBold
                     )
                 }
 
                 Box(
                     modifier = Modifier
-                        .size(32.dp)
+                        .size(26.dp)
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null
                         ) { onFilterClick() },
                     contentAlignment = Alignment.Center
                 ) {
-                    Canvas(modifier = Modifier.size(24.dp)) {
-                        val strokeW = 2.3.dp.toPx()
-                        val knobHalfH = 3.2.dp.toPx()
+                    Canvas(modifier = Modifier.size(19.dp)) {
+                        val strokeW = 1.9.dp.toPx()
+                        val knobHalfH = 2.6.dp.toPx()
 
                         val y1 = size.height * 0.20f
                         val y2 = size.height * 0.50f
@@ -580,15 +607,14 @@ private fun SvipTopHeader(
             }
         }
 
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(6.dp))
 
-        // Row 2: SVIP1 - SVIP6 Horizontal Tabs
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(24.dp),
+                .padding(horizontal = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(18.dp),
             verticalAlignment = Alignment.Top
         ) {
             tabs.forEachIndexed { index, title ->
@@ -603,20 +629,20 @@ private fun SvipTopHeader(
                     Text(
                         text = title,
                         color = if (isSelected) activeTabGold else inactiveTabColor,
-                        fontSize = 16.sp,
+                        fontSize = 13.5.sp,
                         fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
                     )
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(4.dp))
                     if (isSelected) {
                         Box(
                             modifier = Modifier
-                                .width(18.dp)
-                                .height(3.5.dp)
+                                .width(14.dp)
+                                .height(3.dp)
                                 .clip(RoundedCornerShape(50))
                                 .background(indicatorGold)
                         )
                     } else {
-                        Spacer(modifier = Modifier.height(3.5.dp))
+                        Spacer(modifier = Modifier.height(3.dp))
                     }
                 }
             }
@@ -628,6 +654,7 @@ private fun SvipTopHeader(
  * Real-time OpenGL ES 2.0 Chroma Key Video Player:
  * - Looping & muted
  * - Green screen background cleanly removed with ZERO blur
+ * - Stays completely blank/transparent (NEVER black) while loading or if video fails to load
  */
 @Composable
 private fun ChromaKeySvipVideoPlayer(
@@ -648,6 +675,8 @@ private fun ChromaKeySvipVideoPlayer(
         modifier = modifier,
         factory = { context ->
             GLSurfaceView(context).apply {
+                // Keep invisible until the first valid frame renders, so black box never appears
+                visibility = View.INVISIBLE
                 setEGLContextClientVersion(2)
                 setEGLConfigChooser(8, 8, 8, 8, 16, 0)
                 holder.setFormat(PixelFormat.TRANSLUCENT)
@@ -656,7 +685,19 @@ private fun ChromaKeySvipVideoPlayer(
                 val renderer = SvipChromaKeyGlRenderer(
                     videoUrl = videoUrl,
                     glSurfaceView = this,
-                    onAspectRatioReady = onAspectRatioReady
+                    onAspectRatioReady = onAspectRatioReady,
+                    onFirstFrameRendered = {
+                        post {
+                            if (visibility != View.GONE) {
+                                visibility = View.VISIBLE
+                            }
+                        }
+                    },
+                    onVideoError = {
+                        post {
+                            visibility = View.GONE
+                        }
+                    }
                 )
                 rendererHolder.value = renderer
                 setRenderer(renderer)
@@ -669,7 +710,9 @@ private fun ChromaKeySvipVideoPlayer(
 private class SvipChromaKeyGlRenderer(
     private val videoUrl: String,
     private val glSurfaceView: GLSurfaceView,
-    private val onAspectRatioReady: (Float) -> Unit
+    private val onAspectRatioReady: (Float) -> Unit,
+    private val onFirstFrameRendered: () -> Unit,
+    private val onVideoError: () -> Unit
 ) : GLSurfaceView.Renderer, SurfaceTexture.OnFrameAvailableListener {
 
     private var program = 0
@@ -686,6 +729,12 @@ private class SvipChromaKeyGlRenderer(
     private val stMatrix = FloatArray(16)
     @Volatile
     private var frameAvailable = false
+    @Volatile
+    private var hasValidFrame = false
+    @Volatile
+    private var firstFrameNotified = false
+    @Volatile
+    private var hasError = false
     @Volatile
     private var isReleased = false
 
@@ -751,14 +800,21 @@ private class SvipChromaKeyGlRenderer(
                     }
                 }
                 setOnPreparedListener { player ->
-                    if (!isReleased) {
+                    if (!isReleased && !hasError) {
                         player.start()
                     }
+                }
+                setOnErrorListener { _, _, _ ->
+                    hasError = true
+                    onVideoError()
+                    true
                 }
                 prepareAsync()
             }
             mediaPlayer = mp
         } catch (_: Exception) {
+            hasError = true
+            onVideoError()
         }
     }
 
@@ -767,18 +823,22 @@ private class SvipChromaKeyGlRenderer(
     }
 
     override fun onDrawFrame(gl: GL10?) {
+        GLES20.glClearColor(0f, 0f, 0f, 0f)
+        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
+
+        if (hasError || isReleased || program == 0) return
+
         synchronized(this) {
             if (frameAvailable) {
                 surfaceTexture?.updateTexImage()
                 surfaceTexture?.getTransformMatrix(stMatrix)
                 frameAvailable = false
+                hasValidFrame = true
             }
         }
 
-        GLES20.glClearColor(0f, 0f, 0f, 0f)
-        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
-
-        if (program == 0) return
+        // Do not draw until at least one actual decoded video frame is ready
+        if (!hasValidFrame) return
 
         GLES20.glUseProgram(program)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
@@ -798,6 +858,11 @@ private class SvipChromaKeyGlRenderer(
 
         GLES20.glDisableVertexAttribArray(aPositionHandle)
         GLES20.glDisableVertexAttribArray(aTexCoordHandle)
+
+        if (!firstFrameNotified) {
+            firstFrameNotified = true
+            onFirstFrameRendered()
+        }
     }
 
     override fun onFrameAvailable(surfaceTexture: SurfaceTexture?) {
