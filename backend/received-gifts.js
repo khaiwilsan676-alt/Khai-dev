@@ -37,7 +37,8 @@ function attachReceivedGiftsToUsers(users, records) {
   return users.map((user) => {
     const identities = [
       user?.uid, user?.id, user?.appLongId, user?.accountId,
-      user?.accountNumber, user?.displayUserNumber
+      user?.accountNumber, user?.displayUserNumber, user?.displayAccountNumber,
+      user?.["Account Number"], user?.["Account ID"]
     ].map((value) => String(value || "").trim()).filter(Boolean);
     const seenRecords = new Set();
     const totalsByImage = new Map();
