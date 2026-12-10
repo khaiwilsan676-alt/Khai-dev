@@ -410,7 +410,7 @@ fun PublicProfileScreen(
     var cachedProfile by remember(profileCacheKeys) {
         mutableStateOf(
             profileCacheKey.takeIf { it.isNotBlank() }?.let { key ->
-                runCatching { publicProfileSnapshotPrefs.getString("profile:$key", null)?.let(::JSONObject) }.getOrNull()
+                runCatching { publicProfileSnapshotPrefs.getString("profile:$key", null)?.let { JSONObject(it) } }.getOrNull()
             }
         )
     }
