@@ -398,6 +398,14 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
             }.getOrDefault(HurryTab.HOME)
         )
     }
+    // Persist every root-tab transition, including transitions caused by Back,
+    // kick/access handling, and deep-page navigation (not only bottom-nav taps).
+    // This keeps the next process launch aligned with the last screen actually shown.
+    LaunchedEffect(userId, tab) {
+        if (userId.isNotBlank()) {
+            authPrefs.edit().putString("last_root_tab_$userId", tab.name).apply()
+        }
+    }
     // Do not mount heavy tab trees until the user first opens them. Once visited,
     // keep them composed so their scroll position and live state survive tab switches.
     var messageTabVisited by remember(userId) { mutableStateOf(tab == HurryTab.MESSAGE) }
