@@ -942,7 +942,7 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
                                 "Store" -> StorePage(onBack = { openedMePage = null }, userId = authPrefs.getString("accountId", userId).orEmpty().ifBlank { userId }, isActive = tab == HurryTab.ME && openedMePage == "Store")
                                 "Bag" -> StorePage(onBack = { openedMePage = null }, initialView = "bag", userId = authPrefs.getString("accountId", userId).orEmpty().ifBlank { userId }, isActive = tab == HurryTab.ME && openedMePage == "Bag")
                                 "Seller Center" -> retainedSellerCenterContent()
-                                "SVIP" -> SvipPage(onBack = { openedMePage = null })
+                                "SVIP" -> SVIP1Page(onBack = { openedMePage = null })
                                 "Language Setting" -> LanguagePage(selectedLanguage = languageCode, onLanguageSelected = { code -> languageCode = code; languagePrefs.edit().putString("appLanguage", code).apply() }, onBack = { openedMePage = null })
                                 "Settings" -> SettingsPage(languageCode = languageCode, onBack = { openedMePage = null }, onLogout = {
                                     // Fully end the previous Firebase session and clear cached auth identity.
