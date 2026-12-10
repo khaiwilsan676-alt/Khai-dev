@@ -282,7 +282,8 @@ const latestGameRoundResults = { wildparty: null, dragonbattle: null };
 const memoryRoundWinners = {
   fruitparty: { round: -1, winners: [] },
   wildparty: { round: -1, winners: [] },
-  dragonbattle: { round: -1, winners: [] }
+  dragonbattle: { round: -1, winners: [] },
+  lucky777: { round: -1, winners: [] }
 };
 
 // Serialize each Dragon Battle round write so a page refresh cannot read before save completes.
@@ -3681,24 +3682,6 @@ io.on("connection", (socket) => {
       profile?.avatar || payload.avatar || payload.photo || payload.image ||
       payload.photoUrl || payload.photoURL || payload.profilePhoto || "/default-avatar.png"
     ).trim() || "/default-avatar.png";
-    if ((gameName === "wildparty" || gameName === "dragonbattle") && win >= 5000000) {
-      const notificationKey = `${gameName}:${round}:${identity || name}`;
-      if (!sentBigWinNotifications.has(notificationKey)) {
-        sentBigWinNotifications.set(notificationKey, Date.now());
-        while (sentBigWinNotifications.size > 5000) {
-          sentBigWinNotifications.delete(sentBigWinNotifications.keys().next().value);
-        }
-        io.emit("zyora_game_big_win_notification", {
-          id: notificationKey,
-          game: gameName,
-          name,
-          avatar,
-          win,
-          video: "gemini_generated_video_87dc00f7~2.mp4",
-          timestamp: Date.now()
-        });
-      }
-    }
     const userKey = identity || `${name.toLowerCase()}|${avatar}`;
     const redisKey = `game:winners:${gameName}:${round}`;
 
@@ -3727,6 +3710,22 @@ io.on("connection", (socket) => {
       }
       winners.sort((a, b) => Number(b.win || 0) - Number(a.win || 0));
       winners = winners.slice(0, 3);
+
+      // Broadcast the actual current Top 1; no fixed 5M threshold.
+      const topWinner = winners[0];
+      if (topWinner) {
+        const notificationKey = gameName + ":" + round + ":top1:" + (topWinner.userKey || topWinner.name) + ":" + topWinner.win;
+        if (!sentBigWinNotifications.has(notificationKey)) {
+          sentBigWinNotifications.set(notificationKey, Date.now());
+          while (sentBigWinNotifications.size > 5000) sentBigWinNotifications.delete(sentBigWinNotifications.keys().next().value);
+          io.emit("zyora_game_big_win_notification", {
+            id: notificationKey, game: gameName,
+            name: topWinner.name || name, avatar: topWinner.avatar || avatar,
+            win: Number(topWinner.win) || 0,
+            video: "gemini_generated_video_87dc00f7~2.mp4", timestamp: Date.now()
+          });
+        }
+      }
 
       memoryRoundWinners[gameName] = { round, winners };
       if (redis) {
@@ -3767,7 +3766,38 @@ io.on("connection", (socket) => {
 
   socket.on("fruitparty_winner_update", payload => queueGameWinnerUpdate("fruitparty", payload));
   socket.on("wildparty_winner_update", payload => queueGameWinnerUpdate("wildparty", payload));
+  socket.on("lucky777_winner_update", payload => queueGameWinnerUpdate("lucky777", payload));
 
+  socket.on("lucky777_top_winners_request", async (payload = {}) => {
+    const round = Number(payload.round || 0);
+    if (!Number.isSafeInteger(round) || round <= 0) return;
+    const queueKey = `lucky777:${round}`;
+    const pendingWrite = gameWinnerWrites.get(queueKey);
+    if (pendingWrite) await pendingWrite;
+    let winners = [];
+    try {
+      if (redis) {
+        const stored = await redis.get(`game:winners:lucky777:${round}`);
+        if (Array.isArray(stored)) winners = stored;
+        else if (typeof stored === "string" && stored) { try { winners = JSON.parse(stored); } catch { winners = []; } }
+      }
+    } catch (error) { console.warn("Could not load Lucky 777 winners:", error.message); }
+    if (!Array.isArray(winners) || !winners.length) {
+      const cached = memoryRoundWinners.lucky777;
+      winners = cached.round === round ? [...cached.winners] : [];
+    }
+    const uniqueWinners = new Map();
+    for (const winner of winners) {
+      const userKey = String(winner?.userKey || winner?.key || "").trim();
+      const win = Number(winner?.win || 0);
+      if (!userKey || !Number.isFinite(win) || win <= 0) continue;
+      const previous = uniqueWinners.get(userKey);
+      if (!previous || win > Number(previous.win || 0)) uniqueWinners.set(userKey, { ...winner, userKey, win, name: String(winner.name || "User"), avatar: String(winner.avatar || "/default-avatar.png") });
+    }
+    const publicWinners = [...uniqueWinners.values()].sort((a, b) => Number(b.win || 0) - Number(a.win || 0)).slice(0, 3).map(({ userKey: _key, key: _legacyKey, ...winner }) => winner);
+    socket.emit("lucky777_top_winners", publicWinners);
+    socket.emit("lucky777_top_winners_v2", { round, winners: publicWinners });
+  });
   socket.on("wildparty_top_winners_request", async (payload = {}) => {
     const round = Number(payload.round || 0);
     if (!Number.isSafeInteger(round) || round <= 0) return;
