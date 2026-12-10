@@ -391,12 +391,20 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
             }
         }
     }
-    var tab by remember { mutableStateOf(HurryTab.HOME) }
+    var tab by remember(userId) {
+        mutableStateOf(
+            runCatching {
+                HurryTab.valueOf(authPrefs.getString("last_root_tab_$userId", HurryTab.HOME.name) ?: HurryTab.HOME.name)
+            }.getOrDefault(HurryTab.HOME)
+        )
+    }
     // Do not mount heavy tab trees until the user first opens them. Once visited,
     // keep them composed so their scroll position and live state survive tab switches.
     var messageTabVisited by remember { mutableStateOf(false) }
     var meTabVisited by remember { mutableStateOf(false) }
-    var discoverPage by rememberSaveable { mutableStateOf(false) }
+    var discoverPage by remember(userId) {
+        mutableStateOf(authPrefs.getBoolean("last_discover_page_$userId", false))
+    }
     val messageIdentity = remember(userId) {
         authPrefs.getString("accountId", "").orEmpty().ifBlank {
             context.getSharedPreferences("hurry_user", android.content.Context.MODE_PRIVATE).let { messagePrefs ->
@@ -422,7 +430,9 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
         unreadMessageCount = totalUnread
         onDispose { unreadPrefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
-    var homeMine by remember { mutableStateOf(false) }
+    var homeMine by remember(userId) {
+        mutableStateOf(authPrefs.getBoolean("last_home_mine_$userId", false))
+    }
     var keptRoom by rememberSaveable(
         stateSaver = Saver<HurryRoom?, List<String>>(
             save = { room ->
@@ -799,9 +809,16 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
                                 languageCode = languageCode,
                                 selectedTab = tab,
                                 unreadMessageCount = unreadMessageCount,
-                                onDiscover = { discoverPage = true },
+                                onDiscover = {
+                                    discoverPage = true
+                                    authPrefs.edit().putBoolean("last_discover_page_$userId", true).apply()
+                                },
                                 onTabSelected = { selected ->
                                     discoverPage = false
+                                    authPrefs.edit()
+                                        .putString("last_root_tab_$userId", selected.name)
+                                        .putBoolean("last_discover_page_$userId", false)
+                                        .apply()
                                     if (selected == HurryTab.MESSAGE) {
                                         ZyoraMessageBannerState.current = null
                                         unreadMessageCount = unreadPrefs.getInt("unread_$messageIdentity", 0).coerceAtLeast(0)
@@ -811,8 +828,14 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
                                     tab = selected
                                 },
                                 onRoom = { tryOpenRoom(it) },
-                                onMine = { homeMine = true },
-                                onPopular = { homeMine = false },
+                                onMine = {
+                                    homeMine = true
+                                    authPrefs.edit().putBoolean("last_home_mine_$userId", true).apply()
+                                },
+                                onPopular = {
+                                    homeMine = false
+                                    authPrefs.edit().putBoolean("last_home_mine_$userId", false).apply()
+                                },
                                 onLeaderboard = { openedLeaderboard = it },
                                 onInviteFriends = { openedInvite = true },
                                 onSearch = { openedSearch = true },
