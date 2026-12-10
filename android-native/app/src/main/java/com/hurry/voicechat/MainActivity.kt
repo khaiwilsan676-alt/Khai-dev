@@ -400,8 +400,8 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
     }
     // Do not mount heavy tab trees until the user first opens them. Once visited,
     // keep them composed so their scroll position and live state survive tab switches.
-    var messageTabVisited by remember { mutableStateOf(false) }
-    var meTabVisited by remember { mutableStateOf(false) }
+    var messageTabVisited by remember(userId) { mutableStateOf(tab == HurryTab.MESSAGE) }
+    var meTabVisited by remember(userId) { mutableStateOf(tab == HurryTab.ME) }
     var discoverPage by remember(userId) {
         mutableStateOf(authPrefs.getBoolean("last_discover_page_$userId", false))
     }
