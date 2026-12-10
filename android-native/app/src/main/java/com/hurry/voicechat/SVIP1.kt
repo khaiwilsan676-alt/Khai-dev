@@ -180,8 +180,8 @@ fun SVIP1Page(
                     Box(
                         modifier = Modifier
                             .align(Alignment.CenterEnd)
-                            .offset(x = (-16).dp, y = (-5).dp)
-                            .width(155.dp)
+                            .offset(x = (-24).dp, y = (-10).dp)
+                            .width(163.dp)
                             .aspectRatio(videoAspectRatio.coerceIn(0.65f, 1.5f))
                     ) {
                         ChromaKeySvipVideoPlayer(
@@ -299,9 +299,9 @@ fun SVIP1Page(
 }
 
 /**
- * Realistic Full-Screen Blue Fire Border & Corner Aura:
- * - Uses hardware-accelerated AGSL RuntimeShader (domain-warped FBM fire + embers) on Android 13+
- * - Includes smooth multi-layered procedural Canvas fire fallback for older Android versions
+ * Realistic Raging Smoky & Wispy Blue Fire Border & Corner Aura:
+ * - Uses hardware-accelerated AGSL RuntimeShader (2-stage domain-warped billowing smoke + ridged fire tendrils + crackling hot core + sparks) on Android 13+
+ * - Includes organic multi-layered smoky plume & ragged flame fallback for older Android versions
  * - Touch pass-through (zero click interference) & 100% transparent center
  */
 @Composable
@@ -369,108 +369,158 @@ private fun CanvasFallbackBlueFireOverlay(
         val h = size.height
         if (w <= 0f || h <= 0f) return@Canvas
 
-        val edgeDepth = (w * 0.115f).coerceIn(28.dp.toPx(), 48.dp.toPx())
+        val maxFlameReach = (w * 0.145f).coerceIn(38.dp.toPx(), 64.dp.toPx())
 
-        // Ambient blue glow along all 4 edges
-        drawRect(
+        // 1. Billowing smoky blue fire puffs along Left & Right edges (breaks up straight border)
+        val sidePuffs = 26
+        for (i in 0 until sidePuffs) {
+            val phaseL = ((i / sidePuffs.toFloat()) - t * 0.18f % 1f + 1f) % 1f
+            val yL = phaseL * h
+            val surgeL = (sin(i * 2.3f + t * 4.5f) * 0.5f + 0.5f)
+            val radL = maxFlameReach * (0.42f + 0.55f * surgeL * surgeL)
+            val cxL = radL * (0.18f + 0.28f * surgeL)
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        Color(0xFF4CE0FF).copy(alpha = 0.42f),
+                        Color(0xFF0E68FF).copy(alpha = 0.24f),
+                        Color.Transparent
+                    ),
+                    center = Offset(cxL, yL),
+                    radius = radL
+                ),
+                radius = radL,
+                center = Offset(cxL, yL)
+            )
+
+            val phaseR = ((i / sidePuffs.toFloat() + 0.37f) - t * 0.20f % 1f + 1f) % 1f
+            val yR = phaseR * h
+            val surgeR = (cos(i * 2.7f + t * 4.8f) * 0.5f + 0.5f)
+            val radR = maxFlameReach * (0.42f + 0.55f * surgeR * surgeR)
+            val cxR = w - radR * (0.18f + 0.28f * surgeR)
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        Color(0xFF4CE0FF).copy(alpha = 0.42f),
+                        Color(0xFF0E68FF).copy(alpha = 0.24f),
+                        Color.Transparent
+                    ),
+                    center = Offset(cxR, yR),
+                    radius = radR
+                ),
+                radius = radR,
+                center = Offset(cxR, yR)
+            )
+        }
+
+        // 2. Billowing smoky blue puffs across Top edge & Top Corners
+        val topPuffs = 14
+        for (i in 0..topPuffs) {
+            val frac = i / topPuffs.toFloat()
+            val x = frac * w + sin(t * 2.4f + i * 1.9f) * 10.dp.toPx()
+            val cornerBoost = if (frac < 0.16f || frac > 0.84f) 1.35f else 1f
+            val surge = (sin(i * 3.1f - t * 4.2f) * 0.5f + 0.5f)
+            val rad = maxFlameReach * (0.38f + 0.52f * surge * surge) * cornerBoost
+            val cy = rad * (0.16f + 0.24f * surge)
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        Color(0xFF5CE6FF).copy(alpha = 0.46f),
+                        Color(0xFF0E68FF).copy(alpha = 0.26f),
+                        Color.Transparent
+                    ),
+                    center = Offset(x, cy),
+                    radius = rad
+                ),
+                radius = rad,
+                center = Offset(x, cy)
+            )
+        }
+
+        // 3. Sharp ragged curling flame tongues + crackling white-cyan hot filaments
+        val segments = 68
+
+        fun buildSideFlamePath(isRight: Boolean, reachScale: Float, timeMul: Float, seed: Float): Path {
+            return Path().apply {
+                moveTo(if (isRight) w else 0f, 0f)
+                for (i in 0..segments) {
+                    val frac = i / segments.toFloat()
+                    val y = frac * h
+                    val n1 = sin(frac * 29f + t * 5.8f * timeMul + seed)
+                    val n2 = cos(frac * 57f + t * 9.1f * timeMul + seed * 1.7f)
+                    val n3 = sin(frac * 13f + t * 3.2f * timeMul - seed * 0.8f)
+                    val combined = ((n1 * 0.46f + n2 * 0.34f + n3 * 0.20f) * 0.5f + 0.5f)
+                    val spiky = combined * combined * (0.45f + 0.85f * combined)
+                    val topCornerBoost = if (frac < 0.10f) 1.35f else 1f
+                    val inset = maxFlameReach * reachScale * (0.14f + 0.96f * spiky) * topCornerBoost
+                    val x = if (isRight) w - inset else inset
+                    lineTo(x, y)
+                }
+                lineTo(if (isRight) w else 0f, h)
+                close()
+            }
+        }
+
+        // Outer turbulent electric blue flame tongues
+        drawPath(
+            path = buildSideFlamePath(false, 0.92f, 1.0f, 0.3f),
             brush = Brush.horizontalGradient(
-                0.00f to Color(0xFF3CC8FF).copy(alpha = 0.65f),
-                0.35f to Color(0xFF0E68FF).copy(alpha = 0.34f),
+                0.00f to Color(0xFF66EEFF).copy(alpha = 0.72f),
+                0.38f to Color(0xFF147BFF).copy(alpha = 0.52f),
+                0.76f to Color(0xFF0A3CC8).copy(alpha = 0.24f),
                 1.00f to Color.Transparent,
                 startX = 0f,
-                endX = edgeDepth * 1.45f
-            ),
-            size = Size(edgeDepth * 1.45f, h)
+                endX = maxFlameReach * 1.15f
+            )
         )
-        drawRect(
+        drawPath(
+            path = buildSideFlamePath(true, 0.92f, 1.05f, 2.4f),
             brush = Brush.horizontalGradient(
                 0.00f to Color.Transparent,
-                0.65f to Color(0xFF0E68FF).copy(alpha = 0.34f),
-                1.00f to Color(0xFF3CC8FF).copy(alpha = 0.65f),
-                startX = w - edgeDepth * 1.45f,
+                0.24f to Color(0xFF0A3CC8).copy(alpha = 0.24f),
+                0.62f to Color(0xFF147BFF).copy(alpha = 0.52f),
+                1.00f to Color(0xFF66EEFF).copy(alpha = 0.72f),
+                startX = w - maxFlameReach * 1.15f,
                 endX = w
-            ),
-            topLeft = Offset(w - edgeDepth * 1.45f, 0f),
-            size = Size(edgeDepth * 1.45f, h)
-        )
-        drawRect(
-            brush = Brush.verticalGradient(
-                0.00f to Color(0xFF3CC8FF).copy(alpha = 0.68f),
-                0.38f to Color(0xFF0E68FF).copy(alpha = 0.34f),
-                1.00f to Color.Transparent,
-                startY = 0f,
-                endY = edgeDepth * 1.35f
-            ),
-            size = Size(w, edgeDepth * 1.35f)
-        )
-
-        // Procedural flickering left & right flame ribbons
-        val segments = 46
-        val leftOuter = Path().apply {
-            moveTo(0f, 0f)
-            for (i in 0..segments) {
-                val frac = i / segments.toFloat()
-                val y = frac * h
-                val wave = sin(frac * 24f + t * 5.2f) * 0.42f +
-                    cos(frac * 43f + t * 7.8f) * 0.30f +
-                    sin(frac * 13f + t * 3.1f) * 0.28f
-                val cornerFlare = if (frac < 0.08f || frac > 0.92f) 1.35f else 1f
-                val x = (edgeDepth * (0.48f + 0.34f * (wave * 0.5f + 0.5f)) * cornerFlare)
-                lineTo(x, y)
-            }
-            lineTo(0f, h)
-            close()
-        }
-        drawPath(
-            path = leftOuter,
-            brush = Brush.horizontalGradient(
-                0.00f to Color(0xFFE5FAFF).copy(alpha = 0.85f),
-                0.28f to Color(0xFF42D4FF).copy(alpha = 0.68f),
-                0.68f to Color(0xFF1064FF).copy(alpha = 0.36f),
-                1.00f to Color.Transparent,
-                startX = 0f,
-                endX = edgeDepth * 1.25f
             )
         )
 
-        val rightOuter = Path().apply {
-            moveTo(w, 0f)
-            for (i in 0..segments) {
-                val frac = i / segments.toFloat()
-                val y = frac * h
-                val wave = sin(frac * 26f + t * 5.6f + 1.7f) * 0.42f +
-                    cos(frac * 41f + t * 7.4f + 0.8f) * 0.30f +
-                    sin(frac * 14f + t * 3.4f) * 0.28f
-                val cornerFlare = if (frac < 0.08f || frac > 0.92f) 1.35f else 1f
-                val x = w - (edgeDepth * (0.48f + 0.34f * (wave * 0.5f + 0.5f)) * cornerFlare)
-                lineTo(x, y)
-            }
-            lineTo(w, h)
-            close()
-        }
+        // Inner blazing ice-white/cyan ragged core tongues
         drawPath(
-            path = rightOuter,
+            path = buildSideFlamePath(false, 0.44f, 1.35f, 4.1f),
+            brush = Brush.horizontalGradient(
+                0.00f to Color(0xFFF2FDFF).copy(alpha = 0.92f),
+                0.45f to Color(0xFF4BE4FF).copy(alpha = 0.72f),
+                1.00f to Color.Transparent,
+                startX = 0f,
+                endX = maxFlameReach * 0.58f
+            )
+        )
+        drawPath(
+            path = buildSideFlamePath(true, 0.44f, 1.40f, 6.3f),
             brush = Brush.horizontalGradient(
                 0.00f to Color.Transparent,
-                0.32f to Color(0xFF1064FF).copy(alpha = 0.36f),
-                0.72f to Color(0xFF42D4FF).copy(alpha = 0.68f),
-                1.00f to Color(0xFFE5FAFF).copy(alpha = 0.85f),
-                startX = w - edgeDepth * 1.25f,
+                0.55f to Color(0xFF4BE4FF).copy(alpha = 0.72f),
+                1.00f to Color(0xFFF2FDFF).copy(alpha = 0.92f),
+                startX = w - maxFlameReach * 0.58f,
                 endX = w
             )
         )
 
-        val topSegments = 30
+        // Top ragged flames
+        val topSegs = 42
         val topOuter = Path().apply {
             moveTo(0f, 0f)
-            for (i in 0..topSegments) {
-                val frac = i / topSegments.toFloat()
+            for (i in 0..topSegs) {
+                val frac = i / topSegs.toFloat()
                 val x = frac * w
-                val wave = sin(frac * 18f - t * 4.6f) * 0.45f +
-                    cos(frac * 34f + t * 6.5f) * 0.30f +
-                    sin(frac * 9f + t * 2.5f) * 0.25f
-                val cornerFlare = if (frac < 0.12f || frac > 0.88f) 1.35f else 1f
-                val y = edgeDepth * (0.42f + 0.32f * (wave * 0.5f + 0.5f)) * cornerFlare
+                val n1 = sin(frac * 22f - t * 5.2f)
+                val n2 = cos(frac * 46f + t * 8.4f)
+                val n3 = sin(frac * 11f + t * 2.9f)
+                val combined = ((n1 * 0.45f + n2 * 0.35f + n3 * 0.20f) * 0.5f + 0.5f)
+                val spiky = combined * combined * (0.45f + 0.85f * combined)
+                val cornerFlare = if (frac < 0.14f || frac > 0.86f) 1.38f else 1f
+                val y = maxFlameReach * 0.82f * (0.14f + 0.92f * spiky) * cornerFlare
                 lineTo(x, y)
             }
             lineTo(w, 0f)
@@ -479,27 +529,27 @@ private fun CanvasFallbackBlueFireOverlay(
         drawPath(
             path = topOuter,
             brush = Brush.verticalGradient(
-                0.00f to Color(0xFFE5FAFF).copy(alpha = 0.85f),
-                0.28f to Color(0xFF42D4FF).copy(alpha = 0.65f),
-                0.70f to Color(0xFF1064FF).copy(alpha = 0.34f),
+                0.00f to Color(0xFFF2FDFF).copy(alpha = 0.86f),
+                0.32f to Color(0xFF4CE2FF).copy(alpha = 0.65f),
+                0.70f to Color(0xFF1064FF).copy(alpha = 0.32f),
                 1.00f to Color.Transparent,
                 startY = 0f,
-                endY = edgeDepth * 1.2f
+                endY = maxFlameReach * 1.15f
             )
         )
 
-        // Rising blue micro-sparks along both edges
-        for (i in 0 until 24) {
+        // 4. Floating glowing blue-white embers & wispy sparks
+        for (i in 0 until 32) {
             val isRight = i % 2 == 0
-            val phase = ((i * 0.173f) + t * (0.14f + (i % 5) * 0.025f)) % 1f
+            val phase = ((i * 0.137f) + t * (0.16f + (i % 5) * 0.03f)) % 1f
             val y = h * (1f - phase)
-            val drift = sin(t * 4f + i * 1.9f) * 6.dp.toPx()
-            val inset = (6.dp.toPx() + (i % 7) * 3.5.dp.toPx()) + drift
+            val drift = sin(t * 4.5f + i * 2.1f) * 9.dp.toPx()
+            val inset = (6.dp.toPx() + (i % 9) * 4.2.dp.toPx()) + drift
             val x = if (isRight) w - inset else inset
-            val sparkAlpha = (0.35f + 0.55f * (sin(t * 8f + i * 2.3f) * 0.5f + 0.5f))
+            val sparkAlpha = (0.30f + 0.65f * (sin(t * 9f + i * 2.7f) * 0.5f + 0.5f))
             drawCircle(
-                color = Color(0xFF9AF0FF).copy(alpha = sparkAlpha),
-                radius = (1.3f + (i % 3) * 0.65f).dp.toPx(),
+                color = Color(0xFFB4F6FF).copy(alpha = sparkAlpha),
+                radius = (1.2f + (i % 3) * 0.7f).dp.toPx(),
                 center = Offset(x, y)
             )
         }
@@ -511,8 +561,8 @@ private const val BLUE_FIRE_AGSL_SHADER = """
     uniform float iTime;
 
     float hash21(float2 p) {
-        p = fract(p * float2(123.34, 456.21));
-        p += dot(p, p + 45.32);
+        p = fract(p * float2(127.1, 311.7));
+        p += dot(p, p + 34.53);
         return fract(p.x * p.y);
     }
 
@@ -527,14 +577,32 @@ private const val BLUE_FIRE_AGSL_SHADER = """
         return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
     }
 
+    float2 rot(float2 p) {
+        return float2(p.x * 0.80 - p.y * 0.60, p.x * 0.60 + p.y * 0.80);
+    }
+
+    // Billowy smoky flame FBM
     float fbm(float2 p) {
         float v = 0.0;
-        float a = 0.5;
-        float2 shift = float2(37.0, 17.0);
+        float a = 0.52;
         for (int i = 0; i < 4; i++) {
             v += a * noise(p);
-            p = p * 2.04 + shift;
-            a *= 0.5;
+            p = rot(p) * 2.06 + float2(19.3, 11.7);
+            a *= 0.50;
+        }
+        return v;
+    }
+
+    // Sharp curling fire tendrils & plasma wisps (Ridged Multifractal)
+    float ridgedFbm(float2 p) {
+        float v = 0.0;
+        float a = 0.56;
+        for (int i = 0; i < 4; i++) {
+            float n = 1.0 - abs(noise(p) * 2.0 - 1.0);
+            n = n * n;
+            v += a * n;
+            p = rot(p) * 2.14 + float2(27.1, 15.9);
+            a *= 0.50;
         }
         return v;
     }
@@ -548,92 +616,108 @@ private const val BLUE_FIRE_AGSL_SHADER = """
         float minDim = max(1.0, min(iResolution.x, iResolution.y));
         float2 p = fragCoord / minDim;
 
-        float dLeft = fragCoord.x / minDim;
+        float dLeft  = fragCoord.x / minDim;
         float dRight = (iResolution.x - fragCoord.x) / minDim;
-        float dTop = fragCoord.y / minDim;
-        float dBottom = (iResolution.y - fragCoord.y) / minDim;
+        float dTop   = fragCoord.y / minDim;
 
+        // Top + Left + Right raging fire wrap (clean bottom edge for Recharge card)
         float dSides = min(dLeft, dRight);
-        float dVert = min(dTop, dBottom);
+        float dEdge = max(0.0, smin(dSides, dTop, 0.068));
 
-        // Smooth organic corner merge so corners blaze fuller like real flames
-        float dEdge = max(0.0, smin(dSides, dVert, 0.055));
-
-        // Skip interior pixels so screen center stays 100% crisp & fast
-        if (dEdge > 0.22) {
+        // Skip interior pixels completely so center stays 100% crisp & fast
+        if (dEdge > 0.28) {
             return half4(0.0, 0.0, 0.0, 0.0);
         }
 
         float t = iTime;
 
-        // Direction-aware natural fire motion: rises upward on sides & licks inward from all edges
-        float sideMask = smoothstep(0.18, 0.0, dSides);
-        float vertMask = smoothstep(0.18, 0.0, dVert);
-        float inwardX = (dLeft < dRight ? -1.0 : 1.0) * sideMask;
-        float inwardY = (dTop < dBottom ? -1.0 : 1.0) * vertMask;
+        // Natural upward rising fire on left/right sides + billowing downward tongues from top rim
+        float sideWeight = smoothstep(0.25, 0.0, dSides);
+        float topWeight  = smoothstep(0.22, 0.0, dTop);
 
-        float2 flow1 = float2(
-            inwardX * t * 0.55,
-            (inwardY * 0.55 + 1.55 * sideMask) * t
+        float inwardX = (dLeft < dRight ? -1.0 : 1.0) * sideWeight;
+        float inwardY = -1.0 * topWeight;
+
+        float2 flowSlow = float2(
+            inwardX * 0.48 * t,
+            (1.55 * sideWeight + inwardY * 0.45) * t
         );
-        float2 flow2 = float2(
-            inwardX * t * 0.95,
-            (inwardY * 0.90 + 2.65 * sideMask) * t
+        float2 flowFast = float2(
+            inwardX * 0.92 * t,
+            (2.85 * sideWeight + inwardY * 0.82) * t
         );
 
-        // Domain-warped FBM for realistic curling fire tongues & smoky wisps
-        float2 warp = float2(
-            fbm(p * 5.6 + flow1),
-            fbm(p * 5.6 + float2(4.7, 2.3) + flow1 * 0.85)
+        // Two-stage domain warping creates real curling fire eddies & smoky wisps (zero straight lines)
+        float2 warp1 = float2(
+            fbm(p * 4.4 + flowSlow),
+            fbm(p * 4.4 + float2(5.2, 1.7) + flowSlow * 0.85)
         );
-        float mainFlame = fbm(p * 8.4 + (warp - 0.5) * 2.05 + flow2);
-        float fineTongues = fbm(p * 15.8 + (warp - 0.5) * 2.55 + flow2 * 1.35);
+        float2 warp2 = float2(
+            fbm(p * 7.6 + (warp1 - 0.5) * 2.2 + flowFast * 0.55),
+            fbm(p * 7.6 + float2(3.1, 6.4) + (warp1 - 0.5) * 2.2 + flowFast * 0.55)
+        );
 
-        float fireNoise = mainFlame * 0.65 + fineTongues * 0.35;
+        // Macro variation so big fire plumes bulge inward while gaps pull back sharply
+        float macroBreak = fbm(p * 2.9 + (warp1 - 0.5) * 0.9 + flowSlow * 0.6);
 
-        // Natural flame depth around edges + fuller corner flare
-        float cornerBoost = smoothstep(0.17, 0.0, max(dSides, dVert)) * 0.036;
-        float flameReach = 0.036 + cornerBoost + fireNoise * 0.105;
+        // Thick billowing fire clouds + sharp curling flame wisps
+        float billow = fbm(p * 6.8 + (warp2 - 0.5) * 2.6 + flowFast * 0.70);
+        float tendrils = ridgedFbm(p * 9.8 + (warp2 - 0.5) * 3.1 + flowFast);
+        float fineCurls = ridgedFbm(p * 17.5 + (warp1 - 0.5) * 2.8 + flowFast * 1.35);
 
-        // Main burning flame shape with curled organic silhouette
-        float flameBody = smoothstep(flameReach, flameReach * 0.14, dEdge);
-        float flameMask = clamp(flameBody * (0.62 + 0.92 * fireNoise), 0.0, 1.0);
+        // Fuller roaring flames at top-left & top-right corners
+        float cornerFlare = smoothstep(0.22, 0.0, max(dSides, dTop)) * 0.24;
 
-        // Soft glowing royal-blue halo radiating inward from fire
-        float outerGlow = exp(-dEdge * 17.5) * (0.46 + 0.54 * mainFlame);
+        // 2D turbulent density minus distance from edge -> ragged, curling organic flame silhouette
+        float turbulence = billow * 0.54 + tendrils * 0.62 + (macroBreak - 0.44) * 0.56 + cornerFlare;
+        float rawFire = turbulence - dEdge * 7.1;
 
-        // Blazing bright cyan-white hot core hugging the outer screen edge
-        float hotCore = smoothstep(0.024 + fineTongues * 0.032, 0.0, dEdge) * (0.72 + 0.50 * fineTongues);
+        // 1. Soft billowing smoky blue halo curling off the fire tips
+        float smokeAura = smoothstep(-0.20, 0.36, rawFire + (billow - 0.45) * 0.38)
+            * smoothstep(0.27, 0.01, dEdge);
 
-        // Rising live glowing sparks / embers inside the flame aura
-        float2 sparkGrid = p * 25.0 + float2(inwardX * t * 1.1, t * 4.4);
+        // 2. Main roaring turbulent flame body with jagged licking tongues
+        float flameBody = smoothstep(0.05, 0.54, rawFire + tendrils * 0.24);
+
+        // 3. Sharp glowing wispy tendrils curling inward from the flame body
+        float wispyCurls = smoothstep(0.36, 0.80, tendrils * 0.65 + fineCurls * 0.45)
+            * smoothstep(0.20, 0.012, dEdge)
+            * smoothstep(-0.08, 0.22, rawFire);
+
+        // 4. Uneven crackling white-hot fire core along the outer rim (twists & jets inward, never flat)
+        float coreField = (tendrils * 0.68 + fineCurls * 0.34 + billow * 0.28 + cornerFlare * 0.40) - dEdge * 14.8;
+        float hotFilaments = smoothstep(0.20, 0.68, coreField);
+
+        // 5. Detached glowing blue-white embers / sparks rising along the edges
+        float2 sparkGrid = p * 27.0 + float2(inwardX * t * 1.45, t * 4.9);
         float sparkId = hash21(floor(sparkGrid));
         float2 sparkUv = fract(sparkGrid) - 0.5;
-        float sparkDot = smoothstep(0.20, 0.02, length(sparkUv)) * step(0.925, sparkId);
-        float sparkBand = smoothstep(0.145, 0.022, dEdge) * smoothstep(0.004, 0.022, dEdge);
-        float sparks = sparkDot * sparkBand * (0.55 + 0.45 * sin(t * 10.0 + sparkId * 42.0));
+        float sparkDot = smoothstep(0.21, 0.02, length(sparkUv)) * step(0.912, sparkId);
+        float sparkBand = smoothstep(0.20, 0.02, dEdge) * smoothstep(0.004, 0.02, dEdge);
+        float sparks = sparkDot * sparkBand * (0.45 + 0.55 * sin(t * 11.5 + sparkId * 47.0));
 
-        float flicker = 0.94 + 0.06 * sin(t * 13.0 + p.y * 9.0);
-        float energy = clamp(
-            (flameMask * 0.88 + outerGlow * 0.42 + hotCore * 0.60 + sparks * 0.95) * flicker,
+        float flicker = 0.92 + 0.08 * sin(t * 14.0 + p.y * 10.5 + p.x * 6.5);
+
+        float heat = clamp(
+            (smokeAura * 0.34 + flameBody * 0.64 + wispyCurls * 0.42 + hotFilaments * 0.78 + sparks * 0.95) * flicker,
             0.0,
-            1.40
+            1.45
         );
 
-        // Realistic Blue Fire color gradient (deep sapphire -> vivid electric blue -> neon cyan -> ice-white core)
-        float3 deepSapphire = float3(0.02, 0.14, 0.65);
-        float3 electricBlue = float3(0.05, 0.48, 1.00);
-        float3 glowingCyan  = float3(0.30, 0.86, 1.00);
-        float3 whiteHotCore = float3(0.93, 0.99, 1.00);
+        // Raging Blue Fire palette (deep cobalt smoke -> electric royal blue -> neon cyan wisps -> incandescent white-cyan core)
+        float3 deepCobalt   = float3(0.02, 0.16, 0.80);
+        float3 electricBlue = float3(0.07, 0.52, 1.00);
+        float3 neonCyan     = float3(0.36, 0.91, 1.00);
+        float3 iceWhiteHot  = float3(0.95, 0.99, 1.00);
 
-        float3 col = mix(deepSapphire, electricBlue, smoothstep(0.06, 0.42, energy));
-        col = mix(col, glowingCyan, smoothstep(0.40, 0.78, energy));
-        col = mix(col, whiteHotCore, smoothstep(0.76, 1.18, energy));
+        float3 col = mix(deepCobalt, electricBlue, smoothstep(0.06, 0.40, heat));
+        col = mix(col, neonCyan, smoothstep(0.36, 0.76, heat));
+        col = mix(col, iceWhiteHot, smoothstep(0.74, 1.16, heat));
 
         float alpha = clamp(
-            (flameMask * 0.92 + outerGlow * 0.56 + hotCore * 0.68 + sparks * 0.88) * flicker,
+            (smokeAura * 0.58 + flameBody * 0.80 + wispyCurls * 0.46 + hotFilaments * 0.68 + sparks * 0.88) * flicker,
             0.0,
-            0.96
+            0.98
         );
 
         // Premultiplied alpha required by Android RuntimeShader
