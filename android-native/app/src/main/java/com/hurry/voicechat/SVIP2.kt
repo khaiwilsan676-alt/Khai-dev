@@ -70,7 +70,7 @@ fun SVIP2Page(
 ) {
     var selectedTab by remember { mutableIntStateOf(initialTabIndex) }
     var videoAspectRatio by remember { mutableFloatStateOf(0.95f) }
-    val svipTabs = remember { listOf("SVIP2", "SVIP2", "SVIP3", "SVIP4", "SVIP5", "SVIP6") }
+    val svipTabs = remember { listOf("SVIP1", "SVIP2", "SVIP3", "SVIP4", "SVIP5", "SVIP6") }
 
     val pageBg = Color(0xFF05200A)
 
