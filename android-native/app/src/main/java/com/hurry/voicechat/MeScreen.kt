@@ -378,7 +378,7 @@ fun MeScreen(onOpen: (String) -> Unit = {}, onPublicProfile: (RoomProfileUser) -
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().background(Color(0xFFF1F1F1)),
-        contentPadding = PaddingValues(bottom = 40.dp)
+        contentPadding = PaddingValues(bottom = 60.dp)
     ) {
         item {
             Column(
@@ -478,7 +478,7 @@ fun MeScreen(onOpen: (String) -> Unit = {}, onPublicProfile: (RoomProfileUser) -
 
         item {
             Row(
-                Modifier.fillMaxWidth().offset(y = (-48).dp).padding(horizontal = 12.dp).padding(bottom = 4.dp),
+                Modifier.fillMaxWidth().offset(y = (-48).dp).padding(horizontal = 12.dp).padding(bottom = 11.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Box(Modifier.weight(1f).height(56.dp).clip(RoundedCornerShape(8.dp)).clickable { onOpen("Coins") }) {
