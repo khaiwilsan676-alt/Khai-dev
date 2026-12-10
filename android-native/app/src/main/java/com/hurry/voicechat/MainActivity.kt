@@ -944,7 +944,8 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
                                 "Seller Center" -> retainedSellerCenterContent()
                                 "SVIP" -> SVIP1Page(onBack = { openedMePage = null }, onTabSelected = { index -> if (index == 1) openedMePage = "SVIP2" })
                                 "SVIP2" -> SVIP2Page(onBack = { openedMePage = "SVIP" }, initialTabIndex = 1, onTabSelected = { index -> when (index) { 0 -> openedMePage = "SVIP"; 2 -> openedMePage = "SVIP3" } })
-                                "SVIP3" -> SVIP3Page(onBack = { openedMePage = "SVIP2" }, initialTabIndex = 2, onTabSelected = { index -> when (index) { 0 -> openedMePage = "SVIP"; 1 -> openedMePage = "SVIP2" } })
+                                "SVIP3" -> SVIP3Page(onBack = { openedMePage = "SVIP2" }, initialTabIndex = 2, onTabSelected = { index -> when (index) { 0 -> openedMePage = "SVIP"; 1 -> openedMePage = "SVIP2"; 3 -> openedMePage = "SVIP4" } })
+                                "SVIP4" -> SVIP4Page(onBack = { openedMePage = "SVIP3" }, initialTabIndex = 3, onTabSelected = { index -> when (index) { 2 -> openedMePage = "SVIP3" } })
                                 "Language Setting" -> LanguagePage(selectedLanguage = languageCode, onLanguageSelected = { code -> languageCode = code; languagePrefs.edit().putString("appLanguage", code).apply() }, onBack = { openedMePage = null })
                                 "Settings" -> SettingsPage(languageCode = languageCode, onBack = { openedMePage = null }, onLogout = {
                                     // Fully end the previous Firebase session and clear cached auth identity.
