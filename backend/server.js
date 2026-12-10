@@ -4602,7 +4602,17 @@ io.on("connection", (socket) => {
           const giftKey = crypto.createHash("sha256")
             .update(recipientId + ":" + giftNameValue + ":" + giftImageValue)
             .digest("hex");
-          await db.collection("received_gifts").updateOne(
+          const receivedGiftCollection = db.collection("received_gifts");
+          const previousGiftHistory = await receivedGiftCollection.findOne({ _id: giftKey });
+          // Backfill legacy records once: older rows counted one transfer ID per send,
+          // while new rows count the actual selected quantity (e.g. ×10).
+          if (previousGiftHistory && !Number.isFinite(Number(previousGiftHistory.count))) {
+            await receivedGiftCollection.updateOne(
+              { _id: giftKey, count: { $exists: false } },
+              { $set: { count: Array.isArray(previousGiftHistory.transferIds) ? previousGiftHistory.transferIds.length : 0 } }
+            );
+          }
+          await receivedGiftCollection.updateOne(
             { _id: giftKey },
             {
               $setOnInsert: {
@@ -4613,6 +4623,7 @@ io.on("connection", (socket) => {
                 createdAt: Date.now()
               },
               $addToSet: { transferIds: eventId },
+              $inc: { count: sentGiftCount },
               $set: { updatedAt: Date.now() }
             },
             { upsert: true }
