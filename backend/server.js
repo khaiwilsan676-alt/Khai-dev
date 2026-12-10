@@ -45,8 +45,11 @@ app.use(express.urlencoded({ extended: false, limit: "2mb" }));
 async function attachReceivedGifts(users) {
   if (!Array.isArray(users) || users.length === 0 || !db) return users || [];
   const identities = [...new Set(users.flatMap((user) =>
-    [user.uid, user.id, user.appLongId, user.accountId, user.accountNumber, user.displayUserNumber]
-      .map((value) => String(value || "").trim()).filter(Boolean)
+    [
+      user.uid, user.id, user.appLongId, user.accountId, user.accountNumber,
+      user.displayUserNumber, user.displayAccountNumber,
+      user["Account Number"], user["Account ID"]
+    ].map((value) => String(value || "").trim()).filter(Boolean)
   ))];
   if (identities.length === 0) return users;
   const records = await db.collection("received_gifts").find({
