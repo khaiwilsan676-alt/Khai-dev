@@ -73,25 +73,15 @@ private suspend fun loadAuthoritativePublicProfileGifts(
     target: TargetUser?,
     baseUrl: String
 ): List<Pair<String, Int>>? = withContext(Dispatchers.IO) {
-    // Prefer the live MongoDB-backed XML mirror; keep the existing API as fallback.
-    val mirrorGifts = runCatching {
-        val root = ZyoraXmlMirror.fetch() ?: return@runCatching null
-        val profiles = root.optJSONObject("publicProfiles")?.optJSONArray("profiles") ?: JSONArray()
-        val aliases = setOf(target?.uid, target?.id, target?.accountId, target?.displayAccountNumber)
-            .filterNotNull().map { it.trim() }.filter { it.isNotBlank() && it != "—" }.toSet()
-        val profile = (0 until profiles.length()).mapNotNull { profiles.optJSONObject(it) }.firstOrNull { item ->
-            val ids = listOf("_xmlId", "uid", "id", "appLongId", "accountId", "accountNumber", "displayUserNumber", "displayAccountNumber")
-                .map { item.optString(it).trim() }.filter { it.isNotBlank() }.toSet()
-            ids.any { it in aliases }
-        }
-        profile?.let(::normalizePublicProfileReceivedGifts)
-    }.getOrNull()
-    if (!mirrorGifts.isNullOrEmpty()) return@withContext mirrorGifts
     val lookups = listOf(
         "uid" to target?.uid.orEmpty(),
         "q" to target?.id.orEmpty(),
+        "q" to target?.appLongId.orEmpty(),
+        "q" to target?.id.orEmpty(),
         "accountId" to target?.accountId.orEmpty(),
-        "accountId" to target?.displayAccountNumber.orEmpty()
+        "q" to target?.displayAccountNumber.orEmpty(),
+        "q" to target?.accountNumber.orEmpty(),
+        "q" to target?.displayUserNumber.orEmpty()
     ).filter { it.second.isNotBlank() && it.second != "—" }.distinct()
     var successfulEmpty: List<Pair<String, Int>>? = null
     for ((key, value) in lookups) {
@@ -117,7 +107,25 @@ private suspend fun loadAuthoritativePublicProfileGifts(
         if (result.isNotEmpty()) return@withContext result
         successfulEmpty = result
     }
-    successfulEmpty
+    // A successful Mongo-backed API response (including an empty list) is authoritative.
+    // Consult the XML mirror only when every API lookup failed, never let an older mirror
+    // overwrite newer gift history returned by the server.
+    if (successfulEmpty != null) return@withContext successfulEmpty
+    val mirrorGifts = runCatching {
+        val root = ZyoraXmlMirror.fetch() ?: return@runCatching null
+        val profiles = root.optJSONObject("publicProfiles")?.optJSONArray("profiles") ?: JSONArray()
+        val aliases = setOf(target?.uid, target?.id, target?.appLongId, target?.accountId,
+            target?.displayAccountNumber, target?.accountNumber, target?.displayUserNumber)
+            .filterNotNull().map { it.trim() }.filter { it.isNotBlank() && it != "—" }.toSet()
+        val profile = (0 until profiles.length()).mapNotNull { profiles.optJSONObject(it) }.firstOrNull { item ->
+            val ids = listOf("_xmlId", "uid", "id", "appLongId", "accountId", "accountNumber",
+                "displayUserNumber", "displayAccountNumber")
+                .map { item.optString(it).trim() }.filter { it.isNotBlank() }.toSet()
+            ids.any { it in aliases }
+        }
+        profile?.let(::normalizePublicProfileReceivedGifts)
+    }.getOrNull()
+    mirrorGifts
 }
 
 private fun normalizePublicProfileReceivedGifts(profile: JSONObject?): List<Pair<String, Int>> = runCatching {
@@ -126,10 +134,10 @@ private fun normalizePublicProfileReceivedGifts(profile: JSONObject?): List<Pair
     val grouped = linkedMapOf<String, Pair<String, Int>>()
     for (index in 0 until giftArray.length()) {
         val gift = giftArray.optJSONObject(index) ?: continue
-        val image = sequenceOf("image", "giftImage", "giftImageUrl", "giftUrl", "imageUrl")
+        val image = sequenceOf("image", "giftImage", "giftImageUrl", "giftUrl", "imageUrl", "thumbnail", "icon", "giftIcon")
             .map { gift.optString(it, "").trim() }
             .firstOrNull { it.isNotBlank() && it != "null" && it != "undefined" }.orEmpty()
-        val count = sequenceOf("count", "multiplier", "giftCount", "quantity")
+        val count = sequenceOf("count", "multiplier", "giftCount", "quantity", "totalCount")
             .map { gift.optInt(it, 0) }.firstOrNull { it > 0 }
             ?: gift.optJSONArray("transferIds")?.length()?.takeIf { it > 0 } ?: 1
         if (image.isBlank() || count <= 0) continue
