@@ -1753,8 +1753,23 @@ fun RoomPage(
                 if (payload.optBoolean("comboReplay", false) && senderId == accountId &&
                     !pendingLuckyComboTransferIds.contains(transferId)) return@Listener
             }
-            val senderName = payload.optString("senderName", "User")
-            val senderImageRaw = payload.optString("senderImage")
+            // Gift transfer payloads can contain an empty/stale sender snapshot when
+            // GiftPicker opens before the room profile finishes loading. Resolve the
+            // missing fields from the live room roster (and the signed-in profile for
+            // our own gifts) so the chat row keeps the real sender name and DP.
+            val rosterSender = backendRoomUsers.firstOrNull { it.accountId == senderId }
+            val payloadSenderName = sequenceOf("senderName", "name", "displayName")
+                .map { payload.optString(it, "").trim() }
+                .firstOrNull { it.isNotBlank() && it != "null" && it != "undefined" }.orEmpty()
+            val payloadSenderImage = sequenceOf("senderImage", "senderAvatar", "image", "avatar", "dp")
+                .map { payload.optString(it, "").trim() }
+                .firstOrNull { it.isNotBlank() && it != "null" && it != "undefined" }.orEmpty()
+            val senderName = payloadSenderName
+                .ifBlank { rosterSender?.name.orEmpty() }
+                .ifBlank { if (senderId == accountId) roomDisplayName else "User" }
+            val senderImageRaw = payloadSenderImage
+                .ifBlank { rosterSender?.image.orEmpty() }
+                .ifBlank { if (senderId == accountId) roomDisplayImage else "" }
             val giftImage = when {
                 giftImageRaw.isBlank() -> ""
                 giftImageRaw.startsWith("http", true) -> giftImageRaw
