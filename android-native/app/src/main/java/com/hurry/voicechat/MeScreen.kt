@@ -471,14 +471,14 @@ fun MeScreen(onOpen: (String) -> Unit = {}, onPublicProfile: (RoomProfileUser) -
         item {
             AsyncImage(
                 model = RAW_ME + "IMG_20261210_135925.png", null,
-                Modifier.fillMaxWidth().padding(horizontal = 13.5.dp).offset(y = (-26).dp).heightIn(min = 76.dp).clip(RoundedCornerShape(8.dp)).clickable { onOpen("SVIP") },
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp).offset(y = (-26).dp).heightIn(min = 76.dp).clip(RoundedCornerShape(8.dp)).clickable { onOpen("SVIP") },
                 contentScale = ContentScale.Crop
             )
         }
 
         item {
             Row(
-                Modifier.fillMaxWidth().offset(y = (-38).dp).padding(horizontal = 12.dp).padding(bottom = 25.dp),
+                Modifier.fillMaxWidth().offset(y = (-32).dp).padding(horizontal = 12.dp).padding(bottom = 25.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Box(Modifier.weight(1f).height(56.dp).clip(RoundedCornerShape(8.dp)).clickable { onOpen("Coins") }) {
