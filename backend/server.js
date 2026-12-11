@@ -5698,6 +5698,7 @@ app.post("/api/bans", async (req, res) => {
     const usersCollection = db.collection("users");
     const banFilter = ban.timeOption === "Device Ban" ? { accountId, timeOption: "Device Ban" } : { accountId };
     if (ban.timeOption !== "Device Ban") {
+      const existingBan = await bansCollection.findOne(banFilter);
       const identityFilter = { $or: [
         { accountId }, { accountNumber: accountId }, { displayUserNumber: accountId },
         { displayAccountNumber: accountId }, { appShortId: accountId }, { id: accountId }, { uid: accountId },
@@ -5705,7 +5706,7 @@ app.post("/api/bans", async (req, res) => {
       ] };
       const userRecord = await usersCollection.findOne(identityFilter);
       if (userRecord) {
-        ban.originalProfile = {
+        ban.originalProfile = existingBan?.originalProfile || {
           name: userRecord.name, displayName: userRecord.displayName, userName: userRecord.userName,
           username: userRecord.username, image: userRecord.image, avatar: userRecord.avatar, avatarUrl: userRecord.avatarUrl
         };
