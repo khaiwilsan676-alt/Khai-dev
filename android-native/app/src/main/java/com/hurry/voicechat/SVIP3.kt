@@ -172,7 +172,7 @@ fun SVIP3Page(
                     Box(
                         modifier = Modifier
                             .align(Alignment.CenterEnd)
-                            .offset(x = (-35).dp, y = (-23).dp)
+                            .offset(x = (-45).dp, y = (-23).dp)
                             .width(168.dp)
                             .aspectRatio(videoAspectRatio.coerceIn(0.65f, 1.5f))
                     ) {
