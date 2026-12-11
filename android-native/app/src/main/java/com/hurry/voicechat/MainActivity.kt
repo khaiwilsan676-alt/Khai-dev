@@ -391,28 +391,15 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
             }
         }
     }
-    var tab by remember(userId) {
-        mutableStateOf(
-            runCatching {
-                HurryTab.valueOf(authPrefs.getString("last_root_tab_$userId", HurryTab.HOME.name) ?: HurryTab.HOME.name)
-            }.getOrDefault(HurryTab.HOME)
-        )
-    }
-    // Persist every root-tab transition, including transitions caused by Back,
-    // kick/access handling, and deep-page navigation (not only bottom-nav taps).
-    // This keeps the next process launch aligned with the last screen actually shown.
-    LaunchedEffect(userId, tab) {
-        if (userId.isNotBlank()) {
-            authPrefs.edit().putString("last_root_tab_$userId", tab.name).apply()
-        }
-    }
+    // Every fresh app/activity launch starts on Homepage. Root-tab selection is
+    // intentionally session-only and is never restored from SharedPreferences.
+    var tab by remember(userId) { mutableStateOf(HurryTab.HOME) }
     // Do not mount heavy tab trees until the user first opens them. Once visited,
     // keep them composed so their scroll position and live state survive tab switches.
     var messageTabVisited by remember(userId) { mutableStateOf(tab == HurryTab.MESSAGE) }
     var meTabVisited by remember(userId) { mutableStateOf(tab == HurryTab.ME) }
-    var discoverPage by remember(userId) {
-        mutableStateOf(authPrefs.getBoolean("last_discover_page_$userId", false))
-    }
+    // Nested Discover navigation is also reset on a fresh app launch.
+    var discoverPage by remember(userId) { mutableStateOf(false) }
     val messageIdentity = remember(userId) {
         authPrefs.getString("accountId", "").orEmpty().ifBlank {
             context.getSharedPreferences("hurry_user", android.content.Context.MODE_PRIVATE).let { messagePrefs ->
@@ -438,9 +425,8 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
         unreadMessageCount = totalUnread
         onDispose { unreadPrefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
-    var homeMine by remember(userId) {
-        mutableStateOf(authPrefs.getBoolean("last_home_mine_$userId", false))
-    }
+    // Return to the main Homepage view, not the previous Mine sub-view.
+    var homeMine by remember(userId) { mutableStateOf(false) }
     var keptRoom by rememberSaveable(
         stateSaver = Saver<HurryRoom?, List<String>>(
             save = { room ->
