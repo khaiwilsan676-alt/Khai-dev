@@ -94,7 +94,7 @@ fun SVIP2Page(
             ) {
                 // Base artwork
                 AsyncImage(
-                    model = SVIP2_RAW_BASE + "file_0000000099d081fab82e0677d9f7f6c8.png",
+                    model = rememberSvipCachedMedia(SVIP2_RAW_BASE + "file_0000000099d081fab82e0677d9f7f6c8.png", "svip2_file_0000000099d081fab82e0677d9f7f6c8.png"),
                     contentDescription = null,
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop
@@ -177,7 +177,7 @@ fun SVIP2Page(
                             .aspectRatio(videoAspectRatio.coerceIn(0.65f, 1.5f))
                     ) {
                         FamilyBlackKeyVideo(
-                            url = SVIP2_RAW_BASE + "gemini_generated_video_072799c1~2.mp4",
+                            url = rememberSvipCachedMedia(SVIP2_RAW_BASE + "gemini_generated_video_072799c1~2.mp4", "svip2_gemini_generated_video_072799c1_2.mp4"),
                             modifier = Modifier.fillMaxSize()
                         )
                     }
