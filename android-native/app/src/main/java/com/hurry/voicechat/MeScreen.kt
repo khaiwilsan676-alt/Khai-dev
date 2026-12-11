@@ -470,7 +470,7 @@ fun MeScreen(onOpen: (String) -> Unit = {}, onPublicProfile: (RoomProfileUser) -
 
         item {
             AsyncImage(
-                model = RAW_ME + "IMG_20261210_135925.png", null,
+                model = rememberSvipCachedMedia(RAW_ME + "IMG_20261210_135925.png", "me_svip_banner.png"),
                 Modifier.fillMaxWidth().padding(horizontal = 12.dp).offset(y = (-26).dp).heightIn(min = 76.dp).clip(RoundedCornerShape(8.dp)).clickable { onOpen("SVIP") },
                 contentScale = ContentScale.Crop
             )
@@ -791,7 +791,7 @@ private fun MeMenuIcon(type: MeIconType) {
             Row(Modifier.fillMaxWidth().clickable { onOpen(item.label) }.padding(horizontal = 16.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (item.asset == "IMG_20261125_223626.png") {
                     AsyncImage(
-                        model = RAW_ME + item.asset,
+                        model = rememberSvipCachedMedia(RAW_ME + item.asset, "me_cd_key_icon.png"),
                         contentDescription = null,
                         modifier = Modifier.size(32.dp),
                         contentScale = ContentScale.Fit
