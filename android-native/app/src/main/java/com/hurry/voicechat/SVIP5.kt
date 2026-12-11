@@ -94,7 +94,7 @@ fun SVIP5Page(
             ) {
                 // Base artwork
                 AsyncImage(
-                    model = SVIP5_RAW_BASE + "file_000000009c5c81fa8064b26036ec684d.png",
+                    model = rememberSvipCachedMedia(SVIP5_RAW_BASE + "file_000000009c5c81fa8064b26036ec684d.png", "svip5_file_000000009c5c81fa8064b26036ec684d.png"),
                     contentDescription = null,
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop
@@ -177,7 +177,7 @@ fun SVIP5Page(
                             .aspectRatio(videoAspectRatio.coerceIn(0.65f, 1.5f))
                     ) {
                         Svip5ChromaKeySvipVideoPlayer(
-                            videoUrl = SVIP5_RAW_BASE + "gemini_generated_video_bf90b5ec~2.mp4",
+                            videoUrl = rememberSvipCachedMedia(SVIP5_RAW_BASE + "gemini_generated_video_bf90b5ec~2.mp4", "svip5_gemini_generated_video_bf90b5ec_2.mp4"),
                             modifier = Modifier.fillMaxSize(),
                             onAspectRatioReady = { videoAspectRatio = it }
                         )
