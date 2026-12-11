@@ -5688,35 +5688,61 @@ app.post("/api/bans", async (req, res) => {
     const data = req.body || {};
     const accountId = String(data.accountId || "").trim();
     if (!accountId) return res.status(400).json({ error: "Missing accountId" });
-    const ban = { ...data, accountId, userId: String(data.userId || ""), description: String(data.description || "").trim(),
+    const ban = { ...data, accountId, userId: String(data.userId || data.uid || data.firebaseUid || "").trim(), description: String(data.description || "").trim(),
       deviceId: String(data.deviceId || ""), ipAddress: String(data.ipAddress || ""),
       banTime: Number(data.banTime || Date.now()), unbanTime: Number(data.unbanTime ?? -1) };
     if (ban.timeOption === "Device Ban" && !ban.deviceId && !ban.ipAddress) {
       return res.status(400).json({ error: "No registered device or IP is available for this user." });
     }
+
     const bansCollection = db.collection("bans");
     const usersCollection = db.collection("users");
     const banFilter = ban.timeOption === "Device Ban" ? { accountId, timeOption: "Device Ban" } : { accountId };
+
+    // OwnerBan sends a display/account number plus the real app/Firebase UID.
+    // Resolve by every known UID alias first; display numbers may be synthesized
+    // by /api/users and therefore are not guaranteed to exist in the stored row.
+    let userRecord = null;
     if (ban.timeOption !== "Device Ban") {
-      const identityFilter = { $or: [
-        { accountId }, { accountNumber: accountId }, { displayUserNumber: accountId },
-        { displayAccountNumber: accountId }, { appShortId: accountId }, { id: accountId }, { uid: accountId },
-        ...(ban.userId ? [{ uid: ban.userId }, { firebaseUid: ban.userId }] : [])
-      ] };
-      const userRecord = await usersCollection.findOne(identityFilter);
-      if (userRecord) {
-        await usersCollection.updateOne({ _id: userRecord._id }, { $set: {
-          name: `Ban(${accountId})`, displayName: `Ban(${accountId})`, userName: `Ban(${accountId})`,
-          username: `Ban(${accountId})`,
-          image: "https://raw.githubusercontent.com/khaiwilsan676-alt/khai_dev2/main/public/file_0000000080a48211a5534d585a9955ab.png",
-          avatar: "https://raw.githubusercontent.com/khaiwilsan676-alt/khai_dev2/main/public/file_0000000080a48211a5534d585a9955ab.png",
-          avatarUrl: "https://raw.githubusercontent.com/khaiwilsan676-alt/khai_dev2/main/public/file_0000000080a48211a5534d585a9955ab.png",
-          isBanned: true, banned: true
-        } });
+      const ids = [...new Set([ban.userId, String(data.uid || ""), String(data.firebaseUid || ""), accountId]
+        .map(value => String(value || "").trim()).filter(Boolean))];
+      const identityFields = ["uid", "id", "appLongId", "firebaseUid", "userId", "accountId", "accountNumber",
+        "displayUserNumber", "displayAccountNumber", "appShortId", "Account Number", "Account ID"];
+      const clauses = [];
+      for (const id of ids) {
+        for (const field of identityFields) clauses.push({ [field]: id });
+        if (/^\d+$/.test(id)) {
+          const numeric = Number(id);
+          for (const field of ["accountId", "accountNumber", "displayUserNumber", "displayAccountNumber"]) {
+            clauses.push({ [field]: numeric });
+          }
+        }
       }
+      userRecord = clauses.length ? await usersCollection.findOne({ $or: clauses }) : null;
+      if (!userRecord && /^\d+$/.test(accountId) && typeof usersCollection.findByIdentifierPrefix === "function") {
+        const matches = await usersCollection.findByIdentifierPrefix(accountId, identityFields, 20);
+        userRecord = matches.find(user => ids.includes(String(user.uid || user.id || user.appLongId || ""))) || matches[0] || null;
+      }
+      if (!userRecord) {
+        return res.status(404).json({ error: "User profile record not found; ban was not applied.", accountId, userId: ban.userId });
+      }
+
+      const banName = `Ban(${accountId})`;
+      const banImage = "https://raw.githubusercontent.com/khaiwilsan676-alt/khai_dev2/main/public/file_0000000080a48211a5534d585a9955ab.png";
+      await usersCollection.updateOne({ _id: userRecord._id }, { $set: {
+        name: banName, displayName: banName, userName: banName, username: banName, nickname: banName,
+        image: banImage, dp: banImage, photo: banImage, photoURL: banImage, photoUrl: banImage,
+        avatar: banImage, avatarUrl: banImage, profileImage: banImage, profileImageUrl: banImage, imageUrl: banImage, picture: banImage,
+        "profile.name": banName, "profile.displayName": banName, "profile.userName": banName,
+        "profile.image": banImage, "profile.dp": banImage, "profile.avatar": banImage, "profile.photo": banImage,
+        "userData.name": banName, "userData.displayName": banName, "userData.userName": banName,
+        "userData.image": banImage, "userData.dp": banImage, "userData.avatar": banImage,
+        "user.name": banName, "user.displayName": banName, "user.image": banImage, "user.avatar": banImage,
+        isBanned: true, banned: true, profileUpdatedAt: Date.now()
+      } });
     }
+
     await bansCollection.updateOne(banFilter, { $set: ban }, { upsert: true });
-    // Disconnect account sessions immediately; native clients also enforce the ban on their live session poll.
     if (ban.timeOption !== "Device Ban") {
       const sockets = await io.fetchSockets();
       for (const client of sockets) {
@@ -5729,7 +5755,7 @@ app.post("/api/bans", async (req, res) => {
       }
     }
     io.emit("banned_logout", { accountId, userId: ban.userId, type: ban.type, timeOption: ban.timeOption, reason: ban.description });
-    res.json({ success: true });
+    return res.json({ success: true, profileUpdated: Boolean(userRecord), matchedUserId: String(userRecord?.uid || userRecord?.id || ban.userId || "") });
   } catch (err) {
     console.error("POST /api/bans error:", err);
     res.status(500).json({ error: "Internal error" });
@@ -5744,36 +5770,6 @@ app.post("/api/bans/unban", async (req, res) => {
     if (!OFFICIAL_IDS.includes(requesterId)) return res.status(403).json({ error: "Forbidden: Not an admin" });
     const accountId = String(req.body?.accountId || "").trim();
     if (!accountId) return res.status(400).json({ error: "Missing accountId" });
-    await db.collection("bans").deleteMany({ accountId });
-    io.emit("ban_lifted", { accountId });
-    res.json({ success: true });
-  } catch (err) {
-    console.error("POST /api/bans/unban error:", err);
-    res.status(500).json({ error: "Internal error" });
-  }
-});
-    const requesterId = String(req.headers["x-requester-id"] || "");
-    const OFFICIAL_IDS = ["500001", "500002", "500003", "500004", "500005", "700001", "700002", "700003", "100002", "100003"];
-    if (!OFFICIAL_IDS.includes(requesterId)) return res.status(403).json({ error: "Forbidden: Not an admin" });
-    const accountId = String(req.body?.accountId || "").trim();
-    if (!accountId) return res.status(400).json({ error: "Missing accountId" });
-    const banRecord = await db.collection("bans").findOne({ accountId, timeOption: { $ne: "Device Ban" } });
-    const original = banRecord?.originalProfile;
-    if (banRecord) {
-      const identityFilter = { $or: [
-        { accountId }, { accountNumber: accountId }, { displayUserNumber: accountId },
-        { displayAccountNumber: accountId }, { appShortId: accountId }, { id: accountId }, { uid: accountId },
-        ...(banRecord.userId ? [{ uid: banRecord.userId }, { firebaseUid: banRecord.userId }] : [])
-      ] };
-      const userRecord = await db.collection("users").findOne(identityFilter);
-      if (userRecord) {
-        const restore = {};
-        for (const key of ["name", "displayName", "userName", "username", "image", "avatar", "avatarUrl"]) {
-          if (original && Object.prototype.hasOwnProperty.call(original, key) && original[key] !== undefined) restore[key] = original[key];
-        }
-        await db.collection("users").updateOne({ _id: userRecord._id }, { $set: { ...restore, isBanned: false, banned: false } });
-      }
-    }
     await db.collection("bans").deleteMany({ accountId });
     io.emit("ban_lifted", { accountId });
     res.json({ success: true });
