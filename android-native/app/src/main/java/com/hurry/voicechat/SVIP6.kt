@@ -65,12 +65,12 @@ fun SVIP6Page(
     userName: String = "Shubh",
     svipStatusText: String = "You don't have SVIP yet",
     userAvatarUrl: String? = null,
-    initialTabIndex: Int = 0,
+    initialTabIndex: Int = 5,
     onTabSelected: (Int) -> Unit = {}
 ) {
     var selectedTab by remember { mutableIntStateOf(initialTabIndex) }
     var videoAspectRatio by remember { mutableFloatStateOf(0.95f) }
-    val svipTabs = remember { listOf("SVIP6", "SVIP2", "SVIP3", "SVIP4", "SVIP5", "SVIP6") }
+    val svipTabs = remember { listOf("SVIP1", "SVIP2", "SVIP3", "SVIP4", "SVIP5", "SVIP6") }
 
     val pageBg = Color(0xFF050505)
 
