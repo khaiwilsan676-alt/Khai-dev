@@ -54,7 +54,7 @@ import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 
 private const val SVIP1_RAW_BASE =
-    "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/"
+    "https://raw.githubusercontent.com/khaiwilsan676-alt/khai_dev2/main/public/"
 
 @Composable
 fun SVIP1Page(
