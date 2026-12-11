@@ -471,7 +471,8 @@ fun MeScreen(onOpen: (String) -> Unit = {}, onPublicProfile: (RoomProfileUser) -
         item {
             AsyncImage(
                 model = rememberSvipCachedMedia(RAW_ME + "IMG_20261210_135925.png", "me_svip_banner.png"),
-                Modifier.fillMaxWidth().padding(horizontal = 12.dp).offset(y = (-26).dp).heightIn(min = 76.dp).clip(RoundedCornerShape(8.dp)).clickable { onOpen("SVIP") },
+                contentDescription = null,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).offset(y = (-26).dp).heightIn(min = 76.dp).clip(RoundedCornerShape(8.dp)).clickable { onOpen("SVIP") },
                 contentScale = ContentScale.Crop
             )
         }
