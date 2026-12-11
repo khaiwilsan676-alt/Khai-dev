@@ -5698,7 +5698,6 @@ app.post("/api/bans", async (req, res) => {
     const usersCollection = db.collection("users");
     const banFilter = ban.timeOption === "Device Ban" ? { accountId, timeOption: "Device Ban" } : { accountId };
     if (ban.timeOption !== "Device Ban") {
-      const existingBan = await bansCollection.findOne(banFilter);
       const identityFilter = { $or: [
         { accountId }, { accountNumber: accountId }, { displayUserNumber: accountId },
         { displayAccountNumber: accountId }, { appShortId: accountId }, { id: accountId }, { uid: accountId },
@@ -5706,10 +5705,6 @@ app.post("/api/bans", async (req, res) => {
       ] };
       const userRecord = await usersCollection.findOne(identityFilter);
       if (userRecord) {
-        ban.originalProfile = existingBan?.originalProfile || {
-          name: userRecord.name, displayName: userRecord.displayName, userName: userRecord.userName,
-          username: userRecord.username, image: userRecord.image, avatar: userRecord.avatar, avatarUrl: userRecord.avatarUrl
-        };
         await usersCollection.updateOne({ _id: userRecord._id }, { $set: {
           name: `Ban(${accountId})`, displayName: `Ban(${accountId})`, userName: `Ban(${accountId})`,
           username: `Ban(${accountId})`,
@@ -5744,6 +5739,19 @@ app.post("/api/bans", async (req, res) => {
 app.post("/api/bans/unban", async (req, res) => {
   try {
     if (!db) return res.status(503).json({ error: "DB not connected" });
+    const requesterId = String(req.headers["x-requester-id"] || "");
+    const OFFICIAL_IDS = ["500001", "500002", "500003", "500004", "500005", "700001", "700002", "700003", "100002", "100003"];
+    if (!OFFICIAL_IDS.includes(requesterId)) return res.status(403).json({ error: "Forbidden: Not an admin" });
+    const accountId = String(req.body?.accountId || "").trim();
+    if (!accountId) return res.status(400).json({ error: "Missing accountId" });
+    await db.collection("bans").deleteMany({ accountId });
+    io.emit("ban_lifted", { accountId });
+    res.json({ success: true });
+  } catch (err) {
+    console.error("POST /api/bans/unban error:", err);
+    res.status(500).json({ error: "Internal error" });
+  }
+});
     const requesterId = String(req.headers["x-requester-id"] || "");
     const OFFICIAL_IDS = ["500001", "500002", "500003", "500004", "500005", "700001", "700002", "700003", "100002", "100003"];
     if (!OFFICIAL_IDS.includes(requesterId)) return res.status(403).json({ error: "Forbidden: Not an admin" });
