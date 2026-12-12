@@ -751,10 +751,13 @@ internal fun NativeChatBubbleMessage(
     val activeBubble = bubble?.takeIf { (it.itemId == "c1" || it.itemId == "c2" || it.image.isNotBlank()) && it.expiresAt > System.currentTimeMillis() }
     val messageShape = RoundedCornerShape(topStart = 2.dp, topEnd = 12.dp, bottomStart = 12.dp, bottomEnd = 12.dp)
     // Store artwork is the bubble itself; only the fallback keeps the original black bubble border.
+    // Keep every message bubble bounded, including the plain fallback bubble.
+    // The content gets its own inner width so long messages wrap inside the artwork.
     val bubbleModifier = if (activeBubble != null) {
         modifier.widthIn(max = 240.dp)
     } else {
-        modifier.clip(messageShape).border(0.5.dp, Color.White.copy(alpha = .15f), messageShape)
+        modifier.widthIn(max = 240.dp).clip(messageShape)
+            .border(0.5.dp, Color.White.copy(alpha = .15f), messageShape)
     }
     Box(bubbleModifier) {
         if (activeBubble != null) {
@@ -772,7 +775,9 @@ internal fun NativeChatBubbleMessage(
             // Preserve the original room chat bubble background and opacity.
             Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = .40f)))
         }
-        content()
+        Box(Modifier.widthIn(max = 216.dp).wrapContentWidth(Alignment.Start)) {
+            content()
+        }
     }
 }
 
