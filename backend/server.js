@@ -5727,6 +5727,13 @@ app.post("/api/bans", async (req, res) => {
         return res.status(404).json({ error: "User profile record not found; ban was not applied.", accountId, userId: ban.userId });
       }
 
+      // Preserve the real profile before applying the temporary ban presentation.
+      // Unban can then restore the exact pre-ban values instead of leaving Ban(...) fields behind.
+      const profileSnapshot = {};
+      for (const field of ["name", "displayName", "userName", "username", "nickname", "image", "dp", "photo", "photoURL", "photoUrl", "avatar", "avatarUrl", "profileImage", "profileImageUrl", "imageUrl", "picture", "profile", "userData", "user", "isBanned", "banned"]) {
+        if (userRecord[field] !== undefined) profileSnapshot[field] = userRecord[field];
+      }
+      ban.profileSnapshot = profileSnapshot;
       const banName = `Ban(${accountId})`;
       const banImage = "https://raw.githubusercontent.com/khaiwilsan676-alt/khai_dev2/main/public/file_0000000080a48211a5534d585a9955ab.png";
       await usersCollection.updateOne({ _id: userRecord._id }, { $set: {
@@ -5770,9 +5777,44 @@ app.post("/api/bans/unban", async (req, res) => {
     if (!OFFICIAL_IDS.includes(requesterId)) return res.status(403).json({ error: "Forbidden: Not an admin" });
     const accountId = String(req.body?.accountId || "").trim();
     if (!accountId) return res.status(400).json({ error: "Missing accountId" });
-    await db.collection("bans").deleteMany({ accountId });
-    io.emit("ban_lifted", { accountId });
-    res.json({ success: true });
+
+    const bansCollection = db.collection("bans");
+    const usersCollection = db.collection("users");
+    const relatedBans = await bansCollection.find({ accountId }).toArray();
+    const identityValues = [...new Set(relatedBans.map(b => String(b.userId || "").trim()).filter(Boolean))];
+    const deviceValues = [...new Set(relatedBans.map(b => String(b.deviceId || "").trim()).filter(Boolean))];
+
+    // Remove both account bans and any device-ban rows explicitly attached to
+    // this account/user/device. Do not delete by IP alone: shared networks can
+    // contain unrelated users.
+    const deleteClauses = [{ accountId }];
+    if (identityValues.length) deleteClauses.push({ userId: { $in: identityValues } });
+    if (deviceValues.length) deleteClauses.push({ deviceId: { $in: deviceValues } });
+    await bansCollection.deleteMany({ $or: deleteClauses });
+
+    // Restore the saved pre-ban profile when available. Older ban rows may not
+    // contain a snapshot, so never replace a user's already-restored live DP/name
+    // with guessed/default values.
+    const ids = [...new Set([accountId, ...identityValues])];
+    const identityFields = ["uid", "id", "appLongId", "firebaseUid", "userId", "accountId", "accountNumber", "displayUserNumber", "displayAccountNumber", "appShortId", "Account Number", "Account ID"];
+    const clauses = [];
+    for (const id of ids) for (const field of identityFields) clauses.push({ [field]: id });
+    const userRecord = clauses.length ? await usersCollection.findOne({ $or: clauses }) : null;
+    const snapshot = [...relatedBans].reverse().find(b => b.profileSnapshot && typeof b.profileSnapshot === "object")?.profileSnapshot;
+    if (userRecord) {
+      const unset = { isBanned: "", banned: "" };
+      const set = { profileUpdatedAt: Date.now() };
+      if (snapshot) {
+        for (const [field, value] of Object.entries(snapshot)) {
+          if (["profile", "userData", "user"].includes(field) && value && typeof value === "object") set[field] = value;
+          else if (value !== undefined) set[field] = value;
+        }
+      }
+      await usersCollection.updateOne({ _id: userRecord._id }, { $set: set, $unset: unset });
+    }
+
+    io.emit("ban_lifted", { accountId, userId: identityValues[0] || "" });
+    return res.json({ success: true, profileRestored: Boolean(userRecord && snapshot), matchedUserId: String(userRecord?.uid || userRecord?.id || "") });
   } catch (err) {
     console.error("POST /api/bans/unban error:", err);
     res.status(500).json({ error: "Internal error" });
