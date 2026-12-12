@@ -1008,10 +1008,21 @@ fun NativeChatScreen(
     var familyInviteError by remember { mutableStateOf("") }
     
     LaunchedEffect(currentAccountId, receiverId) {
+        blockStateReady = false
         if (currentAccountId.isNotBlank() && receiverId.isNotBlank()) {
-            val state = withContext(Dispatchers.IO) { fetchZyoraUserBlockState(currentAccountId, receiverId) }
-            isUserBlocked = state.first
-            blockedByPeer = state.second
+            try {
+                val state = withContext(Dispatchers.IO) {
+                    runCatching { fetchZyoraUserBlockState(currentAccountId, receiverId) }
+                        .getOrDefault(false to false)
+                }
+                isUserBlocked = state.first
+                blockedByPeer = state.second
+            } finally {
+                // A failed block-status lookup must not leave the composer permanently disabled.
+                // The server remains authoritative and rejects messages for blocked users.
+                blockStateReady = true
+            }
+        } else {
             blockStateReady = true
         }
     }
@@ -2232,6 +2243,7 @@ fun NativeChatScreen(
                                                 if (!blockStateReady) return@clickable
                                                 val activeSocket = directSocket
                                                 if (!chatRegistered || activeSocket == null || !activeSocket.connected()) {
+                                                    android.widget.Toast.makeText(context, "Chat is reconnecting. Please try again.", android.widget.Toast.LENGTH_SHORT).show()
                                                     activeSocket?.connect()
                                                     return@clickable
                                                 }
