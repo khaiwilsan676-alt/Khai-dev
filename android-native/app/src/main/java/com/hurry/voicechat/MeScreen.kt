@@ -412,8 +412,8 @@ fun MeScreen(onOpen: (String) -> Unit = {}, onPublicProfile: (RoomProfileUser) -
                             NativeAvatarFrameOverlay(
                                 userId = prefs.getString("accountId", uid).orEmpty().ifBlank { uid },
                                 modifier = Modifier.size(84.dp).offset(y = (-3).dp),
-                                officialHostSizeAdjustment = 3.dp,
-                                officialHostOffsetY = 2.dp,
+                                officialHostSizeAdjustment = 6.dp,
+                                officialHostOffsetY = 5.dp,
                                 officialFrameOffsetY = 1.5.dp,
                                 gemshineOffsetY = 4.dp,
                                 gemshineSizeAdjustment = 5.dp,
