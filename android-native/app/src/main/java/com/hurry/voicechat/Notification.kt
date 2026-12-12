@@ -91,7 +91,14 @@ fun NotificationController() {
             val payload = args.firstOrNull() as? JSONObject ?: return@Listener
             val id = payload.optString("id")
             val amount = payload.optLong("win", 0L)
-            val game = payload.optString("game").lowercase()
+            val game = payload.optString("game").trim().lowercase()
+            val gameAsset = when (game) {
+                "wildparty" -> "file_000000009d808211b8ffb7c2183b4ef5.png"
+                "dragonbattle" -> "IMG_20261121_020906.png"
+                "lucky777" -> "IMG_20261127_231318.png"
+                "fruitparty" -> "IMG_20261129_140756.png"
+                else -> return@Listener
+            }
             val gameName = when (game) {
                 "wildparty" -> "Wild Party"
                 "dragonbattle" -> "Dragon Battle"
@@ -100,18 +107,13 @@ fun NotificationController() {
                 else -> return@Listener
             }
             if (id.isBlank() || amount <= 0L) return@Listener
-            val gameImage = when (game) {
-                "dragonbattle", "lucky777" -> "IMG_20261121_020906.png"
-                "wildparty" -> "file_000000009d808211b8ffb7c2183b4ef5.png"
-                else -> "IMG_20261121_020906.png"
-            }
             addNotice(
                 RoomBroadcastNotice(
                     id = id,
                     avatar = payload.optString("avatar").ifBlank { ZYORA_NOTIFICATION_PUBLIC + "default-avatar.png" },
                     name = payload.optString("name").ifBlank { "User" },
                     detail = "Top 1 • Win " + amount.toString() + " • " + gameName,
-                    giftImage = ZYORA_NOTIFICATION_PUBLIC + gameImage,
+                    giftImage = ZYORA_NOTIFICATION_PUBLIC + gameAsset,
                     giftName = gameName
                 )
             )
