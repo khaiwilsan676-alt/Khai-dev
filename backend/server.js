@@ -8,7 +8,7 @@ const { createRateLimiter } = require("./request-guard");
 const { encodeGetBannersResponse } = require("./protobuf-banners");
 const { MongoClient } = require("mongodb");
 const { GitHubClient } = require("./github-document-db");
-const { redis, checkRedisConnection, setOnlineStatus, removeOnlineStatus, setSecondaryStatus, removeSecondaryStatus } = require("./redis");
+const { redis, redis2, checkRedisConnection, setOnlineStatus, removeOnlineStatus, setSecondaryStatus, removeSecondaryStatus } = require("./redis");
 
 const app = express();
 const server = http.createServer(app);
@@ -3628,28 +3628,31 @@ io.on("connection", (socket) => {
     });
 
     // Replay for both registered identities; de-duplicate messages queued under aliases.
-    if (redis) {
-      try {
-        const identities = [...new Set([String(userId), accountId ? String(accountId) : ""].filter(Boolean))];
-        const pendingById = new Map();
+    {
+      const identities = [...new Set([String(userId), accountId ? String(accountId) : ""].filter(Boolean))];
+      const pendingById = new Map();
+      for (const [label, client] of [["primary", redis], ["secondary", redis2]]) {
+        if (!client) continue;
         for (const identity of identities) {
           const queueKey = `private_messages:pending:${identity}`;
-          const pending = await redis.lrange(queueKey, 0, -1);
-          if (!Array.isArray(pending) || !pending.length) continue;
-          await redis.del(queueKey);
-          for (const item of pending) {
-            try {
-              const message = typeof item === "string" ? JSON.parse(item) : item;
-              if (message && message.id) pendingById.set(String(message.id), message);
-            } catch (error) {
-              console.warn("Skipping invalid queued private message:", error.message);
+          try {
+            const pending = await client.lrange(queueKey, 0, -1);
+            if (!Array.isArray(pending) || !pending.length) continue;
+            await client.del(queueKey);
+            for (const item of pending) {
+              try {
+                const message = typeof item === "string" ? JSON.parse(item) : item;
+                if (message && message.id) pendingById.set(String(message.id), message);
+              } catch (error) {
+                console.warn("Skipping invalid queued private message:", error.message);
+              }
             }
+          } catch (error) {
+            console.error(`Could not flush pending private messages from ${label} Redis:`, error.message);
           }
         }
-        for (const message of pendingById.values()) socket.emit("private_message", message);
-      } catch (error) {
-        console.error("Could not flush pending private messages:", error.message);
       }
+      for (const message of pendingById.values()) socket.emit("private_message", message);
     }
 
   });
@@ -5227,14 +5230,20 @@ io.on("connection", (socket) => {
       // Socket.IO room-array union prevents duplicate delivery to clients
       // registered under both their Firebase UID and stable Zyora account ID.
       io.to(targetRooms).emit("private_message", normalizedMessage);
-    } else if (redis) {
-      try {
-        const queueKey = `private_messages:pending:${receiverAccountId || receiverId}`;
-        await redis.rpush(queueKey, JSON.stringify(normalizedMessage));
-        await redis.expire(queueKey, 60 * 60 * 24 * 7);
-      } catch (error) {
-        console.error("Could not queue offline private message:", error.message);
+    } else {
+      const queueKey = `private_messages:pending:${receiverAccountId || receiverId}`;
+      let queued = false;
+      for (const [label, client] of [["primary", redis], ["secondary", redis2]]) {
+        if (!client || queued) continue;
+        try {
+          await client.rpush(queueKey, JSON.stringify(normalizedMessage));
+          await client.expire(queueKey, 60 * 60 * 24 * 7);
+          queued = true;
+        } catch (error) {
+          console.error(`Could not queue offline private message in ${label} Redis:`, error.message);
+        }
       }
+      if (!queued) console.error("Offline private message was not queued: both Redis stores are unavailable or over quota.");
     }
     livePrivateMessageMonitorBuffer.set(String(normalizedMessage.id || `${normalizedMessage.senderId || ""}_${normalizedMessage.timestamp || Date.now()}`), normalizedMessage);
     while (livePrivateMessageMonitorBuffer.size > 5000) livePrivateMessageMonitorBuffer.delete(livePrivateMessageMonitorBuffer.keys().next().value);
