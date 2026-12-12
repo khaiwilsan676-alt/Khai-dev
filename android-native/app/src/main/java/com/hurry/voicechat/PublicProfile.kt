@@ -1045,6 +1045,13 @@ fun PublicProfileScreen(
                         }
                     }
 
+                    // Very light dim overlay on the cover image only.
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color.Black.copy(alpha = 0.06f))
+                    )
+
                     FallbackAsyncImage(
                         model = userPhoto,
                         contentDescription = "Avatar",
