@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -176,10 +177,13 @@ fun SVIP2Page(
                             .width(168.dp)
                             .aspectRatio(videoAspectRatio.coerceIn(0.65f, 1.5f))
                     ) {
-                        FamilyBlackKeyVideo(
-                            url = rememberSvipCachedMedia(SVIP2_RAW_BASE + "gemini_generated_video_072799c1~2.mp4", "svip2_gemini_generated_video_072799c1_2.mp4"),
-                            modifier = Modifier.fillMaxSize()
-                        )
+                        val svipVideoUrl = rememberSvipCachedMedia(SVIP2_RAW_BASE + "gemini_generated_video_072799c1~2.mp4", "svip2_gemini_generated_video_072799c1_2.mp4")
+                        key(svipVideoUrl) {
+                            FamilyBlackKeyVideo(
+                                url = svipVideoUrl,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
                     }
                 }
             }
