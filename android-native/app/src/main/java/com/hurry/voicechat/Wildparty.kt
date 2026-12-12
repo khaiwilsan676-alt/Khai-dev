@@ -1640,30 +1640,41 @@ fun Wildparty(onClose:()->Unit={},onMinimize:()->Unit={},modifier:Modifier=Modif
     winnerTimer=7
     winnerOpen=true
     if(winAmount>0L){
-    // Resolve the canonical profile from the server before broadcasting the win.
-    // Local preference keys differ between older and newer login flows.
+    // Publish immediately from the signed-in profile snapshot, then correct
+    // name/avatar from MongoDB if older local preference keys are incomplete.
+    fun firstValid(vararg values: String?): String =
+     values.firstOrNull { !it.isNullOrBlank() && it != "null" && it != "undefined" }.orEmpty()
+    fun publishWinner(name: String, avatar: String) {
+     gameSocket?.emit("wildparty_winner_update", JSONObject()
+      .put("round", round).put("userId", walletAccountId).put("accountId", walletAccountNumber)
+      .put("name", name.ifBlank { "User" }).put("avatar", avatar).put("win", winAmount))
+    }
+    val preferenceName = firstValid(walletAuthPrefs.getString("name", null), walletAuthPrefs.getString("displayName", null))
+     .ifBlank { "User" }
+    val preferenceAvatar = firstValid(
+     walletAuthPrefs.getString("image", null), walletAuthPrefs.getString("dp", null),
+     walletAuthPrefs.getString("photo", null), walletAuthPrefs.getString("photoURL", null),
+     walletAuthPrefs.getString("photoUrl", null), walletAuthPrefs.getString("avatar", null),
+     walletAuthPrefs.getString("avatarUrl", null), walletAuthPrefs.getString("profileImageUrl", null),
+     walletAuthPrefs.getString("profilePhoto", null)
+    )
+    publishWinner(preferenceName, preferenceAvatar)
     launch(Dispatchers.IO) {
      val profile = runCatching {
       ProfilePersistence.load(TargetUser(uid = walletAccountId, id = walletAccountId, accountId = walletAccountNumber))
      }.getOrNull()
-     fun firstValid(vararg values: String?): String =
-      values.firstOrNull { !it.isNullOrBlank() && it != "null" && it != "undefined" }.orEmpty()
-     val winnerName = firstValid(
-      profile?.optString("name"), profile?.optString("displayName"), profile?.optString("userName"),
-      walletAuthPrefs.getString("name", null), walletAuthPrefs.getString("displayName", null)
-     ).ifBlank { "User" }
-     val winnerAvatar = firstValid(
-      profile?.optString("image"), profile?.optString("avatar"), profile?.optString("photoURL"),
-      profile?.optString("photoUrl"), profile?.optString("profileImageUrl"), profile?.optString("dp"),
-      walletAuthPrefs.getString("image", null), walletAuthPrefs.getString("dp", null),
-      walletAuthPrefs.getString("photo", null), walletAuthPrefs.getString("photoURL", null),
-      walletAuthPrefs.getString("photoUrl", null), walletAuthPrefs.getString("avatar", null),
-      walletAuthPrefs.getString("avatarUrl", null), walletAuthPrefs.getString("profileImageUrl", null),
-      walletAuthPrefs.getString("profilePhoto", null)
-     )
-     gameSocket?.emit("wildparty_winner_update", JSONObject()
-      .put("round", round).put("userId", walletAccountId).put("accountId", walletAccountNumber)
-      .put("name", winnerName).put("avatar", winnerAvatar).put("win", winAmount))
+     if (profile != null) {
+      val canonicalName = firstValid(
+       profile.optString("name"), profile.optString("displayName"), profile.optString("userName")
+      ).ifBlank { preferenceName }
+      val canonicalAvatar = firstValid(
+       profile.optString("image"), profile.optString("avatar"), profile.optString("photoURL"),
+       profile.optString("photoUrl"), profile.optString("profileImageUrl"), profile.optString("dp")
+      ).ifBlank { preferenceAvatar }
+      if (canonicalName != preferenceName || canonicalAvatar != preferenceAvatar) {
+       publishWinner(canonicalName, canonicalAvatar)
+      }
+     }
     }
     launch{runCatching{walletChange(winAmount,"Won in Wild Party")}.onFailure{android.util.Log.e("WildParty","Wallet win queue failed",it)}}
    }
