@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -807,6 +808,7 @@ private fun ChromaKeySvipVideoPlayer(
         }
     }
 
+    key(videoUrl) {
     AndroidView(
         modifier = modifier,
         factory = { context ->
@@ -832,6 +834,7 @@ private fun ChromaKeySvipVideoPlayer(
             }
         }
     )
+    }
 }
 
 private class SvipChromaKeyGlRenderer(
