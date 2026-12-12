@@ -1229,6 +1229,8 @@ fun RoomPage(
             val chatListState = androidx.compose.foundation.lazy.rememberLazyListState()
             LaunchedEffect(messages.size, kickNotices.size, imeVisible) { kotlinx.coroutines.delay(50); val lastVisibleIndex = chatListState.layoutInfo.totalItemsCount - 1; if (lastVisibleIndex >= 0) chatListState.animateScrollToItem(lastVisibleIndex, scrollOffset = 0) }
     val backendRoomUsers=remember{mutableStateListOf<ActiveUserNative>()}
+    // Server presence count is authoritative; roster parsing is only the fallback.
+    var liveRoomMemberCount by remember(roomId) { mutableIntStateOf(0) }
     val roomImagePickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
             val messageId = accountId + "-" + System.currentTimeMillis()
@@ -1368,7 +1370,9 @@ fun RoomPage(
                 val parsed = ArrayList<ActiveUserNative>()
                 for (index in 0 until usersJson.length()) {
                     val user = usersJson.optJSONObject(index) ?: continue
-                    val userId = user.optString("accountId", user.optString("userId"))
+                    val userId = user.optString("accountId").trim()
+                        .ifBlank { user.optString("userId").trim() }
+                        .ifBlank { user.optString("id").trim() }
                     if (userId.isNotBlank()) {
                         val incomingLevel = user.optInt("level", 0).coerceIn(0, 100)
                         val liveLevel = if (userId == accountId) {
@@ -1392,7 +1396,15 @@ fun RoomPage(
                         ))
                     }
                 }
-                mainHandler.post { backendRoomUsers.clear(); backendRoomUsers.addAll(parsed) }
+                val parsedUniqueCount = parsed.asSequence().map { it.accountId.trim() }
+                    .filter { it.isNotBlank() }.distinct().count().toInt()
+                val serverCount = payload.optInt("activeUserCount", -1)
+                val resolvedCount = if (serverCount >= 0) maxOf(serverCount, parsedUniqueCount) else parsedUniqueCount
+                mainHandler.post {
+                    backendRoomUsers.clear()
+                    backendRoomUsers.addAll(parsed.distinctBy { it.accountId.trim() })
+                    liveRoomMemberCount = resolvedCount.coerceAtLeast(0)
+                }
             }
         }
         val messageListener = Emitter.Listener { args ->
@@ -2325,7 +2337,7 @@ fun RoomPage(
             roomSocket.disconnect()
             roomSocket.close()
             roomSocketRef.value=null
-            mainHandler.post { backendRoomUsers.clear() }
+            mainHandler.post { backendRoomUsers.clear(); liveRoomMemberCount = 0 }
         }
     }
 
@@ -2457,8 +2469,8 @@ fun RoomPage(
                         }
                     }
                     Text(
-                        activeRoomUsers.count { it.accountId.isNotBlank() }.toString(),
-                        color = Color.White, fontSize = 8.sp, lineHeight = 8.sp,
+                        liveRoomMemberCount.toString(),
+                        color = Color.White, fontSize = 10.sp, lineHeight = 10.sp,
                         fontWeight = FontWeight.SemiBold, maxLines = 1
                     )
                 }
