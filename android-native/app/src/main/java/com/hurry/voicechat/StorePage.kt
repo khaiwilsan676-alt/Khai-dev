@@ -775,7 +775,12 @@ internal fun NativeChatBubbleMessage(
             // Preserve the original room chat bubble background and opacity.
             Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = .40f)))
         }
-        Box(Modifier.widthIn(max = 216.dp).wrapContentWidth(Alignment.Start)) {
+        Box(
+            Modifier
+                .widthIn(max = 216.dp)
+                .wrapContentWidth(Alignment.Start, unbounded = false)
+                .clipToBounds()
+        ) {
             content()
         }
     }
