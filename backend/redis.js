@@ -33,6 +33,24 @@ if (process.env.UPSTASH_REDIS2_REST_URL && process.env.UPSTASH_REDIS2_REST_TOKEN
   console.log("Redis credentials 2 not provided, secondary Redis integration disabled.");
 }
 
+async function checkSecondaryRedisConnection() {
+  if (!redis2) return { configured: false, connected: false };
+  try { await redis2.ping(); return { configured: true, connected: true }; }
+  catch (error) { console.warn("Redis 2 health check failed:", error.message); return { configured: true, connected: false }; }
+}
+
+async function mirrorSecondary(key, value, ttlSeconds = 300) {
+  if (!redis2) return false;
+  try { await redis2.set(String(key), value, { ex: Math.max(1, Number(ttlSeconds) || 300) }); return true; }
+  catch (error) { console.warn("Redis 2 mirror skipped:", error.message); return false; }
+}
+
+async function appendSecondary(key, value, ttlSeconds = 604800, maxItems = 500) {
+  if (!redis2) return false;
+  try { await redis2.rpush(String(key), JSON.stringify(value)); await redis2.ltrim(String(key), -maxItems, -1); await redis2.expire(String(key), ttlSeconds); return true; }
+  catch (error) { console.warn("Redis 2 event mirror skipped:", error.message); return false; }
+}
+
 async function checkRedisConnection() {
   if (!redis) return { configured: false, connected: false };
   try {
@@ -83,6 +101,9 @@ async function removeSecondaryStatus(userId) {
 module.exports = {
   redis,
   redis2,
+  mirrorSecondary,
+  appendSecondary,
+  checkSecondaryRedisConnection,
   checkRedisConnection,
   setOnlineStatus,
   removeOnlineStatus,
