@@ -2149,7 +2149,47 @@ fun PublicProfileScreen(
                 Spacer(modifier = Modifier.height(16.dp))
 
                 Button(
-                    onClick = { userName = tempName; showNameScreen = false; if (!isOtherUser) coroutineScope.launch { val fields = mapOf("name" to tempName, "displayName" to tempName, "userName" to tempName); ProfilePersistence.save(profileRequestTarget, fields); } },
+                    onClick = {
+                        val nextName = tempName.trim()
+                        if (nextName.isBlank()) {
+                            Toast.makeText(context, "Name cannot be empty", Toast.LENGTH_SHORT).show()
+                        } else if (isOtherUser) {
+                            userName = nextName
+                            showNameScreen = false
+                        } else {
+                            coroutineScope.launch {
+                                val fields = mapOf(
+                                    "name" to nextName,
+                                    "displayName" to nextName,
+                                    "userName" to nextName,
+                                    "username" to nextName,
+                                    "nickname" to nextName
+                                )
+                                val saved = ProfilePersistence.save(profileRequestTarget, fields)
+                                if (saved) {
+                                    userName = nextName
+                                    val updated = JSONObject(liveProfileTags?.toString() ?: "{}")
+                                    fields.forEach { (key, value) -> updated.put(key, value) }
+                                    liveProfileTags = updated
+                                    ProfilePersistence.updateCache(
+                                        context,
+                                        (profileCacheKeys + listOf(
+                                            authPrefs.getString("uid", "").orEmpty(),
+                                            authPrefs.getString("accountId", "").orEmpty(),
+                                            profileRequestTarget?.id.orEmpty(),
+                                            profileRequestTarget?.uid.orEmpty(),
+                                            profileRequestTarget?.accountId.orEmpty()
+                                        )).filter { it.isNotBlank() }.distinct(),
+                                        fields
+                                    )
+                                    authPrefs.edit().putString("name", nextName).apply()
+                                    showNameScreen = false
+                                } else {
+                                    Toast.makeText(context, "Name save failed. Please retry.", Toast.LENGTH_LONG).show()
+                                }
+                            }
+                        }
+                    },
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(50.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1DC4E9)),
                     shape = RoundedCornerShape(12.dp)
