@@ -603,7 +603,16 @@ fun HomeScreen(
     // Keep repository homepage banners visible; owner-uploaded banners are additional slides.
     val banners = fallbackBanners + remoteBanners
     val pager = rememberPagerState(pageCount = { banners.size })
-    // Keep banner paging swipe-driven; avoid autoplay animation during pager remeasurement.
+    // Advance the homepage banner every 5 seconds while Home is visible.
+    // Manual swipes remain enabled; the next advance follows the currently selected page.
+    LaunchedEffect(selectedTab, banners.size) {
+        if (selectedTab != HurryTab.HOME || banners.size <= 1) return@LaunchedEffect
+        while (true) {
+            kotlinx.coroutines.delay(5_000L)
+            val nextPage = (pager.currentPage + 1) % banners.size
+            pager.animateScrollToPage(nextPage)
+        }
+    }
     val dailyTopThreeAvatars = NativeLeaderboardAvatarCache.avatars
     LaunchedEffect(selectedTab) {
         if (selectedTab != HurryTab.HOME) return@LaunchedEffect
