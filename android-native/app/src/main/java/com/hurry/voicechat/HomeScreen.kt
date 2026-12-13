@@ -976,9 +976,26 @@ fun HomeScreen(
                                         .padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    RoomListCard(firstRoom, onRoom, Modifier.weight(1f))
+                                    RoomListCard(
+                                        firstRoom, onRoom, Modifier.weight(1f),
+                                        rankFrameUrl = when (firstIndex) {
+                                            0 -> "https://raw.githubusercontent.com/khaiwilsan676-alt/khai_dev2/main/public/IMG_20261213_214159.png"
+                                            1 -> "https://raw.githubusercontent.com/khaiwilsan676-alt/khai_dev2/main/public/IMG_20261213_214219.png"
+                                            2 -> "https://raw.githubusercontent.com/khaiwilsan676-alt/khai_dev2/main/public/IMG_20261213_214233.png"
+                                            else -> null
+                                        }
+                                    )
                                     if (secondRoom != null) {
-                                        RoomListCard(secondRoom, onRoom, Modifier.weight(1f))
+                                        val secondIndex = firstIndex + 1
+                                        RoomListCard(
+                                            secondRoom, onRoom, Modifier.weight(1f),
+                                            rankFrameUrl = when (secondIndex) {
+                                                0 -> "https://raw.githubusercontent.com/khaiwilsan676-alt/khai_dev2/main/public/IMG_20261213_214159.png"
+                                                1 -> "https://raw.githubusercontent.com/khaiwilsan676-alt/khai_dev2/main/public/IMG_20261213_214219.png"
+                                                2 -> "https://raw.githubusercontent.com/khaiwilsan676-alt/khai_dev2/main/public/IMG_20261213_214233.png"
+                                                else -> null
+                                            }
+                                        )
                                     } else {
                                         Spacer(Modifier.weight(1f))
                                     }
@@ -1198,7 +1215,8 @@ private fun CountryPillRow(
 fun RoomListCard(
     room: HurryRoom,
     onRoom: (HurryRoom) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    rankFrameUrl: String? = null
 ) {
     // Resolve the image URL once per room identity instead of rebuilding it on
     // every scroll-driven recomposition.
@@ -1240,7 +1258,15 @@ fun RoomListCard(
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop
             )
-            
+            if (!rankFrameUrl.isNullOrBlank()) {
+                AsyncImage(
+                    model = rankFrameUrl,
+                    contentDescription = null,
+                    modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(10.dp)),
+                    contentScale = ContentScale.FillBounds
+                )
+            }
+
             // Keep the existing live-count/equalizer appearance without per-card
             // timers or infinite animations that continuously recompose while scrolling.
             val liveCount = remember(room.id) { (1000..4999).random() }
