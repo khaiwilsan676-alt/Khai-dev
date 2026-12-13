@@ -8,7 +8,10 @@ const { createRateLimiter } = require("./request-guard");
 const { encodeGetBannersResponse } = require("./protobuf-banners");
 const { MongoClient } = require("mongodb");
 const { GitHubClient } = require("./github-document-db");
-const { redis, checkRedisConnection, setOnlineStatus, removeOnlineStatus, setSecondaryStatus, removeSecondaryStatus } = require("./redis");
+const { redis, mirrorSecondary, appendSecondary, checkRedisConnection, checkSecondaryRedisConnection, setOnlineStatus, removeOnlineStatus, setSecondaryStatus, removeSecondaryStatus } = require("./redis");
+
+const mirrorRedis2 = (key, value, ttl = 300) => mirrorSecondary(key, value, ttl).catch(() => false);
+const appendRedis2 = (key, value, ttl = 604800, max = 500) => appendSecondary(key, value, ttl, max).catch(() => false);
 
 const app = express();
 const server = http.createServer(app);
@@ -1218,7 +1221,9 @@ app.get("/api/level/profile", async (req, res) => {
     };
 
     res.set("Cache-Control", "no-store, no-cache, must-revalidate");
-    return res.json({ success: true, user: publicUser });
+    const levelPayload = { success: true, user: publicUser };
+    void mirrorRedis2("zyora2:level:" + (publicUser.uid || publicUser.accountId), levelPayload, 3600);
+    return res.json(levelPayload);
   } catch (error) {
     console.error("GET /api/level/profile error:", error);
     return res.status(500).json({ error: "Failed to load level profile" });
@@ -1753,8 +1758,10 @@ app.get("/api/banners", async (_req, res) => {
     const mongo = mediaDb || await connectMediaMongo();
     if (!mongo) return res.status(503).json({ banners: [], error: "Banner storage unavailable" });
     const rows = await loadActiveOwnerBanners(mongo);
+    const banners = rows.map(publicBannerShape);
+    void mirrorRedis2("zyora2:home:banners", { banners }, 600);
     res.set("Cache-Control", "no-store");
-    return res.json({ banners: rows.map(publicBannerShape) });
+    return res.json({ banners });
   } catch (error) {
     console.error("GET /api/banners error:", error.message);
     return res.status(503).json({ banners: [], error: "Could not load banners" });
@@ -2294,7 +2301,9 @@ app.post("/api/wallet/initialize", async (req, res) => {
     // duplicate legacy record than ensureWalletUser()/debitWallet(), causing the
     // displayed wallet and the purchase debit to disagree.
     await ensureWalletUser(userId);
-    return res.json({ success: true, balance: await walletBalance(userId) });
+    const balance = await walletBalance(userId);
+    void mirrorRedis2("zyora2:wallet:" + userId + ":balance", { userId, balance, updatedAt: Date.now() }, 60);
+    return res.json({ success: true, balance });
   } catch (error) {
     console.error("POST /api/wallet/initialize error:", error.message);
     return res.status(503).json({ error: "Wallet initialization failed" });
@@ -2314,7 +2323,9 @@ app.get("/api/store/inventory/:userId", async (req, res) => {
     res.set("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
     res.set("Pragma", "no-cache");
     res.set("Expires", "0");
-    return res.json({ items, balance: await walletBalance(userId) });
+    const balance = await walletBalance(userId);
+    void mirrorRedis2("zyora2:store:" + userId + ":inventory", { userId, items, balance, fetchedAt: now }, 300);
+    return res.json({ items, balance });
   } catch (error) {
     console.error("GET /api/store/inventory error:", error.message);
     res.status(503).json({ error: "Store inventory unavailable" });
@@ -2690,8 +2701,10 @@ app.get("/api/seller/transfers", async (req, res) => {
     const senderId = String(req.query.senderId || "").trim();
     if (!senderId) return res.status(400).json({ error: "senderId required" });
     const rows = await db.collection("sellerCoinTransfers").find({ senderId, status: "completed" }).sort({ createdAt: -1 }).limit(100).toArray();
+    const transfersPayload = { transfers: rows };
+    void mirrorRedis2("zyora2:seller:transactions:" + senderId, transfersPayload, 120);
     res.set("Cache-Control", "no-store");
-    return res.json({ transfers: rows });
+    return res.json(transfersPayload);
   } catch (error) {
     console.error("GET /api/seller/transfers error:", error.message);
     return res.status(503).json({ error: "Could not load transfer history" });
@@ -3014,6 +3027,11 @@ app.get("/health/redis", async (_req, res) => {
   });
 });
 
+app.get("/health/redis2", async (_req, res) => {
+  const health = await checkSecondaryRedisConnection();
+  return res.status(health.connected ? 200 : 503).json({ service: "redis2", configured: health.configured, connected: health.connected });
+});
+
 app.get("/", (_req, res) => {
   res.json({
     status: "ok",
@@ -3169,7 +3187,9 @@ app.get("/api/leaderboard", async (req, res) => {
       ? Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth() + 1, 1) - IST_OFFSET_MS
       : start + (period === "weekly" ? 7 : 1) * 24 * 60 * 60 * 1000;
     res.set("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
-    return res.json({ tab, period, leaderboard: leaderboard.slice(0, 100), endsAt });
+    const leaderboardPayload = { tab, period, leaderboard: leaderboard.slice(0, 100), endsAt };
+    void mirrorRedis2("zyora2:leaderboard:" + tab + ":" + period, leaderboardPayload, 45);
+    return res.json(leaderboardPayload);
   } catch (error) {
     console.error("GET /api/leaderboard error:", error.message);
     return res.status(500).json({ error: "Could not load leaderboard", leaderboard: [], endsAt: 0 });
@@ -3252,7 +3272,9 @@ app.get("/api/rooms/:roomId/contributions", async (req, res) => {
     const leaderboard = publicEntries.slice(0, 100).map(({ aliases, ...entry }) => entry);
     const publicCurrentUser = currentUser ? (({ aliases, ...entry }) => entry)(currentUser) : null;
     res.set("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
-    return res.json({ roomId, period, startTime: start, totalRoomCoins, leaderboard, currentUser: publicCurrentUser });
+    const cupPayload = { roomId, period, startTime: start, totalRoomCoins, leaderboard, currentUser: publicCurrentUser };
+    void mirrorRedis2("zyora2:roomcup:" + roomId + ":" + period, cupPayload, 45);
+    return res.json(cupPayload);
   } catch (error) {
     console.error("Room Cup contributions load failed:", error.message);
     return res.status(500).json({ error: "Could not load room contributions.", leaderboard: [], currentUser: null, totalRoomCoins: 0 });
@@ -5153,6 +5175,7 @@ io.on("connection", (socket) => {
         Math.min(100, Math.max(1, Number(message.senderLevel) || 1))
       )
     };
+    void appendRedis2("zyora2:chat:room:" + roomId, normalizedMessage, 86400, 300);
     io.to(`room:${roomId}`).emit("room_message", normalizedMessage);
   });
 
@@ -5219,6 +5242,8 @@ io.on("connection", (socket) => {
 
     // Native clients persist private chat history in their own index.db.
     // Owner Panel stores its live monitor stream in browser IndexedDB.
+    // Redis 2 is a bounded transport mirror, not chat-history authority.
+    void appendRedis2("zyora2:chat:private:" + (receiverAccountId || receiverId), normalizedMessage, 604800, 300);
 
     const targetIds = [...new Set([receiverId, receiverAccountId].filter(Boolean))];
     const targetRooms = targetIds.map((id) => `user:${id}`);
