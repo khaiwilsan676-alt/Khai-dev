@@ -1109,39 +1109,16 @@ fun PublicProfileScreen(
                         .background(Color(0xFFE5E7EB))
                 ) {
                     if (coverPhotos.isNotEmpty()) {
-                        val pagerState = rememberPagerState(pageCount = { coverPhotos.size })
-                        LaunchedEffect(pagerState, coverPhotos.size) {
-                            if (coverPhotos.size > 1) {
-                                while (true) {
-                                    kotlinx.coroutines.delay(5_000)
-                                    val count = pagerState.pageCount
-                                    val layout = pagerState.layoutInfo
-                                    if (count <= 1 || layout.pageSize <= 0 || layout.viewportSize.width <= 0) continue
-                                    val current = pagerState.currentPage.coerceIn(0, count - 1)
-                                    if (!pagerState.currentPageOffsetFraction.isFinite()) {
-                                        pagerState.scrollToPage(current)
-                                        continue
-                                    }
-                                    try {
-                                        pagerState.animateScrollToPage((current + 1) % count)
-                                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                                        throw cancelled
-                                    } catch (_: IllegalArgumentException) {
-                                        if (pagerState.pageCount > 0 && pagerState.layoutInfo.pageSize > 0) {
-                                            pagerState.scrollToPage(pagerState.currentPage.coerceIn(0, pagerState.pageCount - 1))
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
-                            AsyncImage(
-                                model = coverPhotos[page],
-                                contentDescription = null,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        }
+                        // Avoid a dynamic-count HorizontalPager here: profile refresh can
+                        // replace the cover list while the LazyColumn item is being measured,
+                        // which can produce a NaN pager offset and crash Compose measurement.
+                        // Keep the latest cover visible without a pager measurement lifecycle.
+                        AsyncImage(
+                            model = coverPhotos.firstOrNull(),
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
                     } else if (userPhoto.isNotBlank()) {
                         FallbackAsyncImage(model = userPhoto, contentDescription = userName, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                     } else {
@@ -1931,11 +1908,20 @@ fun PublicProfileScreen(
                                         // a successful upload because a second legacy PUT misses
                                         // a duplicate/old user document.
                                         selectedAvatarUri = hostedUrl
+                                        val updatedProfile = JSONObject(liveProfileTags?.toString() ?: "{}")
+                                        fields.forEach { (key, value) -> updatedProfile.put(key, value) }
+                                        liveProfileTags = updatedProfile
+                                        if (profileCacheKey.isNotBlank()) {
+                                            publicProfileSnapshotPrefs.edit()
+                                                .putString("profile:$profileCacheKey", updatedProfile.toString())
+                                                .apply()
+                                        }
                                         ProfilePersistence.updateCache(
                                             context,
                                             (profileCacheKeys + listOf(ownerId, ownerAccountId)).filter { it.isNotBlank() }.distinct(),
                                             fields
                                         )
+                                        authPrefs.edit().putString("image", hostedUrl).apply()
                                         Toast.makeText(context, "Profile photo saved", Toast.LENGTH_SHORT).show()
                                     } catch (error: Throwable) {
                                         Toast.makeText(context, error.message ?: "Profile photo upload failed", Toast.LENGTH_LONG).show()
@@ -2563,6 +2549,11 @@ fun PublicProfileScreen(
                                         )).filter { it.isNotBlank() }.distinct(),
                                         fields
                                     )
+                                    if (profileCacheKey.isNotBlank()) {
+                                        publicProfileSnapshotPrefs.edit()
+                                            .putString("profile:$profileCacheKey", updated.toString())
+                                            .apply()
+                                    }
                                     authPrefs.edit().putString("name", nextName).apply()
                                     showNameScreen = false
                                 } else {
