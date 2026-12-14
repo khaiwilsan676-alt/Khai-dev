@@ -527,7 +527,7 @@ private suspend fun loadZyoraLeaderboardFromXml(tab: String, period: String): Zy
             coins = amount,
             country = row.optString("country"),
             gender = row.optString("gender"),
-            level = if (row.has("levelExp") || row.has("exp")) zyoraLevelProgress(zyoraLevelExp(row)).level else row.optInt("level", 0),
+            level = zyoraPublicLevel(row),
             isRoom = tab == "room"
         ) else current.copy(coins = current.coins + amount)
     }
@@ -574,7 +574,7 @@ private suspend fun loadZyoraLeaderboard(tab: String, period: String): ZyoraLead
                     coins = item.optLong("coins"),
                     country = item.optString("country"),
                     gender = item.optString("gender").ifBlank { "Male" },
-                    level = if (item.has("levelExp") || item.has("exp")) zyoraLevelProgress(zyoraLevelExp(item)).level else item.optInt("level", 0),
+                    level = zyoraPublicLevel(item),
                     ownerId = parsedOwnerId,
                     ownerName = parsedOwnerName,
                     isRoom = isRoomTab,
