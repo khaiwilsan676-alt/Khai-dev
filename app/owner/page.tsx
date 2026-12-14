@@ -820,13 +820,25 @@ export default function StaffPanel() {
         let createdRoomAccountIds = new Set<string>();
 
         try {
-          const response = await fetch(`${ROOM_API_BASE}/api/owner/users.xml`, {
-            method: 'GET',
-            cache: 'no-store',
-            headers: { Accept: 'application/xml', 'Cache-Control': 'no-cache', Authorization: `Bearer ${ownerSessionToken}` },
-          });
-          if (!response.ok) throw new Error(`Owner XML users API failed: ${response.status}`);
-          rawUsers = parseOwnerUsersXml(await response.text());
+          // The active backend exposes the owner user list as JSON at /api/users.
+          // /api/owner/users.xml does not exist; requesting it left this screen
+          // waiting on a dead route instead of loading the MongoDB user records.
+          const controller = new AbortController();
+          const timeoutId = window.setTimeout(() => controller.abort(), 20000);
+          let response: Response;
+          try {
+            response = await fetch(`${ROOM_API_BASE}/api/users`, {
+              method: 'GET',
+              cache: 'no-store',
+              signal: controller.signal,
+              headers: { Accept: 'application/json', 'Cache-Control': 'no-cache', Authorization: `Bearer ${ownerSessionToken}` },
+            });
+          } finally {
+            window.clearTimeout(timeoutId);
+          }
+          if (!response.ok) throw new Error(`Owner users API failed: ${response.status}`);
+          const usersPayload = await response.json();
+          rawUsers = Array.isArray(usersPayload?.users) ? usersPayload.users : [];
           fetchedList = rawUsers.map((u: any, index: number) => ({
             id: String(u._id || u.id || u.uid || index + 1),
             name: String(u.name || u.displayName || u.userName || 'User'),
@@ -932,15 +944,8 @@ export default function StaffPanel() {
           console.warn('Manage Users room ownership lookup failed:', roomLoadError);
         }
 
-        if (!rawUsers.length) {
-          const response = await fetch(`${ROOM_API_BASE}/api/owner/users.xml`, {
-            method: 'GET',
-            cache: 'no-store',
-            headers: { Accept: 'application/xml', Authorization: `Bearer ${ownerSessionToken}` },
-          });
-          if (!response.ok) throw new Error(`Owner XML users API failed: ${response.status}`);
-          rawUsers = parseOwnerUsersXml(await response.text());
-        }
+        // An empty JSON list is a valid empty state. Do not retry the same
+        // unavailable XML endpoint or keep the Owner screen in a retry loop.
         if (rawUsers.length) {
           fetchedList = rawUsers.map((u: any, index: number) => ({
             id: String(u._id || u.id || u.uid || index + 1),
