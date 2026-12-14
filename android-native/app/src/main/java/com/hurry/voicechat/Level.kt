@@ -587,6 +587,16 @@ fun Level(onBack: () -> Unit = {}) {
         }
     }
 
+    // Safety refresh: recover automatically if a Socket.IO invalidation is missed.
+    LaunchedEffect(profileLookupId) {
+        if (profileLookupId.isNotBlank()) {
+            while (true) {
+                delay(15_000L)
+                levelRefreshSignal++
+            }
+        }
+    }
+
     LaunchedEffect(profileLookupId, levelRefreshSignal) {
         if (profileLookupId.isNotBlank()) {
                 val profile = withContext(Dispatchers.IO) {
@@ -600,8 +610,10 @@ fun Level(onBack: () -> Unit = {}) {
                             photo = userPhoto,
                             image = userPhoto
                         )
+                        // Keep Level refreshes on the lightweight dedicated endpoint.
+                        // Falling back to /api/users re-enters the expensive profile/gift
+                        // enrichment path and can time out before EXP reaches this page.
                         ProfilePersistence.loadLevelProfile(target)
-                            ?: ProfilePersistence.load(target)
                     }.getOrNull()
                 }
                 if (profile != null) {
