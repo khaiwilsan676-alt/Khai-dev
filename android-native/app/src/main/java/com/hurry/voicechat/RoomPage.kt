@@ -351,6 +351,8 @@ fun RoomPage(
         )
     }
     var roomWalletEventAt by remember(canonicalWalletUserId) { mutableLongStateOf(0L) }
+    // Ignore wallet GET responses that started before a newer wallet event or debit.
+    var roomWalletEventGeneration by remember(canonicalWalletUserId) { mutableLongStateOf(0L) }
     var showGift by remember { mutableStateOf(false) }
 
     // Reconcile the visible wallet with MongoDB on initial load and every
@@ -362,6 +364,7 @@ fun RoomPage(
         val latestCachedBalance = walletPrefs.getLong("balance_$canonicalWalletUserId", -1L)
         if (latestCachedBalance >= 0L) roomWalletBalance = latestCachedBalance
         if (!showGift && latestCachedBalance > 0L) return@LaunchedEffect
+        val requestGeneration = roomWalletEventGeneration
 
         val serverBalance = withContext(Dispatchers.IO) {
             runCatching {
@@ -380,7 +383,7 @@ fun RoomPage(
                 } finally { conn.disconnect() }
             }.getOrNull()
         }
-        if (serverBalance != null) {
+        if (serverBalance != null && roomWalletEventGeneration == requestGeneration) {
             roomWalletBalance = (serverBalance + NativeWalletPending.delta(appContext, canonicalWalletUserId)).coerceAtLeast(0L)
             walletPrefs.edit().putLong("balance_$canonicalWalletUserId", roomWalletBalance).apply()
         }
@@ -1653,12 +1656,15 @@ fun RoomPage(
                 val transactionId = payload.optString("transactionId")
                 if (transactionId.isNotBlank()) NativeWalletPending.acknowledge(appContext, canonicalWalletUserId, transactionId)
                 val visibleBalance = (updated + NativeWalletPending.delta(appContext, canonicalWalletUserId)).coerceAtLeast(0L)
-                if (updated >= 0L && eventAt >= roomWalletEventAt) mainHandler.post {
+                if (updated >= 0L && eventAt >= roomWalletEventAt) {
+                    roomWalletEventGeneration++
+                    mainHandler.post {
                     if (eventAt >= roomWalletEventAt) {
                         roomWalletEventAt = eventAt
                         roomWalletBalance = visibleBalance
                         appContext.getSharedPreferences("zyora_wallet_cache", android.content.Context.MODE_PRIVATE).edit()
                             .putLong("balance_$canonicalWalletUserId", visibleBalance).apply()
+                    }
                     }
                 }
             }
@@ -1716,6 +1722,8 @@ fun RoomPage(
             val payload = args.firstOrNull() as? JSONObject ?: return@Listener
             if (payload.optString("roomId") != roomId) return@Listener
             val reason = payload.optString("reason")
+            val balance = payload.optLong("balance", -1L)
+            if (balance >= 0L) roomWalletEventGeneration++
             mainHandler.post {
                 val failedTransferId = payload.optString("transferId").ifBlank { payload.optString("eventId") }
                 val isPendingLuckyFailure = when {
@@ -1743,7 +1751,6 @@ fun RoomPage(
                 // this error card; this prevents unrelated socket failures popping
                 // a black "Gift failed" card over an otherwise successful send.
                 if (!isPendingLuckyFailure) return@post
-                val balance = payload.optLong("balance", -1L)
                 if (balance >= 0L) roomWalletBalance = balance
                 roomToastText = when (reason) {
                     "insufficient_coins" -> "Insufficient coins"
@@ -3782,6 +3789,7 @@ if (musicControllerVisible && miniMusicTrack != null && !musicControllerMinimize
             walletBalance = roomWalletBalance,
             onDebitWallet = { requested ->
                 if (requested >= 0L && requested <= roomWalletBalance) {
+                    roomWalletEventGeneration++
                     (roomWalletBalance - requested).also {
                         roomWalletBalance = it
                         appContext.getSharedPreferences("zyora_wallet_cache", android.content.Context.MODE_PRIVATE).edit()
@@ -4266,7 +4274,7 @@ if (musicControllerVisible && miniMusicTrack != null && !musicControllerMinimize
                     .edit().putLong("claim_" + luckyBagId + "_" + canonicalWalletUserId, it).apply()
             },
             onShowFloatingLuckyBagChange = { showFloatingLuckyBag = it },
-            onRoomWalletBalanceChange = { roomWalletBalance = it },
+            onRoomWalletBalanceChange = { roomWalletEventGeneration++; roomWalletBalance = it },
             onOpenPublicProfile = onOpenPublicProfile
         )
         
