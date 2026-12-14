@@ -29,6 +29,7 @@ import OwnerBan from '@/components/ownerban';
 import ManageRooms from '@/components/owner/ManageRooms';
 import ManageUsers from '@/components/owner/ManageUsers';
 import UserDetailTab from '@/components/owner/UserDetailTab';
+import UserIpSearchTab from '@/components/owner/UserIpSearchTab';
 import SellerCenterUsers from '@/components/owner/SellerCenterUsers';
 import OwnerAssetsPanel from '@/components/owner/OwnerAssetsPanel';
 import GameManagementTab from '@/components/owner/GameManagementTab';
@@ -1230,6 +1231,7 @@ export default function StaffPanel() {
             items={[
               { id: 'manage_users', label: 'Manage Users', icon: '👤' },
               { id: 'user_detail', label: 'User Detail', icon: '🔎' },
+              { id: 'user_ip_search', label: 'Search IP', icon: '🌐' },
             ]}
           />
           <SidebarCategory
@@ -1359,6 +1361,8 @@ export default function StaffPanel() {
 
         {activeTab === 'user_detail' && <UserDetailTab users={users} ownerSessionToken={ownerSessionToken} />}
 
+        {activeTab === 'user_ip_search' && <UserIpSearchTab users={users} loadingUsers={loadingUsers} />}
+
         {activeTab === 'manage_rooms' && <ManageRooms ownerSessionToken={ownerSessionToken} />}
 
         {activeTab === 'seller_center' && (
@@ -1448,6 +1452,7 @@ export default function StaffPanel() {
         {activeTab !== 'wallet' &&
           activeTab !== 'manage_users' &&
           activeTab !== 'user_detail' &&
+          activeTab !== 'user_ip_search' &&
           activeTab !== 'game_wild_party' &&
           activeTab !== 'game_fruit_rottle' &&
           activeTab !== 'game_dragon_battle' &&
