@@ -3000,14 +3000,6 @@ Column(Modifier.fillMaxSize()) { // REMOVED imePadding() FROM HERE TO PREVENT TO
             }
         }
 
-        val sideBannerImages = listOf(
-            "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/IMG_20261018_165235.png",
-            "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/file_00000000497081f68f7c30b0cc950eed.png",
-            "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/file_000000002a20824393cd535aab661417.png"
-        )
-        // Preserve swipeable banners without Pager offset math during Room remeasurement.
-        val sideBannerListState = androidx.compose.foundation.lazy.rememberLazyListState()
-        // Keep the side banner swipe-driven. Avoid autoplay pager animations during Room remeasurement.
         // BOTTOM RIGHT CORNER (Task Image Reverted back here)
         Column(modifier=Modifier.align(Alignment.BottomEnd).padding(end=10.dp, bottom=68.dp).heightIn(max=380.dp).verticalScroll(rememberScrollState()),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(1.dp)) {
             // Lucky Bag sits in its own row immediately BEFORE the room banner.
@@ -3110,41 +3102,6 @@ Column(Modifier.fillMaxSize()) { // REMOVED imePadding() FROM HERE TO PREVENT TO
                     contentScale = ContentScale.Fit
                 )
             }
-            Column(horizontalAlignment=Alignment.CenterHorizontally, modifier = Modifier.offset(y = 6.dp)) {
-                androidx.compose.foundation.lazy.LazyRow(
-                    state = sideBannerListState,
-                    modifier = Modifier.size(52.dp, 72.dp).clip(RoundedCornerShape(8.dp)),
-                    flingBehavior = androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior(
-                        lazyListState = sideBannerListState
-                    )
-                ) {
-                    items(sideBannerImages) { image ->
-                        val page = sideBannerImages.indexOf(image)
-                        AsyncImage(
-                            model = image,
-                            contentDescription = "Room side banner",
-                            modifier = Modifier.size(52.dp, 72.dp).clickable(
-                                indication = null,
-                                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-                            ) {
-                                when (page) {
-                                    0 -> onRoomSupport()
-                                    1 -> onOpenEventCarnival()
-                                    2 -> onOpenOneDollarRecharge()
-                                }
-                            },
-                            contentScale = ContentScale.Crop
-                        )
-                    }
-                }
-                Row(horizontalArrangement=Arrangement.spacedBy(2.dp), verticalAlignment=Alignment.CenterVertically, modifier=Modifier.padding(top=2.dp)) {
-                    repeat(sideBannerImages.size) { i ->
-                        val isActive = sideBannerListState.firstVisibleItemIndex == i
-                        Box(Modifier.size(if (isActive) 6.dp else 4.dp).clip(CircleShape).background(if (isActive) Color.White else Color.White.copy(alpha=.4f)))
-                    }
-                }
-            }
-            
             // Task Image reverted back to bottom right above games
             if (accountId == roomOwnerAccountId) {
                 TransparentGreenImage(url="https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/IMG-20260902-WA0066.jpg",modifier=Modifier.offset(y = 12.dp).padding(top=1.dp).size(52.dp).clickable { showRoomTask=true })
