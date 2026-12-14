@@ -607,10 +607,30 @@ fun HomeScreen(
     // Manual swipes remain enabled; the next advance follows the currently selected page.
     LaunchedEffect(selectedTab, banners.size) {
         if (selectedTab != HurryTab.HOME || banners.size <= 1) return@LaunchedEffect
-        while (true) {
+        while (kotlinx.coroutines.currentCoroutineContext().isActive) {
             kotlinx.coroutines.delay(5_000L)
-            val nextPage = (pager.currentPage + 1) % banners.size
-            pager.animateScrollToPage(nextPage)
+
+            // The Home pager can briefly lose its measured viewport while the Room
+            // destination is being composed or Home is leaving composition. Never
+            // start an animation against an unmeasured/zero-sized Pager.
+            if (selectedTab != HurryTab.HOME || pager.pageCount <= 1) continue
+            val layout = pager.layoutInfo
+            val viewport = layout.viewportSize
+            if (layout.pageSize <= 0 || viewport.width <= 0 || viewport.height <= 0) continue
+            if (pager.isScrollInProgress) continue
+
+            val pageCount = pager.pageCount
+            val currentPage = pager.currentPage.coerceIn(0, pageCount - 1)
+            val nextPage = (currentPage + 1) % pageCount
+            try {
+                pager.animateScrollToPage(nextPage)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: IllegalArgumentException) {
+                // Compose Pager can report a transient invalid offset during disposal.
+                // Skip this tick; the next Home layout pass can safely resume scrolling.
+                continue
+            }
         }
     }
     val dailyTopThreeAvatars = NativeLeaderboardAvatarCache.avatars
