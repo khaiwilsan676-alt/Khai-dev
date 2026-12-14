@@ -352,6 +352,16 @@ fun RoomPage(
     }
     var roomWalletEventAt by remember(canonicalWalletUserId) { mutableLongStateOf(0L) }
 
+    // Re-read the canonical wallet snapshot each time Gift Picker opens.
+    // Wallet can be credited while RoomPage remains composed, so the initial
+    // room state may otherwise keep an old zero even though Mine > Wallet updated.
+    LaunchedEffect(canonicalWalletUserId, showGift) {
+        if (!showGift || canonicalWalletUserId.isBlank() || canonicalWalletUserId == "guest") return@LaunchedEffect
+        val latestCachedBalance = appContext.getSharedPreferences("zyora_wallet_cache", android.content.Context.MODE_PRIVATE)
+            .getLong("balance_$canonicalWalletUserId", -1L)
+        if (latestCachedBalance >= 0L) roomWalletBalance = latestCachedBalance
+    }
+
     LaunchedEffect(canonicalWalletUserId) {
         if (canonicalWalletUserId.isBlank() || canonicalWalletUserId == "guest") return@LaunchedEffect
         val serverBalance = withContext(Dispatchers.IO) {
