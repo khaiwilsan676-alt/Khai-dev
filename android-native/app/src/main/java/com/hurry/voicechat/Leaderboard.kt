@@ -706,10 +706,13 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
     DisposableEffect(tab, period) {
         val liveSocket = IO.socket(SocketIOConfig.BASE_URL)
         val listener = Emitter.Listener { liveRefreshSignal++ }
+        val reconnectListener = Emitter.Listener { liveRefreshSignal++ }
         liveSocket.on("leaderboard_updated", listener)
+        liveSocket.on("connect", reconnectListener)
         liveSocket.connect()
         onDispose {
             liveSocket.off("leaderboard_updated", listener)
+            liveSocket.off("connect", reconnectListener)
             liveSocket.disconnect()
             liveSocket.close()
         }
