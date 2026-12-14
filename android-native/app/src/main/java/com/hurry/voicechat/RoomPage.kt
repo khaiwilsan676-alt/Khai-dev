@@ -4980,7 +4980,10 @@ private object NativeRoomMessageProfileRefresh {
                 modifier = Modifier.align(Alignment.Start)
                     .twoSecondLongPress { if (m.text.isNotBlank()) onCopyMessage(m.text) }
             ) {
-                Box(Modifier.padding(horizontal=10.dp, vertical=8.dp)) {
+                Box(
+                    Modifier.fillMaxWidth().padding(horizontal=10.dp, vertical=8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
                     if (m.mentions.isEmpty()) {
                         Text(m.text,color=Color.White,fontSize=13.sp,lineHeight=18.sp,softWrap=true)
                     } else {
