@@ -1227,15 +1227,15 @@ fun PublicProfileScreen(
                     ) {
                         // Original layout: first two tags stay beside the name; all remaining tags sit below.
                         val publicProfileTags = listOfNotNull(
-                            if (showOfficialHead) Triple("/file_000000005c388246a5d95dba880d7eb9.png", "Official Head", 31) else null,
-                            if (showOfficial) Triple("/IMG_20261027_102250.png", "Official", 22) else null,
-                            if (showAdmin) Triple("/IMG_20261027_114117.png", "Admin", 22) else null,
-                            if (showService) Triple("/IMG_20261027_102207.png", "Service", 22) else null,
-                            if (showHost) Triple("/IMG_20261028_154914.png", "Host", 19) else null,
-                            if (showCoinSeller) Triple("/IMG_20261027_105359.png", "Coin Seller", 22) else null,
-                            if (isProfileTagActive("vipTag", targetUser?.vipTag)) Triple("/IMG_20261027_102250.png", "VIP", 22) else null,
-                            if (isProfileTagActive("premiumTag", targetUser?.premiumTag)) Triple("/IMG_20261027_102250.png", "Premium", 22) else null,
-                            newTagImage?.let { Triple("/" + it.trimStart('/'), "New", 22) }
+                            if (showOfficialHead) Triple("/file_000000005c388246a5d95dba880d7eb9.png", "Official Head", 33) else null,
+                            if (showOfficial) Triple("/IMG_20261027_102250.png", "Official", 24) else null,
+                            if (showAdmin) Triple("/IMG_20261027_114117.png", "Admin", 24) else null,
+                            if (showService) Triple("/IMG_20261027_102207.png", "Service", 24) else null,
+                            if (showHost) Triple("/IMG_20261028_154914.png", "Host", 21) else null,
+                            if (showCoinSeller) Triple("/IMG_20261027_105359.png", "Coin Seller", 24) else null,
+                            if (isProfileTagActive("vipTag", targetUser?.vipTag)) Triple("/IMG_20261027_102250.png", "VIP", 24) else null,
+                            if (isProfileTagActive("premiumTag", targetUser?.premiumTag)) Triple("/IMG_20261027_102250.png", "Premium", 24) else null,
+                            newTagImage?.let { Triple("/" + it.trimStart('/'), "New", 24) }
                         )
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
