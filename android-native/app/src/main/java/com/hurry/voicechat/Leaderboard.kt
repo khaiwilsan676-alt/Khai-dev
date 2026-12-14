@@ -581,9 +581,26 @@ private suspend fun loadZyoraLeaderboard(tab: String, period: String): ZyoraLead
                     rank = item.optInt("rank", 0).takeIf { it > 0 } ?: (index + 1)
                 )
             }
+            // Some legacy leaderboard documents still omit level fields entirely.
+            // Resolve only those zero-level rows from the dedicated MongoDB level endpoint.
+            val levelResolvedRows = kotlinx.coroutines.coroutineScope {
+                val limiter = kotlinx.coroutines.sync.Semaphore(4)
+                rows.map { row -> kotlinx.coroutines.async {
+                    if (row.isRoom || row.level > 0 || row.id.isBlank()) row
+                    else limiter.withPermit {
+                        val profile = runCatching {
+                            ProfilePersistence.loadLevelProfile(
+                                TargetUser(id = row.id, uid = row.id, accountId = row.id)
+                            )
+                        }.getOrNull()
+                        val resolvedLevel = profile?.let(::zyoraPublicLevel) ?: 0
+                        row.copy(level = maxOf(row.level, resolvedLevel))
+                    }
+                } }.map { it.await() }
+            }
             // Keep the backend's explicit rank positions. If rank 1 is absent from a
             // partial response, never promote rank 2/3 into the missing podium slot.
-            val byRank = rows.associateBy { it.rank.takeIf { rank -> rank > 0 } ?: (rows.indexOf(it) + 1) }
+            val byRank = levelResolvedRows.associateBy { it.rank.takeIf { rank -> rank > 0 } ?: (levelResolvedRows.indexOf(it) + 1) }
             val maxRank = byRank.keys.maxOrNull()?.coerceAtMost(100) ?: 0
             val rankedRows = if (maxRank == 0) rows else (1..maxRank).map { rank ->
                 byRank[rank] ?: ZyoraRank(
