@@ -457,7 +457,8 @@ private fun rememberLeaderboardAvatarImageLoader(): ImageLoader {
 private data class ZyoraRank(
     val id: String, val name: String, val image: String, val coins: Long,
     val country: String = "", val gender: String = "", val level: Int = 0,
-    val ownerId: String = "", val ownerName: String = "", val isRoom: Boolean = false
+    val ownerId: String = "", val ownerName: String = "", val isRoom: Boolean = false,
+    val rank: Int = 0
 )
 
 private data class ZyoraOwnRoom(
@@ -576,13 +577,24 @@ private suspend fun loadZyoraLeaderboard(tab: String, period: String): ZyoraLead
                     level = if (item.has("levelExp") || item.has("exp")) zyoraLevelProgress(zyoraLevelExp(item)).level else item.optInt("level", 0),
                     ownerId = parsedOwnerId,
                     ownerName = parsedOwnerName,
+                    isRoom = isRoomTab,
+                    rank = item.optInt("rank", index + 1).coerceAtLeast(index + 1)
+                )
+            }
+            // Keep the backend's explicit rank positions. If rank 1 is absent from a
+            // partial response, never promote rank 2/3 into the missing podium slot.
+            val byRank = rows.associateBy { it.rank.takeIf { rank -> rank > 0 } ?: (rows.indexOf(it) + 1) }
+            val maxRank = byRank.keys.maxOrNull()?.coerceAtMost(100) ?: 0
+            val rankedRows = if (maxRank == 0) rows else (1..maxRank).map { rank ->
+                byRank[rank] ?: ZyoraRank(
+                    id = "", name = "", image = "", coins = 0L, rank = rank,
                     isRoom = isRoomTab
                 )
             }
             // The production backend resolves every row from the canonical MongoDB
             // profile and returns the authoritative level. Avoid one extra HTTP request
             // per leaderboard user; this keeps the screen responsive on mobile networks.
-            ZyoraLeaderboardData(rows, root.optLong("endsAt"))
+            ZyoraLeaderboardData(rankedRows, root.optLong("endsAt"))
         } finally {
             connection.disconnect()
         }
@@ -1242,7 +1254,7 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
                                 )
                             }
 
-                            val remainingUsers = leaderboardRows.drop(3).take(47)
+                            val remainingUsers = leaderboardRows.drop(3).take(47).filter { it.id.isNotBlank() }
 
                             // EMPTY STATE CHECK (Agar 4 se leke 50 tak koi na ho)
                             if (remainingUsers.isEmpty()) {
@@ -1275,7 +1287,7 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(
-                                            text = "${i + 4}",
+                                            text = "${user.rank.takeIf { it > 0 } ?: (i + 4)}",
                                             color = Color(0xFFE7B865),
                                             fontSize = 18.sp,
                                             fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
