@@ -2141,7 +2141,8 @@ fun StorePage(onBack: () -> Unit = {}, initialView: String = "store", userId: St
                                 } else {
                                     // Bag mirrors the Store card preview. Vehicle MP4s are reserved
                                     // for the existing room-entry toast, never played inside Bag.
-                                    val previewVideo = item.image
+                                    // Use the granted Entry video when present; retain the still image as fallback.
+                                    val previewVideo = item.video?.takeIf { it.isNotBlank() } ?: item.image
                                     if (previewVideo.endsWith(".mp4", ignoreCase = true)) {
                                         val isV1 = item.id == "v1"
                                         val removeGreen = if (isVehicle) isV1 else true
