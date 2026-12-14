@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.HelpOutline
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -708,6 +709,9 @@ fun Level(onBack: () -> Unit = {}) {
                         Icon(Icons.Default.ArrowBack, "Back", tint = Color.White, modifier = Modifier.size(26.dp))
                     }
                     Text("Level", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
+                    IconButton(onClick = { levelRefreshSignal++ }, modifier = Modifier.align(Alignment.CenterEnd).padding(end = 42.dp)) {
+                        Icon(Icons.Default.Refresh, "Refresh level", tint = Color.White, modifier = Modifier.size(23.dp))
+                    }
                     IconButton(onClick = { showUpgrade = true }, modifier = Modifier.align(Alignment.CenterEnd).padding(end = 2.dp)) {
                         Icon(Icons.Default.HelpOutline, "How to upgrade", tint = Color.White, modifier = Modifier.size(24.dp))
                     }
