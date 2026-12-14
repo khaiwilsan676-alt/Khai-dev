@@ -829,6 +829,12 @@ fun PublicProfileScreen(
                 }
             }
         }
+        // Keep Public Profile aligned with the dedicated Level page endpoint.
+        // Resolve nested aliases and EXP before publishing the merged snapshot.
+        val canonicalPublicLevel = maxOf(zyoraPublicLevel(remote), zyoraPublicLevel(levelSnapshot))
+        if (canonicalPublicLevel > 0) {
+            listOf("level", "userLevel", "lv").forEach { key -> merged.put(key, canonicalPublicLevel) }
+        }
         val rewardTagExpiry = merged.optLong("familyRewardTagExpiresAt", 0L)
         val rewardTagRank = merged.optInt("familyRewardTagRank", 0)
         ownFamilyRewardTagExpiresAt = rewardTagExpiry
