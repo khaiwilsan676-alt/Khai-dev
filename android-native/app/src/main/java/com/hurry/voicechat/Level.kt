@@ -512,6 +512,17 @@ fun Level(onBack: () -> Unit = {}) {
     val profileLookupId = userAccountId.ifBlank {
         authPrefs.getString("id", "")?.trim().orEmpty().ifBlank { userUid }
     }
+    val profileLookupIds = remember(profileLookupId, userUid, userAccountId) {
+        buildSet {
+            listOf(
+                profileLookupId, userUid, userAccountId,
+                authPrefs.getString("id", "")?.trim().orEmpty(),
+                authPrefs.getString("accountNumber", "")?.trim().orEmpty(),
+                authPrefs.getString("displayAccountNumber", "")?.trim().orEmpty(),
+                authPrefs.getString("displayUserNumber", "")?.trim().orEmpty()
+            ).map(String::trim).filter(String::isNotBlank).forEach(::add)
+        }
+    }
     var profileName by remember { mutableStateOf(userName.orEmpty()) }
     var profilePhoto by remember { mutableStateOf(userPhoto) }
     // Keep the last MongoDB-confirmed level visible while the fresh snapshot loads.
@@ -525,23 +536,34 @@ fun Level(onBack: () -> Unit = {}) {
     }
     var levelRefreshSignal by remember { mutableIntStateOf(0) }
 
-    DisposableEffect(profileLookupId) {
+    DisposableEffect(profileLookupIds) {
         if (profileLookupId.isBlank()) return@DisposableEffect onDispose { }
         val socket = io.socket.client.IO.socket(SocketIOConfig.BASE_URL)
         val listener = io.socket.emitter.Emitter.Listener { args ->
             val payload = args.firstOrNull() as? org.json.JSONObject ?: return@Listener
             val aliases = payload.optJSONArray("recipientAliases")
-            val matches = profileLookupId == payload.optString("recipientId") ||
-                profileLookupId == payload.optString("userId") ||
-                (0 until (aliases?.length() ?: 0)).any { aliases?.optString(it) == profileLookupId }
-            if (matches) levelRefreshSignal++
+            val eventIds = buildSet {
+                listOf("recipientId", "userId", "accountId", "uid", "id").forEach { key ->
+                    payload.optString(key).trim().takeIf(String::isNotBlank)?.let(::add)
+                }
+                for (index in 0 until (aliases?.length() ?: 0)) {
+                    aliases?.optString(index)?.trim()?.takeIf(String::isNotBlank)?.let(::add)
+                }
+            }
+            if (eventIds.any { it in profileLookupIds }) levelRefreshSignal++
         }
         val levelListener = io.socket.emitter.Emitter.Listener { args ->
             val payload = args.firstOrNull() as? org.json.JSONObject ?: return@Listener
             val aliases = payload.optJSONArray("aliases")
-            val matches = profileLookupId == payload.optString("userId") ||
-                profileLookupId == payload.optString("accountId") ||
-                (0 until (aliases?.length() ?: 0)).any { aliases?.optString(it) == profileLookupId }
+            val eventIds = buildSet {
+                listOf("userId", "accountId", "uid", "id").forEach { key ->
+                    payload.optString(key).trim().takeIf(String::isNotBlank)?.let(::add)
+                }
+                for (index in 0 until (aliases?.length() ?: 0)) {
+                    aliases?.optString(index)?.trim()?.takeIf(String::isNotBlank)?.let(::add)
+                }
+            }
+            val matches = eventIds.any { it in profileLookupIds }
             if (matches && payload.has("levelExp")) {
                 val liveExp = payload.optLong("levelExp", 0L).coerceAtLeast(0L)
                 profileExp = liveExp
