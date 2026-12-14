@@ -3124,23 +3124,34 @@ app.get("/api/leaderboard", async (req, res) => {
         { firebaseUID: { $in: identities } }, { firebaseUserId: { $in: identities } },
         { authUid: { $in: identities } }, { id: { $in: identities } },
         { userId: { $in: identities } }, { hurryId: { $in: identities } },
-        { appLongId: { $in: identities } }, { "profile.uid": { $in: identities } },
-        { "profile.id": { $in: identities } }, { "profile.accountId": { $in: identities } },
-        { "userData.uid": { $in: identities } }, { "userData.id": { $in: identities } },
-        { accountId: { $in: identities } },
+        { appLongId: { $in: identities } }, { accountId: { $in: identities } },
         { accountNumber: { $in: identities } }, { displayAccountNumber: { $in: identities } },
-        { displayUserNumber: { $in: identities } }
+        { displayUserNumber: { $in: identities } },
+        { "profile.uid": { $in: identities } }, { "profile.id": { $in: identities } },
+        { "profile.accountId": { $in: identities } }, { "profile.userId": { $in: identities } },
+        { "userData.uid": { $in: identities } }, { "userData.id": { $in: identities } },
+        { "userData.accountId": { $in: identities } }, { "userData.userId": { $in: identities } },
+        { "stats.uid": { $in: identities } }, { "stats.accountId": { $in: identities } }
       ]
     }).toArray() : [];
     const profileByAlias = new Map();
     for (const profile of profiles) {
-      const aliases = [profile.uid, profile.firebaseUid, profile.firebaseUID, profile.firebaseUserId,
+      const aliases = [
+        profile.uid, profile.firebaseUid, profile.firebaseUID, profile.firebaseUserId,
         profile.authUid, profile.id, profile.userId, profile.hurryId, profile.appLongId,
-        profile.profile?.uid, profile.profile?.id, profile.profile?.accountId,
-        profile.userData?.uid, profile.userData?.id, profile.accountId,
-        profile.accountNumber, profile.displayAccountNumber, profile.displayUserNumber]
-        .map(value => String(value || "").trim()).filter(Boolean);
-      aliases.forEach(alias => profileByAlias.set(alias, profile));
+        profile.accountId, profile.accountNumber, profile.displayAccountNumber, profile.displayUserNumber,
+        profile.profile?.uid, profile.profile?.id, profile.profile?.accountId, profile.profile?.userId,
+        profile.userData?.uid, profile.userData?.id, profile.userData?.accountId, profile.userData?.userId,
+        profile.stats?.uid, profile.stats?.accountId
+      ].map(value => String(value || "").trim()).filter(Boolean);
+      for (const alias of aliases) {
+        const existing = profileByAlias.get(alias);
+        // Multiple legacy documents can share an ID; never let an empty/default
+        // profile overwrite the document that contains the real level/EXP.
+        if (!existing || roomLevelFromProfile(profile, 0) > roomLevelFromProfile(existing, 0)) {
+          profileByAlias.set(alias, profile);
+        }
+      }
     }
 
     let roomById = new Map();
@@ -3242,18 +3253,34 @@ app.get("/api/rooms/:roomId/contributions", async (req, res) => {
       ? await db.collection("users").find({
           $or: [
             { uid: { $in: identities } }, { id: { $in: identities } },
-            { userId: { $in: identities } }, { appLongId: { $in: identities } },
-            { accountId: { $in: identities } }, { accountNumber: { $in: identities } },
-            { displayAccountNumber: { $in: identities } }, { displayUserNumber: { $in: identities } }
+            { firebaseUid: { $in: identities } }, { firebaseUID: { $in: identities } },
+            { firebaseUserId: { $in: identities } }, { authUid: { $in: identities } },
+            { userId: { $in: identities } }, { hurryId: { $in: identities } },
+            { appLongId: { $in: identities } }, { accountId: { $in: identities } },
+            { accountNumber: { $in: identities } }, { displayAccountNumber: { $in: identities } },
+            { displayUserNumber: { $in: identities } },
+            { "profile.uid": { $in: identities } }, { "profile.id": { $in: identities } },
+            { "profile.accountId": { $in: identities } },
+            { "userData.uid": { $in: identities } }, { "userData.id": { $in: identities } }
           ]
         }).toArray()
       : [];
     const profileByAlias = new Map();
     for (const profile of profiles) {
-      const aliases = [profile.uid, profile.id, profile.userId, profile.appLongId, profile.accountId,
-        profile.accountNumber, profile.displayAccountNumber, profile.displayUserNumber]
-        .map(value => String(value || "").trim()).filter(Boolean);
-      for (const alias of aliases) profileByAlias.set(alias, profile);
+      const aliases = [
+        profile.uid, profile.id, profile.firebaseUid, profile.firebaseUID, profile.firebaseUserId,
+        profile.authUid, profile.userId, profile.hurryId, profile.appLongId, profile.accountId,
+        profile.accountNumber, profile.displayAccountNumber, profile.displayUserNumber,
+        profile.profile?.uid, profile.profile?.id, profile.profile?.accountId,
+        profile.userData?.uid, profile.userData?.id
+      ].map(value => String(value || "").trim()).filter(Boolean);
+      for (const alias of aliases) {
+        const existing = profileByAlias.get(alias);
+        // Legacy duplicate documents can carry Lv.15 while the canonical row is Lv.16.
+        if (!existing || roomLevelFromProfile(profile, 0) > roomLevelFromProfile(existing, 0)) {
+          profileByAlias.set(alias, profile);
+        }
+      }
     }
     const publicEntries = entries.map(entry => {
       const profile = [...entry.aliases].map(alias => profileByAlias.get(alias)).find(Boolean);
