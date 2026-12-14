@@ -79,8 +79,13 @@ fun RoomDailyCupTotal(roomId: String, roomSocket: Socket? = null) {
             // Re-read the authoritative MongoDB total instead of silently ignoring that event.
             refresh++
         }
+        val reconnectListener = Emitter.Listener { refresh++ }
         roomSocket?.on("room_cup_updated", listener)
-        onDispose { roomSocket?.off("room_cup_updated", listener) }
+        roomSocket?.on("connect", reconnectListener)
+        onDispose {
+            roomSocket?.off("room_cup_updated", listener)
+            roomSocket?.off("connect", reconnectListener)
+        }
     }
     LaunchedEffect(roomId, refresh) {
         val latest = withContext(Dispatchers.IO) {
@@ -199,8 +204,13 @@ fun RoomCupSheet(roomId:String,userId:String,userName:String,userImage:String,on
                 .take(100).mapIndexed { index, entry -> entry.copy(rank = index + 1) }
             if (userId in aliases || mine?.id?.let { it in aliases } == true) mine = updated
         }
+        val reconnectListener = Emitter.Listener { refreshTick++ }
         roomSocket?.on("room_cup_updated", listener)
-        onDispose { roomSocket?.off("room_cup_updated", listener) }
+        roomSocket?.on("connect", reconnectListener)
+        onDispose {
+            roomSocket?.off("room_cup_updated", listener)
+            roomSocket?.off("connect", reconnectListener)
+        }
     }
     
     LaunchedEffect(roomId,period,refreshTick) {
