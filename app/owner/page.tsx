@@ -790,27 +790,6 @@ export default function StaffPanel() {
   useEffect(() => {
     let isMounted = true;
 
-    const parseOwnerUsersXml = (xmlText: string): any[] => {
-      const document = new DOMParser().parseFromString(xmlText, 'application/xml');
-      if (document.querySelector('parsererror')) throw new Error('Invalid Owner users XML');
-      const readField = (field: Element): any => {
-        const type = field.getAttribute('type') || 'string';
-        if (type === 'null') return null;
-        if (type === 'array') return Array.from(field.children).map(readField);
-        if (type === 'object')
-          return Object.fromEntries(
-            Array.from(field.children).map((child) => [child.getAttribute('name') || '', readField(child)])
-          );
-        const value = field.textContent || '';
-        if (type === 'boolean') return value === 'true';
-        if (type === 'number') return Number(value || 0);
-        return value;
-      };
-      return Array.from(document.querySelectorAll('response > users > user')).map((user) =>
-        Object.fromEntries(Array.from(user.children).map((field) => [field.getAttribute('name') || '', readField(field)]))
-      );
-    };
-
     const loadRealUsers = async () => {
       if (!ownerSessionToken) { setUsers([]); setLoadingUsers(false); return; }
       try {
