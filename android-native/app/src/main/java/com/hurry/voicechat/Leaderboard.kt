@@ -44,6 +44,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import org.json.JSONArray
@@ -585,7 +587,7 @@ private suspend fun loadZyoraLeaderboard(tab: String, period: String): ZyoraLead
             // Resolve only those zero-level rows from the dedicated MongoDB level endpoint.
             val levelResolvedRows = kotlinx.coroutines.coroutineScope {
                 val limiter = kotlinx.coroutines.sync.Semaphore(4)
-                rows.map { row -> kotlinx.coroutines.async {
+                rows.map { row -> async {
                     if (row.isRoom || row.level > 0 || row.id.isBlank()) row
                     else limiter.withPermit {
                         val profile = runCatching {
