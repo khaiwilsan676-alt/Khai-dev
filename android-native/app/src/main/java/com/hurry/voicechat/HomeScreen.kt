@@ -598,8 +598,7 @@ fun HomeScreen(
         HomeBanner(RAW + "file_00000000733082108b77cff496257481.png", ""),
         HomeBanner("", "", R.drawable.home_banner_two),
         HomeBanner("", "", R.drawable.home_banner_three),
-        HomeBanner(RAW + "file_00000000562881f4926a796225a68ada.png", ""),
-        HomeBanner(RAW + "file_00000000bb8081f6bca8641370b67106.png", "")
+        HomeBanner(RAW + "file_00000000562881f4926a796225a68ada.png", "")
     )
     // Keep repository homepage banners visible; owner-uploaded banners are additional slides.
     val banners = fallbackBanners + remoteBanners
@@ -902,7 +901,6 @@ fun HomeScreen(
                                                 val banner = banners[page]
                                                 when (page) {
                                                     3 -> onEventCarnival()
-                                                    4 -> onOneDollarRecharge()
                                                     else -> if (remoteBanners.isNotEmpty()) {
                                                         if (banner.link.isNotBlank()) {
                                                             runCatching {
