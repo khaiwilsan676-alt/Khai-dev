@@ -351,19 +351,18 @@ fun RoomPage(
         )
     }
     var roomWalletEventAt by remember(canonicalWalletUserId) { mutableLongStateOf(0L) }
+    var showGift by remember { mutableStateOf(false) }
 
-    // Re-read the canonical wallet snapshot each time Gift Picker opens.
-    // Wallet can be credited while RoomPage remains composed, so the initial
-    // room state may otherwise keep an old zero even though Mine > Wallet updated.
+    // Reconcile the visible wallet with MongoDB on initial load and every
+    // Gift Picker open. A missed Socket.IO update or failed first request must
+    // not leave the picker showing a stale zero while the wallet has coins.
     LaunchedEffect(canonicalWalletUserId, showGift) {
-        if (!showGift || canonicalWalletUserId.isBlank() || canonicalWalletUserId == "guest") return@LaunchedEffect
-        val latestCachedBalance = appContext.getSharedPreferences("zyora_wallet_cache", android.content.Context.MODE_PRIVATE)
-            .getLong("balance_$canonicalWalletUserId", -1L)
-        if (latestCachedBalance >= 0L) roomWalletBalance = latestCachedBalance
-    }
-
-    LaunchedEffect(canonicalWalletUserId) {
         if (canonicalWalletUserId.isBlank() || canonicalWalletUserId == "guest") return@LaunchedEffect
+        val walletPrefs = appContext.getSharedPreferences("zyora_wallet_cache", android.content.Context.MODE_PRIVATE)
+        val latestCachedBalance = walletPrefs.getLong("balance_$canonicalWalletUserId", -1L)
+        if (latestCachedBalance >= 0L) roomWalletBalance = latestCachedBalance
+        if (!showGift && latestCachedBalance > 0L) return@LaunchedEffect
+
         val serverBalance = withContext(Dispatchers.IO) {
             runCatching {
                 val idToken = SocketIOConfig.getFirebaseIdToken() ?: error("Please sign in again.")
@@ -372,6 +371,8 @@ fun RoomPage(
                     setRequestProperty("Authorization", "Bearer $idToken")
                     connectTimeout = 10000
                     readTimeout = 10000
+                    useCaches = false
+                    setRequestProperty("Cache-Control", "no-cache, no-store")
                 }
                 try {
                     if (conn.responseCode !in 200..299) error("Wallet unavailable")
@@ -381,10 +382,10 @@ fun RoomPage(
         }
         if (serverBalance != null) {
             roomWalletBalance = (serverBalance + NativeWalletPending.delta(appContext, canonicalWalletUserId)).coerceAtLeast(0L)
-            appContext.getSharedPreferences("zyora_wallet_cache", android.content.Context.MODE_PRIVATE).edit()
-                .putLong("balance_$canonicalWalletUserId", roomWalletBalance).apply()
+            walletPrefs.edit().putLong("balance_$canonicalWalletUserId", roomWalletBalance).apply()
         }
     }
+
     val currentProfileKeys = listOf(currentUser.uid, currentUser.id, currentUser.accountId, accountId).filter { it.isNotBlank() }.distinct()
     var cachedCurrentProfile by remember(currentProfileKeys) { mutableStateOf<JSONObject?>(null) }
     LaunchedEffect(currentProfileKeys) {
@@ -913,7 +914,6 @@ fun RoomPage(
     var keepRoomCupMounted by remember { mutableStateOf(false) }
     LaunchedEffect(showRoomCup) { if (showRoomCup) keepRoomCupMounted = true }
     var showSettings by remember{mutableStateOf(false)}
-    var showGift by remember{mutableStateOf(false)}
     var selectedGiftRecipient by remember { mutableStateOf<GiftPickerRoomUser?>(null) }
     var showEmoji by remember{mutableStateOf(false)}
     var showGames by remember{mutableStateOf(false)}
