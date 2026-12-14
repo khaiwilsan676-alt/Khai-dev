@@ -2573,7 +2573,8 @@ fun Wildparty(onClose:()->Unit={},onMinimize:()->Unit={},modifier:Modifier=Modif
            contentScale = ContentScale.Fit
           )
          }
-        }        if (globalWinner != null) {
+        }
+        if (globalWinner != null) {
          Text(
           text = globalWinner.name,
           color = Color.White,
