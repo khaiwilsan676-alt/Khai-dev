@@ -44,9 +44,9 @@ private data class CupEntry(val id:String,val name:String,val image:String,val c
 private fun formatCupCoins(value: Long): String {
     val amount = value.coerceAtLeast(0L).toDouble()
     return when {
-        amount >= 1_000_000_000.0 -> String.format(Locale.US, "%.1fB", amount / 1_000_000_000.0).removeSuffix(".0B")
-        amount >= 1_000_000.0 -> String.format(Locale.US, "%.1fM", amount / 1_000_000.0).removeSuffix(".0M")
-        amount >= 1_000.0 -> String.format(Locale.US, "%.1fK", amount / 1_000.0).removeSuffix(".0K")
+        amount >= 1_000_000_000.0 -> String.format(Locale.US, "%.1fB", amount / 1_000_000_000.0)
+        amount >= 1_000_000.0 -> String.format(Locale.US, "%.1fM", amount / 1_000_000.0)
+        amount >= 1_000.0 -> String.format(Locale.US, "%.1fK", amount / 1_000.0)
         else -> value.coerceAtLeast(0L).toString()
     }
 }
@@ -237,7 +237,7 @@ fun RoomCupSheet(roomId:String,userId:String,userName:String,userImage:String,on
                             firstNonBlank("image", "dp", "avatar", "avatarUrl", "photoURL", "photoUrl", "profileImage", "imageUrl"),
                             o.optLong("coins", o.optLong("amount", 0L)),
                             o.optInt("rank"),
-                            o.optInt("level", o.optInt("userLevel", o.optInt("lv", 0))).coerceAtLeast(0),
+                            zyoraPublicLevel(o).coerceAtLeast(0),
                             firstNonBlank("gender", "sex"),
                             o.optLong("giftCount", o.optLong("count", o.optLong("quantity", 0L)))
                         )
@@ -267,15 +267,15 @@ fun RoomCupSheet(roomId:String,userId:String,userName:String,userImage:String,on
                         } }.map { it.await() }
                     }
                     val rawMine=j.optJSONObject("currentUser")?.let(::parse)
+                    // Always refresh the signed-in contributor's canonical level;
+                    // a positive but stale ledger level (e.g. Lv.15) must not mask Lv.16.
                     val resolvedMine = rawMine?.let { entry ->
-                        if (entry.level > 0 || entry.id.isBlank()) entry else {
-                            val profile=ProfilePersistence.loadLevelProfile(
-                                TargetUser(id=entry.id,uid=entry.id,accountId=entry.id)
+                        if (entry.id.isBlank()) entry else {
+                            val profile = ProfilePersistence.loadLevelProfile(
+                                TargetUser(id=entry.id, uid=entry.id, accountId=entry.id)
                             )
-                            val actualLevel = profile?.let {
-                                it.optInt("level", it.optInt("userLevel", it.optInt("lv", entry.level)))
-                            } ?: entry.level
-                            entry.copy(level=actualLevel.coerceAtLeast(0))
+                            val actualLevel = profile?.let(::zyoraPublicLevel) ?: entry.level
+                            entry.copy(level=maxOf(entry.level, actualLevel).coerceAtLeast(0))
                         }
                     }
                     levelEntries to resolvedMine
@@ -487,7 +487,7 @@ fun RoomCupSheet(roomId:String,userId:String,userName:String,userImage:String,on
                                     Text("${e.giftCount} gifts",color=Color.LightGray,fontSize=9.sp,maxLines=1,softWrap=false)
                                 }
                             }
-                            Text(formatRoomCupTotal(e.coins),color=Color.White,fontSize=12.sp,fontWeight=FontWeight.SemiBold,maxLines=1,softWrap=false,overflow=TextOverflow.Clip,textAlign=TextAlign.End,modifier=Modifier.width(42.dp))
+                            Text(formatRoomCupTotal(e.coins),color=Color.White,fontSize=12.sp,fontWeight=FontWeight.SemiBold,maxLines=1,softWrap=false,overflow=TextOverflow.Clip,textAlign=TextAlign.End,modifier=Modifier.width(58.dp))
                             AsyncImage(model="https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/file_00000000e56882119c217d508b6733dc.png",contentDescription="Coins",modifier=Modifier.padding(start=4.dp).size(17.dp),contentScale=ContentScale.Fit)
                         }
                     }
