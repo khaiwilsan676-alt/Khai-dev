@@ -383,7 +383,7 @@ fun RoomProfile(
                             Text(" Fans", color = Color.Gray, fontSize = 14.sp, modifier = Modifier.padding(start = 4.dp))
                         }
 
-                        // Tags flow in their current availability order: 3 per row.
+                        // Existing badges keep their order. The New tag is always reserved for row two.
                         // Lv.1 artwork and its sizing remain unchanged.
                         val newTagImage = loadedProfile?.optString("newTagImage", "").orEmpty().takeIf {
                             it.isNotBlank() && (loadedProfile?.optLong("newTagExpiresAt", 0L) ?: 0L).let { expiry -> expiry == 0L || expiry > System.currentTimeMillis() }
@@ -396,9 +396,10 @@ fun RoomProfile(
                             if (hostTag) Triple("IMG_20261028_154914.png", "Host", 17) else null,
                             if (coinSellerTag) Triple("IMG_20261028_110222.png", "Coin Seller", 19) else null,
                             if (vipTag) Triple("IMG_20261027_102250.png", "VIP", 19) else null,
-                            if (premiumTag) Triple("IMG_20261027_102250.png", "Premium", 19) else null,
-                            newTagImage?.let { Triple(it.trimStart('/'), "New", 19) }
+                            if (premiumTag) Triple("IMG_20261027_102250.png", "Premium", 19) else null
                         )
+                        val secondRowTags = roomProfileTags.drop(3) +
+                            listOfNotNull(newTagImage?.let { Triple(it.trimStart('/'), "New", 22) })
 
                         Row(
                             modifier = Modifier.padding(top = 10.dp),
@@ -437,13 +438,13 @@ fun RoomProfile(
                             }
                         }
 
-                        roomProfileTags.drop(3).chunked(3).forEach { tagRow ->
+                        if (secondRowTags.isNotEmpty()) {
                             Row(
                                 modifier = Modifier.padding(top = 8.dp),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                tagRow.forEach { (image, description, height) ->
+                                secondRowTags.forEach { (image, description, height) ->
                                     AsyncImage(
                                         model = image.fullUrl(),
                                         contentDescription = description,
