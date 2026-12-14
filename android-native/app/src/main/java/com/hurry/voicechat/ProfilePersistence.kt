@@ -173,28 +173,50 @@ internal object ProfilePersistence {
         val uid = listOf(target?.uid, target?.id).firstOrNull { !it.isNullOrBlank() && it != "—" }.orEmpty().trim()
         val accountId = listOf(target?.accountId, target?.displayAccountNumber).firstOrNull { !it.isNullOrBlank() && it != "—" }.orEmpty().trim()
         if (uid.isBlank() && accountId.isBlank()) return@withContext null
-        runCatching {
-            val query = buildList {
-                if (uid.isNotBlank()) add("uid=" + URLEncoder.encode(uid, "UTF-8"))
-                if (accountId.isNotBlank()) add("accountId=" + URLEncoder.encode(accountId, "UTF-8"))
-            }.joinToString("&")
-            val connection = (URL("$API/api/level/profile?$query").openConnection() as HttpURLConnection).apply {
-                requestMethod = "GET"
-                connectTimeout = 6000
-                readTimeout = 6000
-                setRequestProperty("Accept", "application/json")
-                setRequestProperty("Cache-Control", "no-store")
+        val query = buildList {
+            if (uid.isNotBlank()) add("uid=" + URLEncoder.encode(uid, "UTF-8"))
+            if (accountId.isNotBlank()) add("accountId=" + URLEncoder.encode(accountId, "UTF-8"))
+        }.joinToString("&")
+        // Render's free instance can cold-start and MongoDB can briefly reconnect.
+        // A 6-second timeout made the Level page silently fall back to stale local
+        // values, so different screens showed Lv.0/15/16 for the same account.
+        // Retry only transient transport/server failures; never treat a 404 as Lv.0.
+        var lastError: Throwable? = null
+        repeat(2) { attempt ->
+            val result = runCatching {
+                val connection = (URL("$API/api/level/profile?$query").openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 15000
+                    readTimeout = 45000
+                    setRequestProperty("Accept", "application/json")
+                    setRequestProperty("Cache-Control", "no-store, no-cache")
+                    setRequestProperty("Pragma", "no-cache")
+                }
+                try {
+                    val status = connection.responseCode
+                    val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+                    val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                    if (status in 200..299 && body.isNotBlank()) {
+                        JSONObject(body).optJSONObject("user")
+                            ?: throw IllegalStateException("Level API returned an empty user snapshot")
+                    } else {
+                        val message = runCatching { JSONObject(body).optString("error") }.getOrNull()
+                            ?.takeIf { it.isNotBlank() } ?: "Level API failed (HTTP $status)"
+                        if (status == 408 || status == 429 || status >= 500) {
+                            throw java.io.IOException(message)
+                        }
+                        null
+                    }
+                } finally {
+                    connection.disconnect()
+                }
             }
-            try {
-                val status = connection.responseCode
-                val stream = if (status in 200..299) connection.inputStream else connection.errorStream
-                val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
-                if (status !in 200..299 || body.isBlank()) null
-                else JSONObject(body).optJSONObject("user")
-            } finally {
-                connection.disconnect()
-            }
-        }.getOrNull()
+            if (result.isSuccess) return@withContext result.getOrNull()
+            lastError = result.exceptionOrNull()
+            if (attempt == 0) kotlinx.coroutines.delay(900L)
+        }
+        android.util.Log.w("ZyoraLevel", "Level profile API failed after retry for uid/accountId lookup", lastError)
+        null
     }
 
     suspend fun load(target: TargetUser?): JSONObject? = withContext(Dispatchers.IO) {
