@@ -567,7 +567,7 @@ fun Level(onBack: () -> Unit = {}) {
             val matches = eventIds.any { it in profileLookupIds }
             if (matches && payload.has("levelExp")) {
                 val liveExp = payload.optLong("levelExp", 0L).coerceAtLeast(0L)
-                profileExp = liveExp
+                profileExp = maxOf(profileExp, liveExp)
                 context.getSharedPreferences("hurry_auth", Context.MODE_PRIVATE).edit()
                     .putInt("level", zyoraLevelProgress(liveExp).level)
                     .putLong("levelExp", liveExp).apply()
