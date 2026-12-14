@@ -1335,7 +1335,10 @@ fun NativeAvatarFrameOverlay(
     loveBeatSizeAdjustment: Dp = 0.dp,
     officialHostSizeAdjustment: Dp = 0.dp,
     officialHostOffsetY: Dp = 0.dp,
-    officialFrameOffsetY: Dp = 0.dp
+    officialFrameOffsetY: Dp = 0.dp,
+    mysticWingsSizeAdjustment: Dp = 0.dp,
+    mysticWingsOffsetX: Dp = 0.dp,
+    mysticWingsOffsetY: Dp = 0.dp
 ) {
     val appContext = LocalContext.current.applicationContext
     val lookupIds = remember(userId, fallbackUserIds) { (listOf(userId) + fallbackUserIds).filter { it.isNotBlank() }.distinct() }
@@ -1400,9 +1403,11 @@ fun NativeAvatarFrameOverlay(
             val frameModifier = modifier.graphicsLayer {
                 // Frame must visibly extend beyond the avatar, not sit inside its bounds.
                 val hostScale = if (frameId == "official-host" && size.minDimension > 0f) (size.minDimension + officialHostSizeAdjustment.toPx()) / size.minDimension else 1f
-                scaleX = 1.28f * hostScale
-                scaleY = 1.28f * hostScale
-                translationY = (if (frameId == "official-host") -2.dp else if (frameId == "a9") -2.dp else -5.dp).toPx() + when (frameId) { "official-host" -> officialHostOffsetY.toPx(); "a9" -> officialFrameOffsetY.toPx(); else -> 0f }
+                val mysticScale = if (frameId == "a3" && size.minDimension > 0f) (size.minDimension + mysticWingsSizeAdjustment.toPx()) / size.minDimension else 1f
+                scaleX = 1.28f * hostScale * mysticScale
+                scaleY = 1.28f * hostScale * mysticScale
+                translationX = if (frameId == "a3") mysticWingsOffsetX.toPx() else 0f
+                translationY = (if (frameId == "official-host") -2.dp else if (frameId == "a9") -2.dp else -5.dp).toPx() + when (frameId) { "official-host" -> officialHostOffsetY.toPx(); "a9" -> officialFrameOffsetY.toPx(); "a3" -> mysticWingsOffsetY.toPx(); else -> 0f }
             }
             val isFamilyRewardFrame = frameId in setOf("fr1f", "fr2f", "fr3f", "fr410f") ||
                 selected.optString("type").equals("Family Reward", ignoreCase = true) ||
@@ -1428,9 +1433,10 @@ fun NativeAvatarFrameOverlay(
             val image = selected.optString("image", selectedItem?.image.orEmpty()).ifBlank { selectedItem?.image.orEmpty() }
             if (image.isNotBlank()) AsyncImage(model = nativeStoreAssetUrl(NativeStoreItem(selected.optString("itemId"), "", "", "Avatar Frame", 0, 0, ""), image), contentDescription = "Equipped avatar frame", modifier = modifier.graphicsLayer {
                     val frameId = selected.optString("itemId")
-                    val isAdjustedFrame = frameId == "a5" || frameId == "a6"
-                    val frameScale = if (isAdjustedFrame) 1.33f else if (frameId == "a4") 1.23f else 1.28f
+                    val isAdjustedFrame = frameId == "a3" || frameId == "a5" || frameId == "a6"
+                    val frameScale = if (frameId == "a3") 1.28f else if (isAdjustedFrame) 1.33f else if (frameId == "a4") 1.23f else 1.28f
                     val sizeAdjustment = when (frameId) {
+                        "a3" -> mysticWingsSizeAdjustment
                         "a4" -> ninjaNeoSizeAdjustment
                         "a5" -> gemshineSizeAdjustment
                         "a6" -> loveBeatSizeAdjustment
@@ -1440,7 +1446,10 @@ fun NativeAvatarFrameOverlay(
                     val hostScale = if (frameId == "official-host" && size.minDimension > 0f) (size.minDimension + officialHostSizeAdjustment.toPx()) / size.minDimension else 1f
                     scaleX = frameScale * adjustmentScale * hostScale
                     scaleY = frameScale * adjustmentScale * hostScale
-                    if (isAdjustedFrame) {
+                    if (frameId == "a3") {
+                        translationX = mysticWingsOffsetX.toPx()
+                        translationY = mysticWingsOffsetY.toPx()
+                    } else if (isAdjustedFrame) {
                         translationX = gemshineOffsetX.toPx()
                         translationY = -gemshineOffsetY.toPx()
                     } else if (frameId == "a9") {
