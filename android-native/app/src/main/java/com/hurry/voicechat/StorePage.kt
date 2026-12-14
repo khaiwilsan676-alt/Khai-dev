@@ -755,9 +755,9 @@ internal fun NativeChatBubbleMessage(
     // Keep every message bubble bounded, including the plain fallback bubble.
     // The content gets its own inner width so long messages wrap inside the artwork.
     val bubbleModifier = if (activeBubble != null) {
-        modifier.widthIn(min = 120.dp, max = 240.dp)
+        modifier.widthIn(max = 240.dp)
     } else {
-        modifier.widthIn(min = 120.dp, max = 240.dp).clip(messageShape)
+        modifier.widthIn(max = 240.dp).clip(messageShape)
             .border(0.5.dp, Color.White.copy(alpha = .15f), messageShape)
     }
     Box(bubbleModifier) {
@@ -779,9 +779,8 @@ internal fun NativeChatBubbleMessage(
         Box(
             Modifier
                 .widthIn(max = 216.dp)
-                .fillMaxWidth()
-                .clipToBounds(),
-            contentAlignment = Alignment.Center
+                .wrapContentWidth(Alignment.Start, unbounded = false)
+                .clipToBounds()
         ) {
             content()
         }
