@@ -408,6 +408,19 @@ fun PublicProfileScreen(
     var profileSectionRefreshTick by remember(targetPresenceIds) { mutableIntStateOf(0) }
     var familyRefreshTick by remember(targetPresenceIds) { mutableIntStateOf(0) }
     var followRefreshTick by remember(targetPresenceIds) { mutableIntStateOf(0) }
+    var periodicProfileRefreshTick by remember(targetPresenceIds) { mutableIntStateOf(0) }
+    LaunchedEffect(targetPresenceIds) {
+        if (targetPresenceIds.isEmpty()) return@LaunchedEffect
+        while (true) {
+            kotlinx.coroutines.delay(20_000L)
+            periodicProfileRefreshTick++
+            giftRefreshTick++
+            levelRefreshTick++
+            profileSectionRefreshTick++
+            familyRefreshTick++
+            followRefreshTick++
+        }
+    }
     DisposableEffect(targetPresenceId) {
         if (targetPresenceId.isBlank()) return@DisposableEffect onDispose { }
         val presenceSocket = IO.socket(SocketIOConfig.BASE_URL, IO.Options().apply {
@@ -702,7 +715,7 @@ fun PublicProfileScreen(
         }
     }
 
-    LaunchedEffect(profileRequestTarget?.uid, profileRequestTarget?.id, profileRequestTarget?.accountId, profileCacheKey) {
+    LaunchedEffect(profileRequestTarget?.uid, profileRequestTarget?.id, profileRequestTarget?.accountId, profileCacheKey, periodicProfileRefreshTick) {
         // Fetch independent server snapshots concurrently. Serial requests made every
         // time this screen is opened multiplied backend latency and made the profile
         // appear to reload repeatedly when returning from Me.
