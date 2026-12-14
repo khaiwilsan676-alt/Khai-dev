@@ -2543,8 +2543,7 @@ fun Wildparty(onClose:()->Unit={},onMinimize:()->Unit={},modifier:Modifier=Modif
         horizontalAlignment = Alignment.CenterHorizontally
        ) {
         // Match Dragon Battle podium layering and geometry: avatar first, rank frame above it.
-        val avatarSize = if (isFirst) 58.dp else 52.dp
-        Box(
+         Box(
          modifier = Modifier.size(frameSize),
          contentAlignment = Alignment.Center
         ) {
@@ -2560,7 +2559,7 @@ fun Wildparty(onClose:()->Unit={},onMinimize:()->Unit={},modifier:Modifier=Modif
            AsyncImage(
             model = winnerAvatarUrl,
             contentDescription = globalWinner.name,
-            modifier = Modifier.size(avatarSize).offset(y = 2.dp).clip(CircleShape),
+            modifier = Modifier.size(frameSize).clip(CircleShape),
             contentScale = ContentScale.Crop
            )
           }
