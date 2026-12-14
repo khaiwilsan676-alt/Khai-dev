@@ -3116,7 +3116,53 @@ app.get("/api/leaderboard", async (req, res) => {
       }
     }
 
-    const entries = [...grouped.values()];
+    let entries = [...grouped.values()];
+    // A sender can appear under Firebase UID, appLongId, accountId or legacy
+    // userId across older transfers. Merge overlapping identity aliases before
+    // ranking; otherwise one person's total can be split across separate rows.
+    if (tab === "rich" && entries.length > 1) {
+      const parent = entries.map((_, index) => index);
+      const findRoot = (index) => {
+        let root = index;
+        while (parent[root] !== root) root = parent[root];
+        while (parent[index] !== index) {
+          const next = parent[index];
+          parent[index] = root;
+          index = next;
+        }
+        return root;
+      };
+      const union = (left, right) => {
+        const a = findRoot(left), b = findRoot(right);
+        if (a !== b) parent[b] = a;
+      };
+      const firstByAlias = new Map();
+      entries.forEach((entry, index) => {
+        for (const alias of entry.aliases || []) {
+          const key = String(alias || "").trim();
+          if (!key) continue;
+          if (firstByAlias.has(key)) union(index, firstByAlias.get(key));
+          else firstByAlias.set(key, index);
+        }
+      });
+      const merged = new Map();
+      entries.forEach((entry, index) => {
+        const root = findRoot(index);
+        const current = merged.get(root);
+        if (!current) {
+          merged.set(root, { ...entry, aliases: new Set(entry.aliases || []) });
+          return;
+        }
+        current.coins += entry.coins;
+        current.giftCount += entry.giftCount;
+        for (const alias of entry.aliases || []) current.aliases.add(alias);
+        if ((!current.name || current.name === "User") && entry.name) current.name = entry.name;
+        if (!current.image && entry.image) current.image = entry.image;
+        if (!current.gender && entry.gender) current.gender = entry.gender;
+        current.level = Math.max(current.level || 0, entry.level || 0);
+      });
+      entries = [...merged.values()];
+    }
     const identities = [...new Set(entries.flatMap(entry => [...(entry.aliases || [])]))];
     const profiles = identities.length ? await db.collection("users").find({
       $or: [
