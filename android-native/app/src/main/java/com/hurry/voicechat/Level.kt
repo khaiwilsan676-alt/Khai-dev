@@ -550,12 +550,15 @@ fun Level(onBack: () -> Unit = {}) {
                     .putLong("levelExp", liveExp).apply()
             }
         }
+        val reconnectListener = io.socket.emitter.Emitter.Listener { levelRefreshSignal++ }
         socket.on("profile_gifts_updated", listener)
         socket.on("level_exp_updated", levelListener)
+        socket.on("connect", reconnectListener)
         socket.connect()
         onDispose {
             socket.off("profile_gifts_updated", listener)
             socket.off("level_exp_updated", levelListener)
+            socket.off("connect", reconnectListener)
             socket.disconnect()
             socket.close()
         }
