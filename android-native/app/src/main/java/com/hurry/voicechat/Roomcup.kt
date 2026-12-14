@@ -494,7 +494,6 @@ fun RoomCupSheet(roomId:String,userId:String,userName:String,userImage:String,on
                                     }
                                     AsyncImage(model="https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/" + zyoraLevelBadgeAsset(e.level),contentDescription="Level",modifier=Modifier.width(36.dp).height(16.dp),contentScale=ContentScale.FillBounds,colorFilter=zyoraLevelColorFilter(e.level))
                                     Text("Lv." + e.level,color=Color.White,fontSize=8.sp,fontWeight=FontWeight.Bold,modifier=Modifier.offset(x=(-22).dp))
-                                    Text("${e.giftCount} gifts",color=Color.LightGray,fontSize=9.sp,maxLines=1,softWrap=false)
                                 }
                             }
                             Text(formatRoomCupTotal(e.coins),color=Color.White,fontSize=12.sp,fontWeight=FontWeight.SemiBold,maxLines=1,softWrap=false,overflow=TextOverflow.Clip,textAlign=TextAlign.End,modifier=Modifier.width(58.dp))
@@ -522,11 +521,6 @@ fun RoomCupSheet(roomId:String,userId:String,userName:String,userImage:String,on
                     
                     Column(Modifier.weight(1f).padding(start=10.dp),verticalArrangement=Arrangement.spacedBy(2.dp)) {
                         Text(userName.ifBlank{"User"},color=Color.White,fontSize=14.sp,fontWeight=FontWeight.SemiBold,maxLines=1)
-                        Row(verticalAlignment=Alignment.CenterVertically) {
-                            AsyncImage(model="https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/" + zyoraLevelBadgeAsset(mine?.level ?: 0),contentDescription="Level",modifier=Modifier.width(36.dp).height(16.dp),contentScale=ContentScale.FillBounds,colorFilter=zyoraLevelColorFilter(mine?.level ?: 0))
-                            // 1dp Right (x=-23.dp se x=-22.dp)
-                            Text("Lv." + (mine?.level ?: 0),color=Color.White,fontSize=8.sp,fontWeight=FontWeight.Bold,modifier=Modifier.offset(x=(-22).dp))
-                        }
                     }
                     
                     Text(formatRoomCupTotal(mine?.coins ?: 0L),color=Color.White,fontSize=14.sp,fontWeight=FontWeight.Bold,maxLines=1,softWrap=false,overflow=TextOverflow.Clip,modifier=Modifier.widthIn(min=24.dp))
