@@ -578,7 +578,7 @@ private suspend fun loadZyoraLeaderboard(tab: String, period: String): ZyoraLead
                     ownerId = parsedOwnerId,
                     ownerName = parsedOwnerName,
                     isRoom = isRoomTab,
-                    rank = item.optInt("rank", index + 1).coerceAtLeast(index + 1)
+                    rank = item.optInt("rank", 0).takeIf { it > 0 } ?: (index + 1)
                 )
             }
             // Keep the backend's explicit rank positions. If rank 1 is absent from a
