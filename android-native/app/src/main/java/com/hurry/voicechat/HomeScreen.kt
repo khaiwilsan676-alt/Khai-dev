@@ -66,6 +66,7 @@ import coil3.compose.AsyncImage
 import io.socket.client.IO
 import io.socket.client.Socket
 import org.json.JSONObject
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.awaitCancellation
 import androidx.room.*
 import kotlinx.coroutines.Dispatchers
