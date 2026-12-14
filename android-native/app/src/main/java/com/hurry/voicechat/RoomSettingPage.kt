@@ -239,6 +239,12 @@ fun RoomSettingPage(
     val scope = rememberCoroutineScope()
     val authPrefs = remember(context) { context.getSharedPreferences("hurry_auth", Context.MODE_PRIVATE) }
     var currentUserLevel by remember { mutableIntStateOf(0) }
+    val adminLimit = when {
+        currentUserLevel >= 35 -> 20
+        currentUserLevel >= 30 -> 15
+        currentUserLevel >= 25 -> 10
+        else -> 5
+    }
     LaunchedEffect(currentUserId) {
         val accountId = currentUserId.ifBlank { authPrefs.getString("accountId", "").orEmpty() }
         if (accountId.isNotBlank()) {
@@ -668,7 +674,7 @@ fun RoomSettingPage(
 
                     SettingRow(
                         title = "Admin",
-                        value = "${admins.size}/5",
+                        value = "${admins.size}/$adminLimit",
                         showDivider = false
                     ) { adminSearch = ""; sheet = "admin" }
                 }
@@ -1232,7 +1238,7 @@ fun RoomSettingPage(
                         ) {
                             items(visibleMembers, key = { it.accountId }) { member ->
                                 val added = member.accountId in admins
-                                val canToggle = added || admins.size < 5
+                                val canToggle = added || admins.size < adminLimit
                                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                     AsyncImage(
                                         model = member.image.ifBlank { RAW_SETTINGS + "default-avatar.png" },
