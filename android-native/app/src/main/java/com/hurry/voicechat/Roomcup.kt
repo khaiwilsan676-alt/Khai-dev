@@ -64,6 +64,12 @@ fun RoomDailyCupTotal(roomId: String, roomSocket: Socket? = null) {
         }.format(Date()))
     }
     var refresh by remember(roomId) { mutableIntStateOf(0) }
+    LaunchedEffect(roomId) {
+        while (true) {
+            kotlinx.coroutines.delay(20_000L)
+            refresh++
+        }
+    }
     DisposableEffect(roomSocket, roomId) {
         val listener = Emitter.Listener { args ->
             val payload = args.firstOrNull() as? JSONObject ?: return@Listener
@@ -150,6 +156,12 @@ fun RoomCupSheet(roomId:String,userId:String,userName:String,userImage:String,on
     var mine by remember { mutableStateOf<CupEntry?>(null) }
     var loading by remember { mutableStateOf(true) }
     var refreshTick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(roomId) {
+        while (true) {
+            kotlinx.coroutines.delay(20_000L)
+            refreshTick++
+        }
+    }
     
     // Swipe state handle karne ke liye
     var swipeOffset by remember { mutableFloatStateOf(0f) }
@@ -258,10 +270,8 @@ fun RoomCupSheet(roomId:String,userId:String,userName:String,userImage:String,on
                                     val profile = ProfilePersistence.loadLevelProfile(
                                         TargetUser(id=entry.id, uid=entry.id, accountId=entry.id)
                                     )
-                                    val actualLevel = profile?.let {
-                                        it.optInt("level", it.optInt("userLevel", it.optInt("lv", entry.level)))
-                                    } ?: entry.level
-                                    entry.copy(level=actualLevel.coerceAtLeast(0))
+                                    val actualLevel = profile?.let(::zyoraPublicLevel) ?: entry.level
+                                    entry.copy(level=maxOf(entry.level, actualLevel).coerceAtLeast(0))
                                 }
                             }
                         } }.map { it.await() }
