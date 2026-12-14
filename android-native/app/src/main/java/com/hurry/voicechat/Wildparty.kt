@@ -2542,18 +2542,12 @@ fun Wildparty(onClose:()->Unit={},onMinimize:()->Unit={},modifier:Modifier=Modif
          .padding(bottom = if (isFirst) 12.dp else 0.dp),
         horizontalAlignment = Alignment.CenterHorizontally
        ) {
+        // Match Dragon Battle podium layering and geometry: avatar first, rank frame above it.
+        val avatarSize = if (isFirst) 58.dp else 52.dp
         Box(
          modifier = Modifier.size(frameSize),
          contentAlignment = Alignment.Center
         ) {
-         if (frame.isNotBlank()) {
-          AsyncImage(
-           model = frame,
-           contentDescription = item.first,
-           modifier = Modifier.fillMaxSize(),
-           contentScale = ContentScale.Fit
-          )
-         }
          if (globalWinner != null) {
           val rawWinnerAvatar = globalWinner.avatar.trim()
           val winnerAvatarUrl = when {
@@ -2566,13 +2560,20 @@ fun Wildparty(onClose:()->Unit={},onMinimize:()->Unit={},modifier:Modifier=Modif
            AsyncImage(
             model = winnerAvatarUrl,
             contentDescription = globalWinner.name,
-            modifier = Modifier.size(if (isFirst) 42.dp else 38.dp).clip(CircleShape),
+            modifier = Modifier.size(avatarSize).offset(y = 2.dp).clip(CircleShape),
             contentScale = ContentScale.Crop
            )
           }
          }
-        }
-        if (globalWinner != null) {
+         if (frame.isNotBlank()) {
+          AsyncImage(
+           model = frame,
+           contentDescription = item.first,
+           modifier = Modifier.fillMaxSize(),
+           contentScale = ContentScale.Fit
+          )
+         }
+        }        if (globalWinner != null) {
          Text(
           text = globalWinner.name,
           color = Color.White,
