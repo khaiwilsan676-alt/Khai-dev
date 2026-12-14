@@ -675,8 +675,8 @@ fun RoyalGoldChatBubble(
 
         // Bottom Right corner: public/IMG_20261130_221524.png
         val bottomRightSizePx = pillHeightPx * 0.68f
-        val bottomRightSizeDp = with(density) { bottomRightSizePx.toDp() } - 3.dp
-        val bottomRightXPx = (pillRightPx - pillHeightPx * 0.48f).coerceAtMost((boxW - bottomRightSizePx).coerceAtLeast(0f))
+        val bottomRightSizeDp = with(density) { bottomRightSizePx.toDp() } - 7.dp
+        val bottomRightXPx = (pillRightPx - pillHeightPx * 0.48f).coerceAtMost((boxW - bottomRightSizePx).coerceAtLeast(0f)) + with(density) { 4.dp.toPx() }
         val bottomRightYPx = (pillBottomPx - pillHeightPx * 0.56f).coerceAtMost((boxH - bottomRightSizePx).coerceAtLeast(0f))
         BubbleCornerAssetImage(
             fileName = "IMG_20261130_221524.png",
@@ -755,9 +755,9 @@ internal fun NativeChatBubbleMessage(
     // Keep every message bubble bounded, including the plain fallback bubble.
     // The content gets its own inner width so long messages wrap inside the artwork.
     val bubbleModifier = if (activeBubble != null) {
-        modifier.widthIn(max = 240.dp)
+        modifier.widthIn(min = 120.dp, max = 240.dp)
     } else {
-        modifier.widthIn(max = 240.dp).clip(messageShape)
+        modifier.widthIn(min = 120.dp, max = 240.dp).clip(messageShape)
             .border(0.5.dp, Color.White.copy(alpha = .15f), messageShape)
     }
     Box(bubbleModifier) {
@@ -779,8 +779,9 @@ internal fun NativeChatBubbleMessage(
         Box(
             Modifier
                 .widthIn(max = 216.dp)
-                .wrapContentWidth(Alignment.Start, unbounded = false)
-                .clipToBounds()
+                .fillMaxWidth()
+                .clipToBounds(),
+            contentAlignment = Alignment.Center
         ) {
             content()
         }
