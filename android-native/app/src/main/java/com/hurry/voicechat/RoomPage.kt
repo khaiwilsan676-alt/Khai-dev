@@ -335,7 +335,6 @@ fun RoomPage(
                 .toString()).apply()
         }
     }
-    var roomWalletBalance by remember(accountId) { mutableLongStateOf(0L) }
     // Use exactly the same wallet identity priority as CoinsNativePage.
     // The wallet page keys MongoDB balances by Firebase UID first, then accountId.
     // Using accountId here created a separate zero-balance wallet, so Lucky Bag
@@ -343,10 +342,23 @@ fun RoomPage(
     val canonicalWalletUserId = appContext.getSharedPreferences("hurry_auth", android.content.Context.MODE_PRIVATE)
         .getString("uid", null)?.takeIf { it.isNotBlank() }
         ?: accountId.ifBlank { currentUser.uid.ifBlank { currentUser.id } }
+    // Seed the room picker from the same wallet snapshot used by Mine > Wallet.
+    // Without this, RoomPage starts at zero while its asynchronous server read is pending.
+    var roomWalletBalance by remember(canonicalWalletUserId) {
+        mutableLongStateOf(
+            appContext.getSharedPreferences("zyora_wallet_cache", android.content.Context.MODE_PRIVATE)
+                .getLong("balance_$canonicalWalletUserId", 0L).coerceAtLeast(0L)
+        )
+    }
     var roomWalletEventAt by remember(canonicalWalletUserId) { mutableLongStateOf(0L) }
 
-    LaunchedEffect(canonicalWalletUserId) {
+    LaunchedEffect(canonicalWalletUserId, showGift) {
         if (canonicalWalletUserId.isBlank() || canonicalWalletUserId == "guest") return@LaunchedEffect
+        if (showGift) {
+            val cachedBalance = appContext.getSharedPreferences("zyora_wallet_cache", android.content.Context.MODE_PRIVATE)
+                .getLong("balance_$canonicalWalletUserId", -1L)
+            if (cachedBalance >= 0L) roomWalletBalance = cachedBalance
+        }
         val serverBalance = withContext(Dispatchers.IO) {
             runCatching {
                 val idToken = SocketIOConfig.getFirebaseIdToken() ?: error("Please sign in again.")
