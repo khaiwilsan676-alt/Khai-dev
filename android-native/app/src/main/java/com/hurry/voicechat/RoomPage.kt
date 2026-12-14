@@ -352,13 +352,8 @@ fun RoomPage(
     }
     var roomWalletEventAt by remember(canonicalWalletUserId) { mutableLongStateOf(0L) }
 
-    LaunchedEffect(canonicalWalletUserId, showGift) {
+    LaunchedEffect(canonicalWalletUserId) {
         if (canonicalWalletUserId.isBlank() || canonicalWalletUserId == "guest") return@LaunchedEffect
-        if (showGift) {
-            val cachedBalance = appContext.getSharedPreferences("zyora_wallet_cache", android.content.Context.MODE_PRIVATE)
-                .getLong("balance_$canonicalWalletUserId", -1L)
-            if (cachedBalance >= 0L) roomWalletBalance = cachedBalance
-        }
         val serverBalance = withContext(Dispatchers.IO) {
             runCatching {
                 val idToken = SocketIOConfig.getFirebaseIdToken() ?: error("Please sign in again.")
