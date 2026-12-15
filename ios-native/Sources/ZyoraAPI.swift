@@ -21,7 +21,7 @@ enum ZyoraAPIError: LocalizedError {
 
 final class ZyoraAPI {
     static let shared = ZyoraAPI()
-    static let baseURL = URL(string: "https://zyora-server-emo9.onrender.com")!
+    static let baseURL = URL(string: "https://zyora-group-voice-chat.onrender.com")!
 
     private let session: URLSession
 
