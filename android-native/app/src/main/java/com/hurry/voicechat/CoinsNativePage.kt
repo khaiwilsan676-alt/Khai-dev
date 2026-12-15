@@ -422,6 +422,51 @@ private fun WalletNativePage(onBack: () -> Unit, initialTab: Int, onChat: (Strin
     var selectedBonus by remember { mutableStateOf(0L) }
     var showDetails by remember { mutableStateOf<String?>(null) }
 
+    var billingStatus by remember { mutableStateOf("Connecting to Google Play…") }
+    val playBilling = remember(walletUserId) {
+        GooglePlayWalletBilling(
+            context = context,
+            userId = walletUserId,
+            onStatus = { message ->
+                billingStatus = message
+                android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_LONG).show()
+            },
+            onVerified = { verified ->
+                scope.launch {
+                    val serverBalance = verified.optLong("balance", -1L)
+                    val serverDiamonds = verified.optLong("diamonds", diamonds).coerceAtLeast(0L)
+                    val credited = verified.optLong("coinsCredited", 0L).coerceAtLeast(0L)
+                    if (serverBalance >= 0L) {
+                        withContext(Dispatchers.IO) {
+                            dao.saveUserData(UserDataEntity(balance = serverBalance, diamonds = serverDiamonds))
+                            if (credited > 0L) {
+                                recordTransaction(context, walletUserId, "Google Play Recharge", credited, "coin")
+                            }
+                        }
+                        walletCachePrefs.edit()
+                            .putLong("balance_$walletUserId", serverBalance)
+                            .putLong("diamonds_$walletUserId", serverDiamonds)
+                            .putLong("last_sync_$walletUserId", System.currentTimeMillis())
+                            .apply()
+                        coins = serverBalance
+                        diamonds = serverDiamonds
+                        if (verified.optString("productId") == "zyora_coins_100") {
+                            firstRechargeCompleted = true
+                            walletCachePrefs.edit()
+                                .putBoolean("first_recharge_completed_$walletUserId", true)
+                                .apply()
+                        }
+                        showPaymentSheet = false
+                        showPayUsingSheet = false
+                    }
+                }
+            }
+        )
+    }
+    DisposableEffect(playBilling) {
+        onDispose { playBilling.close() }
+    }
+
     LaunchedEffect(walletUserId) {
         if (walletUserId.isBlank()) return@LaunchedEffect
 
@@ -741,9 +786,9 @@ private fun WalletNativePage(onBack: () -> Unit, initialTab: Int, onChat: (Strin
             )
         }
 
-        if (showPaymentSheet || showPayUsingSheet) {
+        if (showPaymentSheet) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.4f))
-                .clickable { showPaymentSheet = false; showPayUsingSheet = false })
+                .clickable { showPaymentSheet = false })
         }
 
         if (showPaymentSheet) {
@@ -752,38 +797,20 @@ private fun WalletNativePage(onBack: () -> Unit, initialTab: Int, onChat: (Strin
                 coins = selectedCoins + selectedBonus,
                 priceDisplay = selectedPriceDisplay,
                 onClose = { showPaymentSheet = false },
-                onRecharge = { showPaymentSheet = false; showPayUsingSheet = true }
-            )
-        }
-
-        if (showPayUsingSheet) {
-            PaySheet(onClose = { showPayUsingSheet = false },
-                onSelect = { _ ->
-                    scope.launch {
-                        val credit = selectedCoins + selectedBonus
-                        val requestGeneration = walletEventGeneration
-                        val wallet = rechargeCanonicalWallet(walletUserId, selectedPrice)
-                        if (wallet != null && walletEventGeneration == requestGeneration) {
-                            val newBalance = wallet.optLong("balance", -1L)
-                            if (newBalance >= 0L) {
-                                withContext(Dispatchers.IO) {
-                                    dao.saveUserData(UserDataEntity(balance = newBalance, diamonds = diamonds))
-                                    recordTransaction(context, walletUserId, "Recharge", credit, "coin")
-                                }
-                                walletCachePrefs.edit()
-                                    .putLong("balance_$walletUserId", newBalance)
-                                    .putLong("last_sync_$walletUserId", System.currentTimeMillis())
-                                    .apply()
-                                coins = newBalance
-                                if (selectedPrice == 100) {
-                                    firstRechargeCompleted = true
-                                    walletCachePrefs.edit().putBoolean("first_recharge_completed_$walletUserId", true).apply()
-                                }
-                                showPayUsingSheet = false
-                            }
-                        }
+                onRecharge = {
+                    showPaymentSheet = false
+                    val productId = when (selectedPrice) {
+                        100 -> "zyora_coins_100"
+                        299 -> "zyora_coins_299"
+                        499 -> "zyora_coins_499"
+                        600 -> "zyora_coins_600"
+                        800 -> "zyora_coins_800"
+                        1000 -> "zyora_coins_1000"
+                        else -> ""
                     }
-                })
+                    if (productId.isNotBlank()) playBilling.launch(productId)
+                }
+            )
         }
     }
 }
