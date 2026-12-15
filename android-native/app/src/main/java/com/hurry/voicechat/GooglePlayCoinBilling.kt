@@ -153,8 +153,14 @@ internal class GooglePlayCoinBilling(
             return
         }
         scope.launch {
-            val result = withContext(Dispatchers.IO) {
-                verifyOnServer(userId, productId, purchase.purchaseToken)
+            // Resolve the suspend Firebase token before entering the blocking HTTP dispatcher.
+            val idToken = SocketIOConfig.getFirebaseIdToken()
+            val result = if (idToken != null) {
+                withContext(Dispatchers.IO) {
+                    verifyOnServer(userId, productId, purchase.purchaseToken, idToken)
+                }
+            } else {
+                null
             }
             if (result != null && result.optBoolean("success")) {
                 onVerified(result)
@@ -165,9 +171,13 @@ internal class GooglePlayCoinBilling(
         }
     }
 
-    private fun verifyOnServer(userId: String, productId: String, token: String): JSONObject? {
+    private fun verifyOnServer(
+        userId: String,
+        productId: String,
+        token: String,
+        idToken: String
+    ): JSONObject? {
         return runCatching {
-            val idToken = SocketIOConfig.getFirebaseIdToken() ?: return null
             val connection = (URL("https://zyora-server-emo9.onrender.com/api/wallet/google-play/verify")
                 .openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
