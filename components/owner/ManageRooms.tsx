@@ -3,8 +3,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { apiUrl } from '@/src/lib/api';
 
-const ROOM_API_BASE = 'https://zyora-server-emo9.onrender.com';
-const ROOM_CUP_API_BASE = 'https://zyora-server-emo9.onrender.com';
+const ROOM_API_BASE = 'https://zyora-group-voice-chat.onrender.com';
+const ROOM_CUP_API_BASE = 'https://zyora-group-voice-chat.onrender.com';
 
 type RoomRecord = {
   id: string; name: string; dp: string; roomId: string; ownerId: string;
