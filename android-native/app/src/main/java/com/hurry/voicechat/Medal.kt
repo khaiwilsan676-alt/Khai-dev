@@ -795,7 +795,7 @@ fun WearBadgeBottomSheet(
                                     interactionSource = remember { MutableInteractionSource() },
                                     indication = null
                                 ) {
-                                    selectedImage = if (isSelected) null else medal.video
+                                    selectedImage = if (selectedImage == medal.video) null else medal.video
                                 }
                                 .padding(8.dp)
                         ) {
