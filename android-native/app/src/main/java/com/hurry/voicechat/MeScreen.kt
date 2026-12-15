@@ -139,6 +139,8 @@ fun MeScreen(onOpen: (String) -> Unit = {}, onPublicProfile: (RoomProfileUser) -
     }
     val account = assignedSpecialId ?: savedAccount.ifBlank { nativeMeAccountNumber(uid) }
     val visitorUserId = prefs.getString("accountId", "").orEmpty().ifBlank { uid }
+    val levelAccountId = prefs.getString("accountId", "").orEmpty().ifBlank { savedAccount }.ifBlank { uid }
+    var authoritativeLevel by remember(uid, levelAccountId) { mutableIntStateOf(-1) }
     // Keep the seller flag stable while the rest of the profile refreshes.
     // Its authoritative value is loaded by the lightweight seller-status endpoint.
     var sellerCenterActive by remember(uid) { mutableStateOf(false) }
@@ -320,10 +322,26 @@ fun MeScreen(onOpen: (String) -> Unit = {}, onPublicProfile: (RoomProfileUser) -
     }
     val phone = prefs.getString("phone", "") ?: ""
     val displayPhoto = photo
-    // Match the shared level system used by the Level page and room/profile UI.
-    // Prefer authoritative profile EXP/legacy level, with the last server-refreshed
-    // level as a temporary fallback while the profile request is in flight.
-    val displayedLevel = maxOf(zyoraPublicLevel(cachedProfile), prefs.getInt("level", 0)).coerceIn(0, 100)
+    // Use the same dedicated MongoDB Level endpoint as the Level page. Local
+    // prefs are only a loading fallback and must not override a successful server snapshot.
+    val displayedLevel = (authoritativeLevel.takeIf { it >= 0 }
+        ?: maxOf(zyoraPublicLevel(cachedProfile), prefs.getInt("level", 0))).coerceIn(0, 100)
+    LaunchedEffect(uid, levelAccountId) {
+        if (uid.isBlank() && levelAccountId.isBlank()) return@LaunchedEffect
+        val target = TargetUser(
+            id = prefs.getString("id", "").orEmpty().ifBlank { uid },
+            uid = uid.ifBlank { levelAccountId },
+            accountId = levelAccountId,
+            displayAccountNumber = levelAccountId
+        )
+        val snapshot = withContext(Dispatchers.IO) {
+            runCatching { ProfilePersistence.loadLevelProfile(target) }.getOrNull()
+        } ?: return@LaunchedEffect
+        val level = zyoraPublicLevel(snapshot).coerceIn(0, 100)
+        val exp = zyoraLevelExp(snapshot).coerceAtLeast(0L)
+        authoritativeLevel = level
+        prefs.edit().putInt("level", level).putLong("levelExp", exp).apply()
+    }
     var profileCountry by remember(uid, cachedProfile) { mutableStateOf(sequenceOf(cachedProfile?.optString("countryName", ""), cachedProfile?.optString("country", ""), cachedProfile?.optString("countryCode", "")).map { it?.trim().orEmpty() }.firstOrNull { it.isNotBlank() && it != "null" }.orEmpty()) }
     // Do not wait for the full profile endpoint (which also aggregates gift history)
     // to decide whether the Seller Center row belongs below Bag.

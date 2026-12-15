@@ -566,10 +566,13 @@ fun Level(onBack: () -> Unit = {}) {
             val matches = eventIds.any { it in profileLookupIds }
             if (matches && payload.has("levelExp")) {
                 val liveExp = payload.optLong("levelExp", 0L).coerceAtLeast(0L)
-                profileExp = maxOf(profileExp, liveExp)
+                val liveLevel = payload.optInt("level", 0).coerceIn(0, 100)
+                val authoritativeExp = maxOf(liveExp, zyoraLevelExpAtStart(liveLevel))
+                profileExp = authoritativeExp
                 context.getSharedPreferences("hurry_auth", Context.MODE_PRIVATE).edit()
-                    .putInt("level", zyoraLevelProgress(liveExp).level)
-                    .putLong("levelExp", liveExp).apply()
+                    .putInt("level", maxOf(liveLevel, zyoraLevelProgress(authoritativeExp).level))
+                    .putLong("levelExp", authoritativeExp).apply()
+                levelRefreshSignal++
             }
         }
         val reconnectListener = io.socket.emitter.Emitter.Listener { levelRefreshSignal++ }
@@ -629,9 +632,12 @@ fun Level(onBack: () -> Unit = {}) {
                     if (canonicalPhoto != null) profilePhoto = canonicalPhoto
                     val storedExp = zyoraLevelExp(profile)
                     val canonicalLevel = zyoraPublicLevel(profile)
-                    profileExp = maxOf(profileExp, storedExp, zyoraLevelExpAtStart(canonicalLevel))
+                    // A successful MongoDB Level response is authoritative. Do not
+                    // max it with old SharedPreferences values: that permanently
+                    // preserved stale Lv.16/EXP after the server had a different snapshot.
+                    profileExp = maxOf(storedExp, zyoraLevelExpAtStart(canonicalLevel))
                     context.getSharedPreferences("hurry_auth", Context.MODE_PRIVATE).edit()
-                        .putInt("level", zyoraLevelProgress(profileExp).level)
+                        .putInt("level", maxOf(canonicalLevel, zyoraLevelProgress(profileExp).level))
                         .putLong("levelExp", profileExp).apply()
                 }
 
@@ -795,7 +801,10 @@ fun Level(onBack: () -> Unit = {}) {
                                 }
                             }
                             Text(
-                                text = if (levelProgress.level >= 100) "MAX LEVEL" else "Need " + zyoraFormatExp(levelProgress.expRemaining) + " Exp To reach Lv." + (levelProgress.level + 1),
+                                text = if (levelProgress.level >= 100) "MAX LEVEL" else
+                                    "Need " + zyoraFormatExp(levelProgress.expRemaining) + " EXP • " +
+                                        zyoraFormatExp(levelProgress.expIntoLevel) + " / " +
+                                        zyoraFormatExp(levelProgress.expForNextLevel),
                                 color = Color.White.copy(alpha = .9f),
                                 fontSize = 10.5.sp,
                                 modifier = Modifier.padding(top = 4.dp),
