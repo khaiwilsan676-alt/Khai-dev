@@ -801,7 +801,10 @@ fun Level(onBack: () -> Unit = {}) {
                                 }
                             }
                             Text(
-                                text = if (levelProgress.level >= 100) "MAX LEVEL" else "Need " + zyoraFormatExp(levelProgress.expRemaining) + " Exp To reach Lv." + (levelProgress.level + 1),
+                                text = if (levelProgress.level >= 100) "MAX LEVEL" else
+                                    "Need " + zyoraFormatExp(levelProgress.expRemaining) + " EXP • " +
+                                        zyoraFormatExp(levelProgress.expIntoLevel) + " / " +
+                                        zyoraFormatExp(levelProgress.expForNextLevel),
                                 color = Color.White.copy(alpha = .9f),
                                 fontSize = 10.5.sp,
                                 modifier = Modifier.padding(top = 4.dp),
