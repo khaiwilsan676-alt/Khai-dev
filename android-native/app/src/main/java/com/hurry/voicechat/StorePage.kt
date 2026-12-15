@@ -1620,12 +1620,16 @@ fun NativeOwnedMedalShowcase(userId: String, onDataLoaded: ((Boolean) -> Unit)? 
                         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                             val image = owned.optString("image")
                             val imageUrl = if (image.startsWith("http", true)) image else "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/" + image.removePrefix("/")
-                            AsyncImage(model = imageUrl, contentDescription = owned.optString("name"), modifier = Modifier.fillMaxWidth().height(92.dp), contentScale = ContentScale.Fit)
-                            Row(horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                                repeat(owned.optInt("stars", 1).coerceIn(1, 5)) {
-                                    AsyncImage(model = "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/file_0000000004e881fa84e61b8616f8eaf8.png", contentDescription = "Star", modifier = Modifier.size(12.dp))
-                                }
-                            }
+                            AsyncImage(model = imageUrl, contentDescription = owned.optString("name"), modifier = Modifier.fillMaxWidth().height(108.dp), contentScale = ContentScale.Fit)
+                            Text(
+                                text = owned.optString("name").ifBlank { "Medal" },
+                                color = Color(0xFFE5EEFA),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                     repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
