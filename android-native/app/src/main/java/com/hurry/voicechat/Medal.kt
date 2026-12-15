@@ -34,6 +34,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -133,12 +134,8 @@ private fun loadReceivedRewardMedals(
         }
     }
 
-    // 1. Direct reward prefs
-    runCatching {
-        val prefs = context.getSharedPreferences("hurry_reward_medals", android.content.Context.MODE_PRIVATE)
-        prefs.getStringSet("owned_medals_$userId", emptySet()).orEmpty().forEach(::extractFromRaw)
-        prefs.getStringSet("owned_medals", emptySet()).orEmpty().forEach(::extractFromRaw)
-    }
+    // The server Store inventory is the sole source of truth for reward medals.
+    // Local/equipped-image fallbacks can resurrect removed or expired rewards.
 
     // Store inventory is authoritative for owner/family/event medal grants.
     val inventoryRewards = mutableListOf<MedalItem>()
@@ -171,9 +168,6 @@ private fun loadReceivedRewardMedals(
         extractFromRaw(image)
         extractFromRaw(item.optString("video"))
     }
-    // Keep currently equipped rewards selectable in their existing slot.
-    equippedImages.filterNotNull().forEach(::extractFromRaw)
-
     val result = mutableListOf<MedalItem>()
     val addedImages = mutableSetOf<String>()
 
@@ -267,6 +261,35 @@ fun MedalScreen(onBack: () -> Unit) {
         }
         latest.onSuccess { serverMedalInventory = it }
         medalInventoryLoading = false
+    }
+    // Keep the Medal page aligned with server-side removals and expiry while it stays open.
+    LaunchedEffect(medalUserId) {
+        if (medalUserId.isBlank()) return@LaunchedEffect
+        while (true) {
+            delay(30_000L)
+            val refreshed = withContext(Dispatchers.IO) {
+                runCatching {
+                    val encoded = URLEncoder.encode(medalUserId, "UTF-8")
+                    val connection = (URL("https://zyora-server-emo9.onrender.com/api/store/inventory/$encoded").openConnection() as HttpURLConnection).apply {
+                        connectTimeout = 10000
+                        readTimeout = 12000
+                        useCaches = false
+                        setRequestProperty("Cache-Control", "no-cache, no-store")
+                        setRequestProperty("Pragma", "no-cache")
+                    }
+                    try {
+                        val code = connection.responseCode
+                        val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+                        val response = JSONObject(stream.bufferedReader().use { it.readText() })
+                        check(code in 200..299) { response.optString("error", "Medal inventory unavailable") }
+                        response.optJSONArray("items") ?: JSONArray()
+                    } finally {
+                        connection.disconnect()
+                    }
+                }
+            }
+            refreshed.onSuccess { serverMedalInventory = it }
+        }
     }
     var activeTab by remember { mutableStateOf("event") }
     var selectedMedal by remember { mutableStateOf<MedalItem?>(null) }
