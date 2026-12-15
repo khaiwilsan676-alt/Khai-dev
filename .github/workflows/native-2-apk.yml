@@ -88,6 +88,7 @@ jobs:
           GITHUB_RUN_NUMBER: ${{ github.run_number }}
           HURRY_VERSION_NAME: "1.0.${{ github.run_number }}"
           FIREBASE_API_KEY: ${{ secrets.NEXT_PUBLIC_FIREBASE_API_KEY }}
+          GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
         run: gradle assembleDebug --no-daemon --stacktrace --max-workers=2
 
       - name: Build actual Native Android App Bundle (AAB)
@@ -96,6 +97,7 @@ jobs:
           GITHUB_RUN_NUMBER: ${{ github.run_number }}
           HURRY_VERSION_NAME: "1.0.${{ github.run_number }}"
           FIREBASE_API_KEY: ${{ secrets.NEXT_PUBLIC_FIREBASE_API_KEY }}
+          GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
         run: gradle bundleDebug --no-daemon --stacktrace --max-workers=2
 
       - name: Report APK signing certificate fingerprint for Google OAuth
