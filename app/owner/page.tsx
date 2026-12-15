@@ -904,7 +904,7 @@ export default function StaffPanel() {
         }
 
         try {
-          const roomsResponse = await fetch('https://zyora-server-emo9.onrender.com/api/rooms', {
+          const roomsResponse = await fetch('https://zyora-group-voice-chat.onrender.com/api/rooms', {
             method: 'GET',
             cache: 'no-store',
             headers: { Accept: 'application/json' },
