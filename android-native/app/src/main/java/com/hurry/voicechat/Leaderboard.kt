@@ -552,9 +552,13 @@ private suspend fun loadZyoraLeaderboard(tab: String, period: String): ZyoraLead
             setRequestProperty("Pragma", "no-cache")
         }
         try {
-            if (connection.responseCode !in 200..299) return@withContext ZyoraLeaderboardData(emptyList(), 0L)
+            val status = connection.responseCode
+            if (status !in 200..299) {
+                throw java.io.IOException("Leaderboard API failed (HTTP $status)")
+            }
             val root = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
             val array = root.optJSONArray("leaderboard")
+                ?: throw java.io.IOException("Leaderboard API response is missing leaderboard rows")
             val isRoomTab = tab == "room"
             val rows = (0 until (array?.length() ?: 0)).mapNotNull { index ->
                 val item = array?.optJSONObject(index) ?: return@mapNotNull null
@@ -848,6 +852,15 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
         if (latest != null) {
             leaderboardRows = latest.rows
             leaderboardEndsAt = latest.endsAt
+        }
+    }
+    // Socket.IO is the fast path; this periodic read is the recovery path
+    // for missed invalidations, reconnect gaps, and older clients. It refreshes
+    // rankings from MongoDB without relying on XML or device-side cached totals.
+    LaunchedEffect(tab, period) {
+        while (true) {
+            delay(15_000L)
+            liveRefreshSignal++
         }
     }
     LaunchedEffect(Unit) {
