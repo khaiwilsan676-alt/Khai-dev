@@ -26,7 +26,7 @@ data class SocialFollowSnapshot(
 )
 
 object SocialFollowApi {
-    private const val API="https://zyora-server-emo9.onrender.com"
+    private const val API="https://zyora-group-voice-chat.onrender.com"
     private fun enc(v:String)=URLEncoder.encode(v,"UTF-8")
     private fun request(path:String,method:String="GET",body:JSONObject?=null):JSONObject {
         val c=(URL(API+path).openConnection() as HttpURLConnection).apply {
