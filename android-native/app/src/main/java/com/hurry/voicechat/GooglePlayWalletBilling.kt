@@ -20,6 +20,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import kotlinx.coroutines.runBlocking
 
 /**
  * Google Play one-time consumable coin purchases.
@@ -136,7 +137,7 @@ class GooglePlayWalletBilling(
             .build()
         billingClient.queryPurchasesAsync(params) { result, queryResult ->
             if (result.responseCode == BillingClient.BillingResponseCode.OK) {
-                queryResult.purchasesList
+                queryResult
                     .filter { it.purchaseState == Purchase.PurchaseState.PURCHASED }
                     .forEach(::verifyPurchase)
             }
@@ -155,7 +156,7 @@ class GooglePlayWalletBilling(
         postStatus("Payment received. Verifying securely…")
         executor.execute {
             try {
-                val idToken = SocketIOConfig.getFirebaseIdToken()
+                val idToken = runBlocking { SocketIOConfig.getFirebaseIdToken() }
                     ?: throw IllegalStateException("Please sign in again to verify this purchase.")
                 val connection = (URL("https://zyora-group-voice-chat.onrender.com/api/wallet/google-play/verify")
                     .openConnection() as HttpURLConnection).apply {
