@@ -11,7 +11,7 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.hawa.app"
+        applicationId = "com.zyora.app"
         // Support Android 6.0 (Marshmallow) and newer devices.
         minSdk = 23
         targetSdk = 35
