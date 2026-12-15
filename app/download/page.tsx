@@ -13,7 +13,7 @@ export const metadata: Metadata = {
 };
 
 const APK_URL =
-  "https://github.com/khaiwilsan676-alt/Khai-dev/releases/latest/download/app-debug.apk";
+  "https://github.com/khaiwilsan676-alt/Khai-dev/releases/download/zyora-native-latest/app-debug.apk";
 
 const BASE = "/Khai-dev";
 
