@@ -183,27 +183,6 @@ private suspend fun fetchCanonicalWallet(userId: String): JSONObject? = withCont
     }.getOrNull()
 }
 
-private suspend fun rechargeCanonicalWallet(userId: String, price: Int): JSONObject? = withContext(Dispatchers.IO) {
-    runCatching {
-        val idToken = SocketIOConfig.getFirebaseIdToken() ?: return@runCatching null
-        val connection = (URL("https://zyora-server-emo9.onrender.com/api/wallet/demo-recharge").openConnection() as HttpURLConnection).apply {
-            requestMethod = "POST"
-            connectTimeout = 12000
-            readTimeout = 12000
-            doOutput = true
-            setRequestProperty("Content-Type", "application/json; charset=utf-8")
-            setRequestProperty("Authorization", "Bearer $idToken")
-        }
-        try {
-            connection.outputStream.bufferedWriter().use {
-                it.write(JSONObject().put("userId", userId).put("price", price).toString())
-            }
-            if (connection.responseCode !in 200..299) return@runCatching null
-            JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
-        } finally { connection.disconnect() }
-    }.getOrNull()
-}
-
 private suspend fun exchangeCanonicalWallet(userId: String, diamonds: Long): JSONObject? = withContext(Dispatchers.IO) {
     runCatching {
         val idToken = SocketIOConfig.getFirebaseIdToken() ?: return@runCatching null
@@ -422,7 +401,6 @@ private fun WalletNativePage(onBack: () -> Unit, initialTab: Int, onChat: (Strin
     var selectedCoins by remember { mutableStateOf(700_000L) }
     var selectedBonus by remember { mutableStateOf(0L) }
     var showDetails by remember { mutableStateOf<String?>(null) }
-    var billingReadyStatus by remember { mutableStateOf("Connecting to Google Play…") }
     val coinBilling = remember(walletUserId) {
         GooglePlayCoinBilling(
             context = context,
@@ -447,7 +425,6 @@ private fun WalletNativePage(onBack: () -> Unit, initialTab: Int, onChat: (Strin
                 }
             },
             onStatus = { message ->
-                billingReadyStatus = message
                 Toast.makeText(context, message, Toast.LENGTH_LONG).show()
             }
         )
@@ -1865,25 +1842,16 @@ private fun PaymentSheet(
                 }
             }
 
-            Text("Select payment method",
+            Text("Google Play secure checkout",
                 Modifier.padding(start = 20.dp, top = 16.dp, bottom = 14.dp),
                 fontSize = 13.sp, color = Color(0xFF6B7280), fontWeight = FontWeight.Medium)
 
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Text("UPI", fontSize = 18.sp, fontWeight = FontWeight.Black, color = Color(0xFF1F2937))
-
-                AsyncImage(GPAY_LOGO, null, Modifier.padding(start = 10.dp).size(22.dp).clip(RoundedCornerShape(50)), contentScale = ContentScale.Crop)
-                AsyncImage(PHONEPE_LOGO, null, Modifier.padding(start = 8.dp).size(22.dp).clip(RoundedCornerShape(50)), contentScale = ContentScale.Crop)
-                AsyncImage(PAYTM_LOGO, null, Modifier.padding(start = 8.dp).size(22.dp).clip(RoundedCornerShape(50)), contentScale = ContentScale.Crop)
-
+                Text("Google Play", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color(0xFF1F2937))
                 Spacer(Modifier.weight(1f))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    AsyncImage(RAW_WALLET + "file_00000000e56882119c217d508b6733dc.png",
-                        null, Modifier.size(16.dp), contentScale = ContentScale.Fit)
-                    Text(String.format(java.util.Locale.US, "%,d", coins), Modifier.padding(start = 4.dp),
-                        fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF111827))
-                }
+                Text("UPI • Cards • Play balance", fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium, color = Color(0xFF6B7280))
             }
 
             Box(
