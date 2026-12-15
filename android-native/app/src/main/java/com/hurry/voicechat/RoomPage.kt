@@ -4976,11 +4976,11 @@ private object NativeRoomMessageProfileRefresh {
                     .twoSecondLongPress { if (m.text.isNotBlank()) onCopyMessage(m.text) }
             ) {
                 Box(
-                    Modifier.fillMaxWidth().padding(horizontal=10.dp, vertical=8.dp),
+                    Modifier.wrapContentWidth().padding(horizontal=10.dp, vertical=8.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     if (m.mentions.isEmpty()) {
-                        Text(m.text,color=Color.White,fontSize=13.sp,lineHeight=18.sp,softWrap=true)
+                        Text(m.text,color=Color.White,fontSize=13.sp,lineHeight=18.sp,softWrap=true,textAlign=TextAlign.Center)
                     } else {
                         val annotated = androidx.compose.ui.text.buildAnnotatedString {
                             var cursor = 0
@@ -5002,7 +5002,7 @@ private object NativeRoomMessageProfileRefresh {
                         }
                         androidx.compose.foundation.text.ClickableText(
                             text = annotated,
-                            style = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 13.sp, lineHeight = 18.sp),
+                            style = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 13.sp, lineHeight = 18.sp, textAlign = TextAlign.Center),
                             onClick = { offset ->
                                 val account = annotated.getStringAnnotations("room-mention", offset, offset).firstOrNull()?.item
                                 m.mentions.firstOrNull { it.accountId == account }?.let(onMentionClick)
