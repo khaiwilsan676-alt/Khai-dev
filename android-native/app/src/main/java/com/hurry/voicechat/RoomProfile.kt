@@ -399,7 +399,7 @@ fun RoomProfile(
                             if (premiumTag) Triple("IMG_20261027_102250.png", "Premium", 19) else null
                         )
                         val secondRowTags = roomProfileTags.drop(3) +
-                            listOfNotNull(newTagImage?.let { Triple(it.trimStart('/'), "New", 22) })
+                            listOfNotNull(newTagImage?.let { Triple(it.trimStart('/'), "New", 35) })
 
                         Row(
                             modifier = Modifier.padding(top = 10.dp),
