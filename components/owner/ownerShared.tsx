@@ -2,7 +2,7 @@
 import React, { useEffect, useState } from "react";
 import { socket } from "@/src/lib/socket";
 
-export const ROOM_API_BASE = "https://zyora-server-emo9.onrender.com";
+export const ROOM_API_BASE = "https://zyora-group-voice-chat.onrender.com";
 
 // User DPs returned by the API may be server-relative paths. Resolve them
 // against the active Render backend, not the GitHub Pages/Owner Panel origin.
