@@ -96,7 +96,7 @@ function publicDiscoverPost(post) {
     authorAvatar: post.authorAvatar, authorGender: post.authorGender,
     medal: String(post.medal || ''), text: post.text, createdAt: post.createdAt,
     images: (post.imagesBase64 || []).map((_, index) =>
-      `https://zyora-server-emo9.onrender.com/api/discover-image/${encodeURIComponent(post.authorId)}/${encodeURIComponent(post.id)}/${index}`),
+      `https://zyora-group-voice-chat.onrender.com/api/discover-image/${encodeURIComponent(post.authorId)}/${encodeURIComponent(post.id)}/${index}`),
     likeCount: Array.isArray(post.likedBy) ? post.likedBy.length : 0,
     likedBy: Array.isArray(post.likedBy) ? post.likedBy : [],
     comments: Array.isArray(post.comments) ? post.comments.slice(-500) : []
@@ -1719,7 +1719,7 @@ app.post("/api/upload-image", async (req, res) => {
       $set: { ownerId: userId, folder, contentType: match[1], data: bytes.toString("base64"), size: bytes.length, updatedAt: Date.now() },
       $setOnInsert: { createdAt: Date.now() }
     }, { upsert: true });
-    const url = "https://zyora-server-emo9.onrender.com/api/profile-image?id=" + encodeURIComponent(mediaId) + "&v=" + Date.now();
+    const url = "https://zyora-group-voice-chat.onrender.com/api/profile-image?id=" + encodeURIComponent(mediaId) + "&v=" + Date.now();
     if (folder === "user-dp") {
       // Persist through the Mongo connection that accepted the media write.
       // The separate primary-db handle may still be reconnecting on cold start;
@@ -1856,7 +1856,7 @@ app.post("/api/owner/banners", async (req, res) => {
       contentType: match[1], data: bytes.toString("base64"), size: bytes.length,
       createdAt: now, updatedAt: now
     });
-    const imageUrl = "https://zyora-server-emo9.onrender.com/api/profile-image?id=" + encodeURIComponent(mediaId);
+    const imageUrl = "https://zyora-group-voice-chat.onrender.com/api/profile-image?id=" + encodeURIComponent(mediaId);
     try {
       await mongo.collection("ownerBanners").insertOne({
         _id: id, name, days, link, mediaId, imageUrl, createdAt: now, expiresAt
