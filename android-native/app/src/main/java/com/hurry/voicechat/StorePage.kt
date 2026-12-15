@@ -2213,6 +2213,17 @@ fun StorePage(onBack: () -> Unit = {}, initialView: String = "store", userId: St
                                 )
                             }
 
+                            if (item.id == "v11" && !isBag) {
+                                Text(
+                                    text = item.name,
+                                    color = Color.White,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(top = 2.dp)
+                                )
+                            }
+
                             if (isEventBubbleCard) {
                                 Box(
                                     modifier = Modifier.fillMaxWidth().weight(1f),
