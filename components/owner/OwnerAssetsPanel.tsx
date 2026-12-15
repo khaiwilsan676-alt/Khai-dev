@@ -27,7 +27,7 @@ type Asset = {
   source?: 'zyora';
 };
 
-const RENDER_API_BASE = 'https://zyora-server-emo9.onrender.com';
+const RENDER_API_BASE = 'https://zyora-group-voice-chat.onrender.com';
 const ASSET_BASE = 'https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/';
 const HISTORY_PAGE_SIZE = 20;
 
