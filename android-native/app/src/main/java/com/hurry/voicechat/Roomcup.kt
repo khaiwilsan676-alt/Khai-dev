@@ -256,38 +256,12 @@ fun RoomCupSheet(roomId:String,userId:String,userName:String,userImage:String,on
                     }
                     val a=j.optJSONArray("leaderboard")
                     val rawEntries=(0 until (a?.length()?:0)).mapNotNull{a?.optJSONObject(it)?.let(::parse)}
-                    // The contribution endpoint already carries the canonical level.
-                    // Only resolve profiles when that field is genuinely absent; fetching
-                    // every contributor's level on every 25s refresh caused up to 21 extra
-                    // HTTP requests and made the sheet slow on older phones / weak networks.
-                    val levelEntries = kotlinx.coroutines.coroutineScope {
-                        val limiter = kotlinx.coroutines.sync.Semaphore(4)
-                        rawEntries.map { entry -> async {
-                            if (entry.level > 0 || entry.id.isBlank()) {
-                                entry
-                            } else {
-                                limiter.withPermit {
-                                    val profile = ProfilePersistence.loadLevelProfile(
-                                        TargetUser(id=entry.id, uid=entry.id, accountId=entry.id)
-                                    )
-                                    val actualLevel = profile?.let(::zyoraPublicLevel) ?: entry.level
-                                    entry.copy(level=maxOf(entry.level, actualLevel).coerceAtLeast(0))
-                                }
-                            }
-                        } }.map { it.await() }
-                    }
-                    val rawMine=j.optJSONObject("currentUser")?.let(::parse)
-                    // Always refresh the signed-in contributor's canonical level;
-                    // a positive but stale ledger level (e.g. Lv.15) must not mask Lv.16.
-                    val resolvedMine = rawMine?.let { entry ->
-                        if (entry.id.isBlank()) entry else {
-                            val profile = ProfilePersistence.loadLevelProfile(
-                                TargetUser(id=entry.id, uid=entry.id, accountId=entry.id)
-                            )
-                            val actualLevel = profile?.let(::zyoraPublicLevel) ?: entry.level
-                            entry.copy(level=maxOf(entry.level, actualLevel).coerceAtLeast(0))
-                        }
-                    }
+                    // The Room Cup endpoint resolves all contributor levels in one
+                    // MongoDB profile query. Do not fan out one Level API request per
+                    // Lv.0 row (up to 100 requests every 20 seconds on a legacy room).
+                    // A zero is retained only when MongoDB has no saved level for that user.
+                    val levelEntries = rawEntries
+                    val resolvedMine = j.optJSONObject("currentUser")?.let(::parse)
                     levelEntries to resolvedMine
                 }
             } finally { c.disconnect() }

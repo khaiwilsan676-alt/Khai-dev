@@ -587,23 +587,11 @@ private suspend fun loadZyoraLeaderboard(tab: String, period: String): ZyoraLead
                     rank = item.optInt("rank", 0).takeIf { it > 0 } ?: (index + 1)
                 )
             }
-            // Some legacy leaderboard documents still omit level fields entirely.
-            // Resolve only those zero-level rows from the dedicated MongoDB level endpoint.
-            val levelResolvedRows = kotlinx.coroutines.coroutineScope {
-                val limiter = kotlinx.coroutines.sync.Semaphore(4)
-                rows.map { row -> async {
-                    if (row.isRoom || row.level > 0 || row.id.isBlank()) row
-                    else limiter.withPermit {
-                        val profile = runCatching {
-                            ProfilePersistence.loadLevelProfile(
-                                TargetUser(id = row.id, uid = row.id, accountId = row.id)
-                            )
-                        }.getOrNull()
-                        val resolvedLevel = profile?.let(::zyoraPublicLevel) ?: 0
-                        row.copy(level = maxOf(row.level, resolvedLevel))
-                    }
-                } }.map { it.await() }
-            }
+            // The global leaderboard endpoint resolves all user levels from its
+            // single batched MongoDB profile lookup. Per-row Level API fallbacks
+            // multiplied one screen refresh into up to 50 extra HTTP requests and
+            // caused avoidable timeouts/429s on weak networks.
+            val levelResolvedRows = rows
             // Keep the backend's explicit rank positions. If rank 1 is absent from a
             // partial response, never promote rank 2/3 into the missing podium slot.
             val byRank = levelResolvedRows.associateBy { it.rank.takeIf { rank -> rank > 0 } ?: (levelResolvedRows.indexOf(it) + 1) }

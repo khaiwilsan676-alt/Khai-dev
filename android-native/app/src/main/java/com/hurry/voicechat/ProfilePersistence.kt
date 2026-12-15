@@ -186,8 +186,8 @@ internal object ProfilePersistence {
             val result = runCatching {
                 val connection = (URL("$API/api/level/profile?$query").openConnection() as HttpURLConnection).apply {
                     requestMethod = "GET"
-                    connectTimeout = 15000
-                    readTimeout = 45000
+                    connectTimeout = 10000
+                    readTimeout = 20000
                     setRequestProperty("Accept", "application/json")
                     setRequestProperty("Cache-Control", "no-store, no-cache")
                     setRequestProperty("Pragma", "no-cache")
@@ -213,7 +213,7 @@ internal object ProfilePersistence {
             }
             if (result.isSuccess) return@withContext result.getOrNull()
             lastError = result.exceptionOrNull()
-            if (attempt == 0) kotlinx.coroutines.delay(900L)
+            if (attempt == 0) kotlinx.coroutines.delay(650L)
         }
         android.util.Log.w("ZyoraLevel", "Level profile API failed after retry for uid/accountId lookup", lastError)
         null
