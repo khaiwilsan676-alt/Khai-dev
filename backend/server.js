@@ -519,6 +519,35 @@ function roomLevelFromProfile(profile, fallback = 0) {
   return Math.max(level, explicitLevel ?? 0);
 }
 
+function zyoraLevelExpStartAtLevel(level) {
+  const requiredAtLevel = (value) => {
+    if (value === 1) return 20000;
+    if (value === 2) return 50000;
+    if (value === 3) return 80000;
+    if (value === 4) return 120000;
+    if (value === 5) return 200000;
+    if (value === 6) return 260000;
+    if (value === 7) return 320000;
+    if (value === 8) return 400000;
+    if (value === 9) return 520000;
+    if (value === 10) return 650000;
+    if (value <= 20) return 30000000;
+    if (value <= 30) return 80000000;
+    if (value <= 40) return 200000000;
+    if (value <= 50) return 800000000;
+    if (value <= 60) return 1500000000;
+    if (value <= 70) return 3000000000;
+    if (value <= 80) return 10000000000;
+    if (value <= 90) return 500000000000;
+    return 1500000000000;
+  };
+  let total = 0;
+  for (let current = 1; current <= Math.max(0, Math.min(100, Number(level) || 0)); current++) {
+    total += requiredAtLevel(current);
+  }
+  return total;
+}
+
 function getRoomUsers(roomId) {
   const users = roomUsers.get(String(roomId));
   if (!users) return [];
@@ -1199,8 +1228,13 @@ app.get("/api/level/profile", async (req, res) => {
       user.levelExp, user.exp, user.profile?.levelExp, user.profile?.exp,
       user.userData?.levelExp, user.userData?.exp, user.stats?.levelExp, user.stats?.exp
     ].map((value) => Number(value)).filter((value) => Number.isFinite(value) && value >= 0);
-    const levelExp = levelExpCandidates.length ? Math.max(...levelExpCandidates) : null;
+    const storedLevelExp = levelExpCandidates.length ? Math.max(...levelExpCandidates) : null;
     const level = roomLevelFromProfile(user, 0);
+    // Legacy profiles can store EXP earned since their explicit saved level.
+    // Normalize it to the cumulative scale used by the Level progress bar.
+    const levelStartExp = zyoraLevelExpStartAtLevel(level);
+    const levelExp = storedLevelExp === null ? null
+      : storedLevelExp < levelStartExp ? levelStartExp + storedLevelExp : storedLevelExp;
     const publicUser = {
       uid: String(user.uid || user.id || user.appLongId || ""),
       id: String(user.id || user.uid || user.appLongId || ""),
@@ -2068,6 +2102,16 @@ async function applyGiftSpendLevelExp(userId, coinAmount, transferId) {
   if (!Number.isSafeInteger(amount) || amount <= 0 || !key) return;
   const user = await ensureWalletUser(userId);
   const users = db.collection("users");
+  const expCandidates = [
+    user.levelExp, user.exp, user.profile?.levelExp, user.profile?.exp,
+    user.userData?.levelExp, user.userData?.exp, user.stats?.levelExp, user.stats?.exp
+  ].map(value => Number(value)).filter(value => Number.isFinite(value) && value >= 0);
+  const storedExp = expCandidates.length ? Math.max(...expCandidates) : 0;
+  const savedLevel = roomLevelFromProfile(user, 0);
+  const levelStartExp = zyoraLevelExpStartAtLevel(savedLevel);
+  const normalizedExpFloor = storedExp < levelStartExp
+    ? levelStartExp + storedExp
+    : storedExp;
   const result = await users.updateOne(
     { _id: user._id, levelGiftExpTransfers: { $ne: key } },
     [{
@@ -2081,7 +2125,11 @@ async function applyGiftSpendLevelExp(userId, coinAmount, transferId) {
       $set: {
         levelExp: {
           $add: [
-            { $ifNull: ["$levelExp", { $ifNull: ["$exp", 0] }] },
+            { $max: [
+              { $ifNull: ["$levelExp", 0] },
+              { $ifNull: ["$exp", 0] },
+              normalizedExpFloor
+            ] },
             { $floor: { $divide: ["$_levelGiftExpTotal", 600] } }
           ]
         },
