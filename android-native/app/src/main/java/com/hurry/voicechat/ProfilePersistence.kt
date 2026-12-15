@@ -19,7 +19,7 @@ import java.net.URL
 import java.net.URLEncoder
 
 internal object ProfilePersistence {
-    private const val API = "https://zyora-server-emo9.onrender.com"
+    private const val API = "https://zyora-group-voice-chat.onrender.com"
 
     internal suspend fun firebaseIdToken(): String? {
         val user = FirebaseAuth.getInstance().currentUser ?: return null
