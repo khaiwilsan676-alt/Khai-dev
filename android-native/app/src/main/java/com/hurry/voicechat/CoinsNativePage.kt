@@ -1114,6 +1114,7 @@ private fun FirstRechargeSmallCard(
     videoUrl: String? = null,
     valueContent: @Composable () -> Unit
 ) {
+    val context = LocalContext.current
     Box(
         modifier = modifier.height(cardHeight),
         contentAlignment = Alignment.Center
@@ -1138,18 +1139,45 @@ private fun FirstRechargeSmallCard(
                     .fillMaxWidth(),
                 contentAlignment = Alignment.Center
             ) {
-                AsyncImage(
-                    model = iconUrl,
-                    contentDescription = if (videoUrl != null) "$label ($videoUrl)" else label,
-                    modifier = if (isWideBadge) {
+                Box(
+                    modifier = if (videoUrl != null) {
                         Modifier
-                            .fillMaxWidth(0.84f)
-                            .heightIn(max = 28.dp)
+                            .fillMaxSize(0.68f)
+                            .clickable {
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(Intent.ACTION_VIEW).apply {
+                                            setDataAndType(Uri.parse(videoUrl), "video/mp4")
+                                        }
+                                    )
+                                }
+                            }
+                    } else if (isWideBadge) {
+                        Modifier.fillMaxWidth(0.84f).heightIn(max = 28.dp)
                     } else {
                         Modifier.fillMaxSize(0.68f)
                     },
-                    contentScale = ContentScale.Fit
-                )
+                    contentAlignment = Alignment.Center
+                ) {
+                    AsyncImage(
+                        model = iconUrl,
+                        contentDescription = label,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Fit
+                    )
+                    if (videoUrl != null) {
+                        Box(
+                            Modifier.align(Alignment.BottomEnd)
+                                .padding(2.dp)
+                                .size(17.dp)
+                                .clip(RoundedCornerShape(50))
+                                .background(Color(0xCC111827)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("▶", fontSize = 8.sp, color = Color.White, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
             }
 
             Column(
