@@ -47,7 +47,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private const val VISITOR_API = "https://zyora-server-emo9.onrender.com"
+private const val VISITOR_API = "https://zyora-group-voice-chat.onrender.com"
 private const val VISITOR_TTL_MS = 7L * 24L * 60L * 60L * 1000L
 
 private fun visitorValue(v: JSONObject, vararg keys: String): String = keys.asSequence()
@@ -757,7 +757,7 @@ private fun VisitorItemRow(v: VisitorData) {
         ) {
             AsyncImage(
                 model = v.avatar.takeIf { it.isNotBlank() }
-                    ?: "https://zyora-server-emo9.onrender.com/default-avatar.png",
+                    ?: "https://zyora-group-voice-chat.onrender.com/default-avatar.png",
                 contentDescription = "Avatar",
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
