@@ -1,44 +1,26 @@
 {
   "project_info": {
-    "project_number": "164837688319",
-    "project_id": "hawa-a74a6",
-    "storage_bucket": "hawa-a74a6.firebasestorage.app"
+    "project_number": "383006295170",
+    "project_id": "zyora-group-voice-chat",
+    "storage_bucket": "zyora-group-voice-chat.firebasestorage.app"
   },
   "client": [
     {
       "client_info": {
-        "mobilesdk_app_id": "1:164837688319:android:2e58fa563dfb6b21dd9dca",
+        "mobilesdk_app_id": "1:383006295170:android:f6ab95c67f4b52154f609b",
         "android_client_info": {
-          "package_name": "com.hawa.app"
+          "package_name": "com.zyora.app"
         }
       },
-      "oauth_client": [
-        {
-          "client_id": "164837688319-1uqkajbktb07huiamc7mp4dpo1kga0a4.apps.googleusercontent.com",
-          "client_type": 1,
-          "android_info": {
-            "package_name": "com.hawa.app",
-            "certificate_hash": "3c70a8dd449b74f65d74889fa8580cc5ca2eb852"
-          }
-        },
-        {
-          "client_id": "164837688319-uu6uhd20mner48etd4ci6aeu3nuvt8gp.apps.googleusercontent.com",
-          "client_type": 3
-        }
-      ],
+      "oauth_client": [],
       "api_key": [
         {
-          "current_key": "AIzaSyCnTCkTKXHjsWBQmgSqfiJtR5kjZgb5aUY"
+          "current_key": "AIzaSyCTFFYEgjpXeaVosrlRo0Y42moxXXyJKuI"
         }
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": [
-            {
-              "client_id": "164837688319-uu6uhd20mner48etd4ci6aeu3nuvt8gp.apps.googleusercontent.com",
-              "client_type": 3
-            }
-          ]
+          "other_platform_oauth_client": []
         }
       }
     }
