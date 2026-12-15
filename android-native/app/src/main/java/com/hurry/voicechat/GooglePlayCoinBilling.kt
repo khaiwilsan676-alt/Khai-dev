@@ -148,14 +148,14 @@ internal class GooglePlayCoinBilling(
             return
         }
         if (purchase.purchaseState != Purchase.PurchaseState.PURCHASED) return
-        val productId = purchase.products.firstOrNull()
+        val productId = purchase.products.firstOrNull() ?: return
         if (productId !in productIds) {
             onStatus("Unknown Zyora coin product. Contact support before retrying.")
             return
         }
         scope.launch {
             val result = withContext(Dispatchers.IO) {
-                verifyOnServer(userId, productId!!, purchase.purchaseToken)
+                verifyOnServer(userId, productId, purchase.purchaseToken)
             }
             if (result != null && result.optBoolean("success")) {
                 onVerified(result)
