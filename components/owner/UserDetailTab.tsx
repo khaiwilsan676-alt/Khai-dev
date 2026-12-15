@@ -1,7 +1,7 @@
 'use client';
 import React, { useMemo, useState } from 'react';
 import ManageRooms from '@/components/owner/ManageRooms';
-const API = 'https://zyora-server-emo9.onrender.com';
+const API = 'https://zyora-group-voice-chat.onrender.com';
 const val = (...xs: any[]) => xs.find(x => x !== undefined && x !== null && String(x).trim() && String(x).trim() !== 'null') ?? '';
 const ids = (u: any) => [u?.uid,u?.id,u?.appLongId,u?.accountId,u?.accountNumber,u?.displayUserNumber,u?.hurryId,u?._id].map(x=>String(x||'').trim()).filter(Boolean);
 export default function UserDetailTab({users,ownerSessionToken}:{users:any[];ownerSessionToken:string}) {
