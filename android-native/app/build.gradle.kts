@@ -17,6 +17,32 @@ android {
         targetSdk = 35
         versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
         versionName = System.getenv("HURRY_VERSION_NAME") ?: "1.0"
+
+        // The Google Services plugin normally generates this resource from
+        // google-services.json. Some Firebase downloads omit OAuth clients,
+        // which otherwise makes NativeLoginScreen fail Kotlin compilation.
+        val googleServicesFile = file("google-services.json")
+        val hasWebOAuthClient = if (googleServicesFile.exists()) {
+            runCatching {
+                val config = groovy.json.JsonSlurper().parse(googleServicesFile) as Map<*, *>
+                val clients = config["client"] as? List<*> ?: emptyList<Any>()
+                clients.any { client ->
+                    val clientMap = client as? Map<*, *> ?: emptyMap<Any, Any>()
+                    val oauthClients = clientMap["oauth_client"] as? List<*> ?: emptyList<Any>()
+                    oauthClients.any { oauth ->
+                        val oauthMap = oauth as? Map<*, *> ?: emptyMap<Any, Any>()
+                        oauthMap["client_type"].toString() == "3"
+                    }
+                }
+            }.getOrDefault(false)
+        } else false
+        if (!hasWebOAuthClient) {
+            resValue(
+                "string",
+                "default_web_client_id",
+                System.getenv("GOOGLE_WEB_CLIENT_ID") ?: ""
+            )
+        }
     }
     // Force debug APKs to use the same cached certificate reported to Firebase.
     signingConfigs {
