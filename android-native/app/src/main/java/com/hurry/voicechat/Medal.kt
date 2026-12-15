@@ -664,6 +664,7 @@ fun MedalScreen(onBack: () -> Unit) {
             MedalDetailDialog(
                 displayMedal = displayMedal,
                 tierMedals = tierMedals,
+                isObtained = wearableMedals.any { it.id == displayMedal.id || it.video == displayMedal.video },
                 activeTier = activeTier,
                 onSelectTier = { activeTier = it },
                 onDismiss = { selectedMedal = null }
@@ -865,6 +866,7 @@ fun WearBadgeBottomSheet(
 fun MedalDetailDialog(
     displayMedal: MedalItem,
     tierMedals: List<MedalItem>,
+    isObtained: Boolean = false,
     activeTier: Int,
     onSelectTier: (Int) -> Unit,
     onDismiss: () -> Unit
@@ -1108,7 +1110,7 @@ fun MedalDetailDialog(
 
                 Spacer(modifier = Modifier.height(20.dp))
 
-                // "Not Obtained" Grey Pill Button
+                // Show the status only for the currently selected category/tier medal.
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
@@ -1117,7 +1119,7 @@ fun MedalDetailDialog(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "Obtained",
+                        text = if (isObtained) "Obtained" else "Not Obtained",
                         color = Color(0xFFD4D4D8),
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Medium
