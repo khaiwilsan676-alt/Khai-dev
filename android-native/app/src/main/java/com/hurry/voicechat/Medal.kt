@@ -557,7 +557,7 @@ fun MedalScreen(onBack: () -> Unit) {
                                         model = familyCardMedal.video.fullUrl,
                                         contentDescription = "Family",
                                         contentScale = ContentScale.Fit,
-                                        colorFilter = colorlessFilter,
+                                        colorFilter = if (wearableMedals.any { it.video == familyCardMedal.video || it.id == familyCardMedal.id }) null else colorlessFilter,
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .height(108.dp)
@@ -615,7 +615,7 @@ fun MedalScreen(onBack: () -> Unit) {
                                         model = cardMedal.video.fullUrl,
                                         contentDescription = cardMedal.name,
                                         contentScale = ContentScale.Fit,
-                                        colorFilter = colorlessFilter,
+                                        colorFilter = if (wearableMedals.any { it.video == cardMedal.video || it.id == cardMedal.id }) null else colorlessFilter,
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .height(108.dp)
@@ -660,9 +660,8 @@ fun MedalScreen(onBack: () -> Unit) {
     if (showUnequipped) {
         val currentSlotImage = equippedSlots.getOrNull(activeSlotIndex)
         WearBadgeBottomSheet(
-            selectableMedals = wearableMedals.filter { medal ->
-                medal.video == currentSlotImage || equippedSlots.none { it == medal.video }
-            },
+            selectableMedals = wearableMedals,
+            equippedImages = equippedSlots.filterNotNull().toSet(),
             initialSelectedImage = currentSlotImage,
             onSave = { chosenImage ->
                 if (activeSlotIndex in 0 until 10) {
@@ -699,6 +698,7 @@ fun MedalScreen(onBack: () -> Unit) {
 @Composable
 fun WearBadgeBottomSheet(
     selectableMedals: List<MedalItem>,
+    equippedImages: Set<String> = emptySet(),
     initialSelectedImage: String?,
     onSave: (String?) -> Unit,
     onDismiss: () -> Unit
@@ -761,7 +761,7 @@ fun WearBadgeBottomSheet(
                         .fillMaxWidth()
                 ) {
                     items(selectableMedals, key = { it.id }) { medal ->
-                        val isSelected = selectedImage == medal.video
+                        val isSelected = selectedImage == medal.video || medal.video in equippedImages
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1094,7 +1094,7 @@ fun MedalDetailDialog(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "Not Obtained",
+                        text = "Obtained",
                         color = Color(0xFFD4D4D8),
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Medium
