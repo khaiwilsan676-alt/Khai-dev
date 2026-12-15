@@ -818,6 +818,7 @@ private val nativeStoreItems = listOf(
     NativeStoreItem("v7", "Royal Cruiser", "IMG_20261023_125152.png", "Vehicle", 5, 425000, "5D", "alioss_16_2025080802251364763~2.mp4"),
     NativeStoreItem("v8", "Shadow Wing", "IMG_20261023_125210.png", "Vehicle", 5, 525000, "5D", "alioss_16_2025092202291646319~2.mp4"),
     NativeStoreItem("v9", "Galaxy Surfer", "IMG_20261023_125416.png", "Vehicle", 5, 359999, "5D", "alioss_17_2025041211424496804~2.mp4"),
+    NativeStoreItem("v11", "2026 گھوڑے کی سواری", "file_000000003e908211804f4f2b003c42dd.png", "Vehicle", 5, 0, "", video = "VID_20261130_113920_171_bsl.mp4", eventBased = true),
 
     NativeStoreItem("c1", "Hi~ Welcome", "", "Chat Bubble", 5, 0, "", eventBased = true),
     NativeStoreItem("c2", "Royal Trophy", "", "Chat Bubble", 5, 0, "", eventBased = true),
@@ -2218,7 +2219,7 @@ fun StorePage(onBack: () -> Unit = {}, initialView: String = "store", userId: St
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
-                                        text = "Event Based",
+                                        text = if (item.id == "v11") "Event Limited" else "Event Based",
                                         color = Color.White,
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.Bold
@@ -2681,7 +2682,7 @@ fun StorePage(onBack: () -> Unit = {}, initialView: String = "store", userId: St
                                     pause = false,
                                     topFade = topFadeVal,
                                     bottomFade = bottomFadeVal,
-                                    removeGreenScreen = isV1,
+                                    removeGreenScreen = isV1 || item.id == "v11",
                                     mute = item.id == "a8",
                                     loop = item.tab != "Vehicle",
                                     cacheVideo = item.tab == "Vehicle"
