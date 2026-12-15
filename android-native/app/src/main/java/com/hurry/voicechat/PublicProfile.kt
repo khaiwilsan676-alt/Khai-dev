@@ -1406,6 +1406,7 @@ fun PublicProfileScreen(
                     }
                 }
             }
+            }
 
             // 3. Grids Section (Albums, Vehicles, Medals, Frames, Gifts)
             item {
