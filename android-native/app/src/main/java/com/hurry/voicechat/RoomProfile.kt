@@ -399,7 +399,7 @@ fun RoomProfile(
                             if (premiumTag) Triple("IMG_20261027_102250.png", "Premium", 19) else null
                         )
                         val secondRowTags = roomProfileTags.drop(3) +
-                            listOfNotNull(newTagImage?.let { Triple(it.trimStart('/'), "New", 35) })
+                            listOfNotNull(newTagImage?.let { Triple(it.trimStart('/'), "New", 46) })
 
                         Row(
                             modifier = Modifier.padding(top = 10.dp),
@@ -440,17 +440,33 @@ fun RoomProfile(
 
                         if (secondRowTags.isNotEmpty()) {
                             Row(
-                                modifier = Modifier.padding(top = 8.dp),
+                                modifier = Modifier.padding(top = 6.dp),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 secondRowTags.forEach { (image, description, height) ->
-                                    AsyncImage(
-                                        model = image.fullUrl(),
-                                        contentDescription = description,
-                                        contentScale = ContentScale.Fit,
-                                        modifier = Modifier.height(height.dp).widthIn(max = 80.dp)
-                                    )
+                                    if (description == "New") {
+                                        Box(
+                                            modifier = Modifier.height(19.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            AsyncImage(
+                                                model = image.fullUrl(),
+                                                contentDescription = description,
+                                                contentScale = ContentScale.Fit,
+                                                modifier = Modifier
+                                                    .requiredHeight(height.dp)
+                                                    .widthIn(max = 115.dp)
+                                            )
+                                        }
+                                    } else {
+                                        AsyncImage(
+                                            model = image.fullUrl(),
+                                            contentDescription = description,
+                                            contentScale = ContentScale.Fit,
+                                            modifier = Modifier.height(height.dp).widthIn(max = 80.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
