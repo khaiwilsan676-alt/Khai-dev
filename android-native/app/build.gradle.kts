@@ -11,7 +11,7 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.hawa.app"
+        applicationId = "com.hurry.voicechat"
         // Support Android 6.0 (Marshmallow) and newer devices.
         minSdk = 23
         targetSdk = 35
@@ -173,6 +173,8 @@ protobuf {
 }
 
 dependencies {
+    // Google Play Billing for Zyora in-app coin purchases.
+    implementation("com.android.billingclient:billing-ktx:9.2.1")
     implementation("com.google.protobuf:protobuf-javalite:4.29.3")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation(platform("com.google.firebase:firebase-bom:34.4.0"))
