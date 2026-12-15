@@ -1,6 +1,8 @@
 package com.hurry.voicechat
 
+import android.app.Activity
 import android.content.Context
+import android.widget.Toast
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -415,12 +417,45 @@ private fun WalletNativePage(onBack: () -> Unit, initialTab: Int, onChat: (Strin
     var showFirstRechargePopup by remember { mutableStateOf(false) }
     var firstRechargeCompleted by remember(walletUserId) { mutableStateOf(walletCachePrefs.getBoolean("first_recharge_completed_$walletUserId", false)) }
     var showPaymentSheet by remember { mutableStateOf(false) }
-    var showPayUsingSheet by remember { mutableStateOf(false) }
     var selectedPrice by remember { mutableStateOf(100) }
     var selectedPriceDisplay by remember { mutableStateOf<String?>(null) }
     var selectedCoins by remember { mutableStateOf(700_000L) }
     var selectedBonus by remember { mutableStateOf(0L) }
     var showDetails by remember { mutableStateOf<String?>(null) }
+    var billingReadyStatus by remember { mutableStateOf("Connecting to Google Play…") }
+    val coinBilling = remember(walletUserId) {
+        GooglePlayCoinBilling(
+            context = context,
+            userId = walletUserId,
+            onVerified = { result ->
+                scope.launch {
+                    val newBalance = result.optLong("balance", -1L)
+                    if (newBalance >= 0L) {
+                        val newDiamonds = result.optLong("diamonds", diamonds).coerceAtLeast(0L)
+                        withContext(Dispatchers.IO) {
+                            dao.saveUserData(UserDataEntity(balance = newBalance, diamonds = newDiamonds))
+                            recordTransaction(context, walletUserId, "Google Play Coin Purchase", result.optLong("coinsCredited"), "coin")
+                        }
+                        walletCachePrefs.edit()
+                            .putLong("balance_$walletUserId", newBalance)
+                            .putLong("diamonds_$walletUserId", newDiamonds)
+                            .putLong("last_sync_$walletUserId", System.currentTimeMillis())
+                            .apply()
+                        coins = newBalance
+                        diamonds = newDiamonds
+                    }
+                }
+            },
+            onStatus = { message ->
+                billingReadyStatus = message
+                Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+            }
+        )
+    }
+    DisposableEffect(coinBilling) {
+        coinBilling.connect()
+        onDispose { coinBilling.close() }
+    }
 
     LaunchedEffect(walletUserId) {
         if (walletUserId.isBlank()) return@LaunchedEffect
@@ -741,9 +776,9 @@ private fun WalletNativePage(onBack: () -> Unit, initialTab: Int, onChat: (Strin
             )
         }
 
-        if (showPaymentSheet || showPayUsingSheet) {
+        if (showPaymentSheet) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.4f))
-                .clickable { showPaymentSheet = false; showPayUsingSheet = false })
+                .clickable { showPaymentSheet = false })
         }
 
         if (showPaymentSheet) {
@@ -752,38 +787,27 @@ private fun WalletNativePage(onBack: () -> Unit, initialTab: Int, onChat: (Strin
                 coins = selectedCoins + selectedBonus,
                 priceDisplay = selectedPriceDisplay,
                 onClose = { showPaymentSheet = false },
-                onRecharge = { showPaymentSheet = false; showPayUsingSheet = true }
-            )
-        }
-
-        if (showPayUsingSheet) {
-            PaySheet(onClose = { showPayUsingSheet = false },
-                onSelect = { _ ->
-                    scope.launch {
-                        val credit = selectedCoins + selectedBonus
-                        val requestGeneration = walletEventGeneration
-                        val wallet = rechargeCanonicalWallet(walletUserId, selectedPrice)
-                        if (wallet != null && walletEventGeneration == requestGeneration) {
-                            val newBalance = wallet.optLong("balance", -1L)
-                            if (newBalance >= 0L) {
-                                withContext(Dispatchers.IO) {
-                                    dao.saveUserData(UserDataEntity(balance = newBalance, diamonds = diamonds))
-                                    recordTransaction(context, walletUserId, "Recharge", credit, "coin")
-                                }
-                                walletCachePrefs.edit()
-                                    .putLong("balance_$walletUserId", newBalance)
-                                    .putLong("last_sync_$walletUserId", System.currentTimeMillis())
-                                    .apply()
-                                coins = newBalance
-                                if (selectedPrice == 100) {
-                                    firstRechargeCompleted = true
-                                    walletCachePrefs.edit().putBoolean("first_recharge_completed_$walletUserId", true).apply()
-                                }
-                                showPayUsingSheet = false
-                            }
-                        }
+                onRecharge = {
+                    showPaymentSheet = false
+                    val productId = when (selectedPrice) {
+                        100 -> "zyora_coins_100"
+                        299 -> "zyora_coins_299"
+                        499 -> "zyora_coins_499"
+                        600 -> "zyora_coins_600"
+                        800 -> "zyora_coins_800"
+                        1000 -> "zyora_coins_1000"
+                        else -> ""
                     }
-                })
+                    val activity = context as? Activity
+                    if (walletUserId.isBlank()) {
+                        Toast.makeText(context, "Please sign in before purchasing coins.", Toast.LENGTH_LONG).show()
+                    } else if (activity == null || productId.isBlank()) {
+                        Toast.makeText(context, "Google Play purchase is unavailable.", Toast.LENGTH_LONG).show()
+                    } else {
+                        coinBilling.launch(activity, productId)
+                    }
+                }
+            )
         }
     }
 }
