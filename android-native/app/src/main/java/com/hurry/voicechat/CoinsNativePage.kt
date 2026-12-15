@@ -450,7 +450,7 @@ private fun WalletNativePage(onBack: () -> Unit, initialTab: Int, onChat: (Strin
                             .apply()
                         coins = serverBalance
                         diamonds = serverDiamonds
-                        if (verified.optString("productId") == "zyora_coins_100") {
+                        if (verified.optBoolean("firstRechargeBonusGranted")) {
                             firstRechargeCompleted = true
                             walletCachePrefs.edit()
                                 .putBoolean("first_recharge_completed_$walletUserId", true)
