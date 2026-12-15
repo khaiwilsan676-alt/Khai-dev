@@ -1229,16 +1229,16 @@ fun PublicProfileScreen(
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         // Original layout: first two tags stay beside the name; all remaining tags sit below.
-                        val publicProfileTags = listOfNotNull(
+                          val publicProfileTags = listOfNotNull(
                             if (showOfficialHead) Triple("/file_000000005c388246a5d95dba880d7eb9.png", "Official Head", 31) else null,
                             if (showOfficial) Triple("/IMG_20261027_102250.png", "Official", 22) else null,
                             if (showAdmin) Triple("/IMG_20261027_114117.png", "Admin", 22) else null,
                             if (showService) Triple("/IMG_20261027_102207.png", "Service", 22) else null,
                             if (showHost) Triple("/IMG_20261028_154914.png", "Host", 19) else null,
-                            if (showCoinSeller) Triple("/IMG_20261027_105359.png", "Coin Seller", 22) else null,
+                            if (showCoinSeller) Triple("/IMG_20261027_105359.png", "Coin Seller", 21) else null,
                             if (isProfileTagActive("vipTag", targetUser?.vipTag)) Triple("/IMG_20261027_102250.png", "VIP", 22) else null,
                             if (isProfileTagActive("premiumTag", targetUser?.premiumTag)) Triple("/IMG_20261027_102250.png", "Premium", 22) else null,
-                            newTagImage?.let { Triple("/" + it.trimStart('/'), "New", 27) }
+                            newTagImage?.let { Triple("/" + it.trimStart('/'), "New", 35) }
                         )
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -1256,20 +1256,19 @@ fun PublicProfileScreen(
                                 CustomGenderIcon(isFemale = isFemale, modifier = Modifier.size(10.dp))
                             }
                             publicProfileTags.take(2).forEach { (asset, description, height) ->
-                                AsyncImage(
-                                    model = profileAsset(asset),
-                                    contentDescription = description,
-                                    contentScale = ContentScale.Fit,
-                                    modifier = Modifier.height(height.dp).widthIn(max = 80.dp)
-                                )
-                            }
-                        }
-                        publicProfileTags.drop(2).chunked(4).forEach { tagRow ->
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                tagRow.forEach { (asset, description, height) ->
+                                if (description == "New") {
+                                    Box(
+                                        modifier = Modifier.height(22.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        AsyncImage(
+                                            model = profileAsset(asset),
+                                            contentDescription = description,
+                                            contentScale = ContentScale.Fit,
+                                            modifier = Modifier.requiredHeight(height.dp).widthIn(max = 100.dp)
+                                        )
+                                    }
+                                } else {
                                     AsyncImage(
                                         model = profileAsset(asset),
                                         contentDescription = description,
@@ -1279,7 +1278,37 @@ fun PublicProfileScreen(
                                 }
                             }
                         }
-                    }
+                        val extraTags = publicProfileTags.drop(2)
+                        if (extraTags.isNotEmpty()) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                extraTags.forEach { (asset, description, height) ->
+                                    if (description == "New") {
+                                        Box(
+                                            modifier = Modifier.height(22.dp).align(Alignment.CenterVertically),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            AsyncImage(
+                                                model = profileAsset(asset),
+                                                contentDescription = description,
+                                                contentScale = ContentScale.Fit,
+                                                modifier = Modifier.requiredHeight(height.dp).widthIn(max = 100.dp)
+                                            )
+                                        }
+                                    } else {
+                                        AsyncImage(
+                                            model = profileAsset(asset),
+                                            contentDescription = description,
+                                            contentScale = ContentScale.Fit,
+                                            modifier = Modifier.height(height.dp).widthIn(max = 80.dp).align(Alignment.CenterVertically)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
 
                     val ownerImageTag = liveProfileTags?.optString("ownerImageTag", "").orEmpty().takeIf { it.isNotBlank() && (liveProfileTags?.optLong("ownerImageTagExpiresAt", 0L) ?: 0L).let { expiry -> expiry == 0L || expiry > System.currentTimeMillis() } }
                     val ownerImageTagUrl = ownerImageTag?.let { value ->
