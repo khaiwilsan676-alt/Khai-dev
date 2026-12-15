@@ -1717,7 +1717,7 @@ fun NativeChatScreen(
                     horizontalAlignment = Alignment.CenterHorizontally 
                 ) {
                     Text(
-                        name,
+                        livePeerName,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
                         color = Color.Black, 
