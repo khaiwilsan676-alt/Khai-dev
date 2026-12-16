@@ -227,7 +227,7 @@ async function getFirebaseSigningCertificates() {
   if (!response.ok) throw new Error("Firebase signing certificates are temporarily unavailable.");
   const certificates = await response.json();
   const cacheControl = response.headers.get("cache-control") || "";
-  const maxAge = Number(cacheControl.match(/max-age=(\\d+)/i)?.[1] || 3600);
+  const maxAge = Number(cacheControl.match(/max-age=(\d+)/i)?.[1] || 3600);
   firebaseSigningCertificates = certificates;
   firebaseSigningCertificatesExpiresAt = Date.now() + Math.max(60, Math.min(maxAge, 86400)) * 1000;
   return certificates;
@@ -254,13 +254,15 @@ async function verifyFirebaseIdToken(idToken) {
       !Number.isFinite(claims.auth_time) || claims.auth_time > now + 300) {
     throw new Error("Firebase sign-in token could not be verified.");
   }
-  const certificates = await getFirebaseSigningCertificates();
-  const certificate = certificates[header.kid];
+  let certificates = await getFirebaseSigningCertificates();
+  let certificate = certificates[header.kid];
   if (!certificate) {
     firebaseSigningCertificates = null;
     firebaseSigningCertificatesExpiresAt = 0;
-    throw new Error("Firebase signing key has rotated. Please sign in again.");
+    certificates = await getFirebaseSigningCertificates();
+    certificate = certificates[header.kid];
   }
+  if (!certificate) throw new Error("Firebase signing key could not be found.");
   const signedContent = parts[0] + "." + parts[1];
   const verifier = crypto.createVerify("RSA-SHA256");
   verifier.update(signedContent);
