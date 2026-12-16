@@ -28,9 +28,6 @@ jobs:
   build-native-apk:
     name: Compile Native Android app
     runs-on: ubuntu-latest
-    env:
-      APPETIZE_API_TOKEN: ${{ secrets.APPETIZE_API_TOKEN }}
-      APPETIZE_PUBLIC_KEY: ${{ secrets.APPETIZE_PUBLIC_KEY }}
     timeout-minutes: 40
     steps:
       - name: Checkout repository
@@ -168,24 +165,6 @@ jobs:
           echo "Package: com.zyora.app" >> "$GITHUB_STEP_SUMMARY"
           echo "APK signing SHA-1: `$SHA1`" >> "$GITHUB_STEP_SUMMARY"
           echo "Compare this SHA-1 with the Android OAuth client registered in Google Cloud."
-
-      - name: Stream Native APK in browser with Appetize
-        if: ${{ env.APPETIZE_API_TOKEN != '' && github.event_name != 'pull_request' }}
-        id: appetize
-        uses: appetizeio/github-action-appetize@v1.1.0
-        with:
-          apiToken: ${{ env.APPETIZE_API_TOKEN }}
-          publicKey: ${{ env.APPETIZE_PUBLIC_KEY }}
-          appFile: android-native/app/build/outputs/apk/release/app-release.apk
-          platform: android
-          note: Zyora native commit ${{ github.sha }}
-          timeout: '600'
-
-      - name: Publish browser preview link
-        if: ${{ steps.appetize.outputs.publicKey != '' }}
-        run: |
-          echo "## Zyora Native Browser Preview" >> "$GITHUB_STEP_SUMMARY"
-          echo "Open the actual Android app in your browser: https://appetize.io/app/${{ steps.appetize.outputs.publicKey }}" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Publish Native APK release
         if: github.event_name != 'pull_request'
