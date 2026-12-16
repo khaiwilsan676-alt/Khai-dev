@@ -101,13 +101,19 @@ jobs:
       # If an owner upload key is configured, prepare it before either
       # Release variant. Otherwise Gradle uses the stable CI key temporarily.
       - name: Prepare existing release upload keystore
-        if: ${{ secrets.RELEASE_KEYSTORE_BASE64 != '' }}
         env:
           RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
         run: |
+          if [ -z "$RELEASE_KEYSTORE_BASE64" ]; then
+            echo "::error::RELEASE_KEYSTORE_BASE64 secret is missing."
+            exit 1
+          fi
           mkdir -p "$RUNNER_TEMP/zyora-signing"
-          echo "$RELEASE_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/zyora-signing/upload-keystore.jks"
+          printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/zyora-signing/upload-keystore.jks"
           chmod 600 "$RUNNER_TEMP/zyora-signing/upload-keystore.jks"
+          keytool -list -keystore "$RUNNER_TEMP/zyora-signing/upload-keystore.jks" -storepass "$RELEASE_STORE_PASSWORD" -alias "$RELEASE_KEY_ALIAS" >/dev/null
 
       - name: Build actual Native Release APK
         working-directory: android-native
