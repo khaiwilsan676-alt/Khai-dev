@@ -1018,7 +1018,7 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
                         ) {
                             val rank1Img = rank1?.image?.let { leaderboardAvatarUrl(it, raw) }?.takeIf { it.isNotBlank() }
                             if (rank1 != null && rank1Img != null) {
-                                AsyncImage(
+                                FallbackAsyncImage(
                                     model = rank1Img,
                                     contentDescription = "Rank 1 Avatar",
                                     modifier = Modifier
@@ -1085,7 +1085,7 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
                                 Box(modifier = Modifier.fillMaxWidth().height(175.dp), contentAlignment = Alignment.Center) {
                                     val rank2Img = rank2?.image?.let { leaderboardAvatarUrl(it, raw) }?.takeIf { it.isNotBlank() }
                                     if (rank2 != null && rank2Img != null) {
-                                        AsyncImage(
+                                        FallbackAsyncImage(
                                             model = rank2Img,
                                             contentDescription = "Rank 2 Avatar",
                                             modifier = Modifier
@@ -1147,7 +1147,7 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
                                 Box(modifier = Modifier.fillMaxWidth().height(175.dp), contentAlignment = Alignment.Center) {
                                     val rank3Img = rank3?.image?.let { leaderboardAvatarUrl(it, raw) }?.takeIf { it.isNotBlank() }
                                     if (rank3 != null && rank3Img != null) {
-                                        AsyncImage(
+                                        FallbackAsyncImage(
                                             model = rank3Img,
                                             contentDescription = "Rank 3 Avatar",
                                             modifier = Modifier
@@ -1297,7 +1297,7 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
                                             textAlign = TextAlign.Center
                                         )
                                         Spacer(Modifier.width(6.dp))
-                                        AsyncImage(
+                                        FallbackAsyncImage(
                                             model = resolvedAvatarUrl,
                                             contentDescription = "Avatar",
                                             modifier = Modifier
@@ -1390,7 +1390,7 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
                     textAlign = TextAlign.Center
                 )
                 Spacer(Modifier.width(6.dp))
-                AsyncImage(
+                FallbackAsyncImage(
                     model = bottomAvatar,
                     contentDescription = if (tab == "room") "Your room avatar" else "Your avatar",
                     modifier = Modifier
