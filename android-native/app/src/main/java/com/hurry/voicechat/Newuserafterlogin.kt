@@ -27,6 +27,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import com.google.firebase.auth.FirebaseAuth
+import com.google.android.gms.tasks.Tasks
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -34,6 +36,7 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Calendar
+import java.util.concurrent.TimeUnit
 
 private const val NEW_USER_API = "https://zyora-group-voice-chat.onrender.com"
 
@@ -397,9 +400,20 @@ fun Newuserafterlogin(onBack: () -> Unit, onComplete: () -> Unit) {
                                 .put("level", 0).put("levelExp", 0).put("exp", 0)
                             
                             withContext(Dispatchers.IO) {
+                                // The profile-create endpoint requires the Firebase ID token.
+                                // Refresh from the signed-in Firebase user if the saved token is missing/stale.
+                                val firebaseIdToken = prefs.getString("idToken", "").orEmpty().ifBlank {
+                                    FirebaseAuth.getInstance().currentUser?.let { firebaseUser ->
+                                        Tasks.await(firebaseUser.getIdToken(true), 30, TimeUnit.SECONDS).token.orEmpty()
+                                    }.orEmpty()
+                                }.ifBlank {
+                                    throw IllegalStateException("Firebase session expired. Please sign in again.")
+                                }
+                                prefs.edit().putString("idToken", firebaseIdToken).apply()
                                 val conn = (URL("$NEW_USER_API/api/users").openConnection() as HttpURLConnection).apply {
                                     requestMethod = "PUT"; connectTimeout = 30000; readTimeout = 45000; doOutput = true
                                     setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                                    setRequestProperty("Authorization", "Bearer $firebaseIdToken")
                                 }
                                 try {
                                     conn.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
