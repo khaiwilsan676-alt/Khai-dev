@@ -83,25 +83,6 @@ private const val RAW_MSG = "https://raw.githubusercontent.com/khaiwilsan676-alt
  * is added to the inbox. A short process-wide throttle keeps the inbox responsive
  * while still allowing profile photos/names to refresh periodically.
  */
-private object ChatPeerProfileRefreshThrottle {
-    private const val RETRY_WINDOW_MS = 60_000L
-    private val lastAttemptAt = mutableMapOf<String, Long>()
-
-    @Synchronized
-    fun begin(userId: String, peerId: String, now: Long = System.currentTimeMillis()): Boolean {
-        val key = "$userId:$peerId"
-        val previous = lastAttemptAt[key] ?: 0L
-        if (previous > 0L && now - previous in 0 until RETRY_WINDOW_MS) return false
-        lastAttemptAt[key] = now
-        if (lastAttemptAt.size > 2_000) {
-            val cutoff = now - RETRY_WINDOW_MS
-            lastAttemptAt.entries.removeAll { it.value < cutoff }
-        }
-        return true
-    }
-}
-
-
 private fun containsProhibitedChatText(value: String): Boolean {
     val words = value.lowercase(Locale.ROOT)
         .split(Regex("[^\\p{L}\\p{N}]+"))
@@ -235,6 +216,8 @@ private suspend fun fetchLatestChatProfile(peerId: String): JSONObject? = withCo
         connectTimeout = 3500
         readTimeout = 3500
         setRequestProperty("Accept", "application/json")
+        setRequestProperty("Cache-Control", "no-cache, no-store")
+        useCaches = false
     }
     try {
         if (connection.responseCode !in 200..299) return@withContext null
@@ -249,6 +232,19 @@ private suspend fun fetchLatestChatProfile(peerId: String): JSONObject? = withCo
     }
 }
 
+private fun latestChatProfileName(profile: JSONObject): String {
+    val nested = profile.optJSONObject("profile")
+    val userData = profile.optJSONObject("userData")
+    return sequenceOf(profile.optString("name"), profile.optString("displayName"), profile.optString("userName"), profile.optString("nickname"), nested?.optString("name").orEmpty(), nested?.optString("displayName").orEmpty(), userData?.optString("name").orEmpty())
+        .map { it.trim() }.firstOrNull { it.isNotBlank() && it != "null" && it != "undefined" && !it.equals("User", true) }.orEmpty()
+}
+
+private fun latestChatProfileImage(profile: JSONObject): String {
+    val nested = profile.optJSONObject("profile")
+    val userData = profile.optJSONObject("userData")
+    return sequenceOf(profile.optString("image"), profile.optString("dp"), profile.optString("photo"), profile.optString("photoURL"), profile.optString("photoUrl"), profile.optString("avatar"), profile.optString("avatarUrl"), profile.optString("profileImage"), profile.optString("profileImageUrl"), profile.optString("profile_image"), profile.optString("imageUrl"), profile.optString("picture"), nested?.optString("image").orEmpty(), nested?.optString("avatar").orEmpty(), nested?.optString("photo").orEmpty(), userData?.optString("image").orEmpty(), userData?.optString("avatar").orEmpty())
+        .map { it.trim() }.firstOrNull { it.isNotBlank() && it != "null" && it != "undefined" && !it.equals("/default-avatar.png", true) && !it.equals("default-avatar.png", true) }.orEmpty()
+}
 @OptIn(ExperimentalGraphicsApi::class)
 @Composable
 fun rememberVerifiedChatIcon(): ImageVector {
@@ -697,40 +693,33 @@ fun MessageScreen(onChat: (String, String, String) -> Unit, embeddedSheet: Boole
         chats.add(insertAt.coerceAtMost(chats.size), MessagePreview(peerId, resolvedName, resolvedPhoto, lastMessage, time, unread))
     }
 
-    // Refresh cached conversation identities off the main thread. This repairs
-    // older rows whose peerPhoto was saved blank before the user uploaded a DP.
-    LaunchedEffect(currentUserId, savedConversations.size) {
-        if (currentUserId.isNotBlank()) {
-            val peerIds = savedConversations.map { it.optString("peerId") }
-                .filter { it.isNotBlank() && !it.startsWith("hurry_") }.distinct()
-            peerIds.forEach { peerId ->
-                // Only refresh a peer periodically. Without this guard, adding one
-                // conversation caused every older peer profile to be fetched again.
-                if (!ChatPeerProfileRefreshThrottle.begin(currentUserId, peerId)) return@forEach
-                val profile = fetchLatestChatProfile(peerId) ?: return@forEach
-                val latestName = sequenceOf(
-                    profile.optString("name"), profile.optString("displayName"), profile.optString("userName")
-                ).firstOrNull { it.isNotBlank() && it != "null" && it != "User" }.orEmpty()
-                val latestPhoto = sequenceOf(
-                    profile.optString("image"), profile.optString("dp"), profile.optString("photo"),
-                    profile.optString("photoURL"), profile.optString("avatar"), profile.optString("profileImage")
-                ).firstOrNull { it.isNotBlank() && it != "null" && it != "undefined" && it != "/default-avatar.png" }.orEmpty()
+    // Reconcile inbox peers against MongoDB immediately and every 15 seconds.
+    // Profile changes must replace stale rows without the former 60-second throttle.
+    LaunchedEffect(currentUserId) {
+        if (currentUserId.isBlank()) return@LaunchedEffect
+        while (true) {
+            val peerIds = chats.map { it.uid }.filter { it.isNotBlank() && !it.startsWith("hurry_") }.distinct()
+            for (peerId in peerIds) {
+                val profile = fetchLatestChatProfile(peerId) ?: continue
+                val latestName = latestChatProfileName(profile)
+                val latestPhoto = latestChatProfileImage(profile)
                 val index = chats.indexOfFirst { it.uid == peerId }
-                if (index >= 0 && latestPhoto.isNotBlank()) {
-                    val old = chats[index]
-                    val updatedName = latestName.ifBlank { old.name }
-                    chats[index] = old.copy(name = updatedName, image = latestPhoto)
+                if (index < 0) continue
+                val old = chats[index]
+                val updatedName = latestName.ifBlank { old.name }
+                val updatedPhoto = latestPhoto.ifBlank { old.image }
+                if (updatedName != old.name || updatedPhoto != old.image) {
+                    chats[index] = old.copy(name = updatedName, image = updatedPhoto)
                     withContext(Dispatchers.IO) {
-                        val saved = indexDb.loadConversations("conversation_${currentUserId}_")
-                            .firstOrNull { it.optString("peerId") == peerId } ?: JSONObject()
-                        saved.put("peerId", peerId).put("peerName", updatedName).put("peerPhoto", latestPhoto)
+                        val saved = indexDb.loadConversations("conversation_${currentUserId}_").firstOrNull { it.optString("peerId") == peerId } ?: JSONObject()
+                        saved.put("peerId", peerId).put("peerName", updatedName).put("peerPhoto", updatedPhoto)
                         indexDb.saveConversation("conversation_${currentUserId}_$peerId", peerId, saved)
                     }
                 }
             }
+            kotlinx.coroutines.delay(15_000L)
         }
     }
-
     DisposableEffect(currentUserId) {
         if (currentUserId.isBlank()) return@DisposableEffect onDispose { }
         val inboxSocket = IO.socket(SocketIOConfig.BASE_URL, IO.Options().apply {
@@ -945,6 +934,21 @@ fun NativeChatScreen(
         authPrefs.getString("name", "").orEmpty()
     ).firstOrNull { it.isNotBlank() && it != "null" } ?: "Zyora User"
     val currentAccountId = currentAccountIdOverride.ifBlank { authPrefs.getString("accountId", prefs.getString("accountId", currentUserId)).orEmpty() }.ifBlank { currentUserId }
+    var livePeerName by remember(receiverId) { mutableStateOf(name) }
+    var livePeerImage by remember(receiverId) { mutableStateOf(image) }
+    LaunchedEffect(receiverId) {
+        if (receiverId.isBlank() || receiverId.startsWith("hurry_")) return@LaunchedEffect
+        while (true) {
+            val profile = fetchLatestChatProfile(receiverId)
+            if (profile != null) {
+                val latestName = latestChatProfileName(profile)
+                val latestImage = latestChatProfileImage(profile)
+                if (latestName.isNotBlank()) livePeerName = latestName
+                if (latestImage.isNotBlank()) livePeerImage = latestImage
+            }
+            kotlinx.coroutines.delay(15_000L)
+        }
+    }
     var currentLevel by remember(currentAccountId) { mutableIntStateOf(0) }
     LaunchedEffect(currentAccountId, currentUserId) {
         if (currentAccountId.isNotBlank()) {
@@ -1144,7 +1148,7 @@ fun NativeChatScreen(
                         messages.add(true to imageMessage)
                         messageTimestamps.add(sentAt)
                         messageIds.add(messageId)
-                        saveConversationPreview(receiverId, name, image, "📷 Image", sentAt)
+                        saveConversationPreview(receiverId, livePeerName, livePeerImage, "📷 Image", sentAt)
                         socket.emit("private_message", JSONObject()
                             .put("id", messageId)
                             .put("senderId", currentUserId)
@@ -1153,8 +1157,8 @@ fun NativeChatScreen(
                             .put("receiverAccountId", receiverId)
                             .put("senderName", currentName)
                             .put("senderPhoto", currentPhoto)
-                            .put("receiverName", name)
-                            .put("receiverPhoto", image)
+                            .put("receiverName", livePeerName)
+                            .put("receiverPhoto", livePeerImage)
                             .put("text", "📷 Image")
                             .put("type", "image")
                             .put("imageUrl", hostedImageUrl)
@@ -1247,12 +1251,12 @@ fun NativeChatScreen(
                     messages.add(true to localInvite)
                     messageTimestamps.add(sentAt)
                     messageIds.add(messageId)
-                    saveConversationPreview(receiverId, name, image, "Room invitation", sentAt)
+                    saveConversationPreview(receiverId, livePeerName, livePeerImage, "Room invitation", sentAt)
                     directSocket?.emit("private_message", JSONObject()
                         .put("id", messageId).put("senderId", currentUserId).put("senderAccountId", currentAccountId)
                         .put("receiverId", receiverId).put("receiverAccountId", receiverId)
                         .put("senderName", currentName).put("senderPhoto", currentPhoto)
-                        .put("receiverName", name).put("receiverPhoto", image)
+                        .put("receiverName", livePeerName).put("receiverPhoto", livePeerImage)
                         .put("text", "Room invitation").put("type", "room_invitation")
                         .put("roomData", roomData).put("timestamp", sentAt))
                 } else {
@@ -1356,8 +1360,8 @@ fun NativeChatScreen(
                     messageTimestamps.add(payload.optLong("timestamp", System.currentTimeMillis()))
                     messageIds.add(messageId)
                     val peerId = if (mine) receiverId else senderAccountId
-                    val peerName = if (mine) name else payload.optString("senderName", name)
-                    val peerPhoto = if (mine) image else payload.optString("senderPhoto", image)
+                    val peerName = if (mine) livePeerName else payload.optString("senderName", livePeerName)
+                    val peerPhoto = if (mine) livePeerImage else payload.optString("senderPhoto", livePeerImage)
                     val preview = if (isVoice) "🎤 Voice message" else value
                     saveConversationPreview(peerId, peerName, peerPhoto, preview, payload.optLong("timestamp", System.currentTimeMillis()))
                     
@@ -1713,7 +1717,7 @@ fun NativeChatScreen(
                     horizontalAlignment = Alignment.CenterHorizontally 
                 ) {
                     Text(
-                        name,
+                        livePeerName,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
                         color = Color.Black, 
@@ -1798,8 +1802,8 @@ fun NativeChatScreen(
                 ) {
                     // Added user avatar in left corner without border
                     AsyncImage(
-                        model = image, // Peer (samne wale) user ka image
-                        contentDescription = name,
+                        model = livePeerImage, // Latest peer profile DP
+                        contentDescription = livePeerName,
                         modifier = Modifier
                             .size(34.dp)
                             .clip(CircleShape),
@@ -1873,8 +1877,8 @@ fun NativeChatScreen(
                     ) {
                         if (!mine && !isOfficial) {
                             AsyncImage(
-                                model = image,
-                                contentDescription = name,
+                                model = livePeerImage,
+                                contentDescription = livePeerName,
                                 modifier = Modifier.size(28.dp).clip(CircleShape).clickable { onOpenPublicProfile() },
                                 contentScale = ContentScale.Crop
                             )
@@ -1883,8 +1887,8 @@ fun NativeChatScreen(
 
                         if (!mine && isOfficial) {
                             AsyncImage(
-                                model = image,
-                                contentDescription = name,
+                                model = livePeerImage,
+                                contentDescription = livePeerName,
                                 modifier = Modifier
                                     .size(28.dp)
                                     .clip(CircleShape)
@@ -2166,7 +2170,7 @@ fun NativeChatScreen(
                                                     messages.add(true to localVoice)
                                                     messageTimestamps.add(System.currentTimeMillis())
                                                     messageIds.add(messageId)
-                                                    saveConversationPreview(receiverId, name, image, "🎤 Voice message", System.currentTimeMillis())
+                                                    saveConversationPreview(receiverId, livePeerName, livePeerImage, "🎤 Voice message", System.currentTimeMillis())
                                                     val outgoing = JSONObject()
                                                         .put("id", messageId)
                                                         .put("senderId", currentUserId)
@@ -2175,8 +2179,8 @@ fun NativeChatScreen(
                                                     .put("receiverAccountId", receiverId)
                                                         .put("senderName", currentName)
                                                         .put("senderPhoto", currentPhoto)
-                                                        .put("receiverName", name)
-                                                        .put("receiverPhoto", image)
+                                                        .put("receiverName", livePeerName)
+                                                        .put("receiverPhoto", livePeerImage)
                                                         .put("text", "VOICE::$durationSec")
                                                         .put("type", "voice")
                                                         .put("audioMimeType", "audio/mp4")
@@ -2262,8 +2266,8 @@ fun NativeChatScreen(
                                                     .put("receiverAccountId", receiverId)
                                                     .put("senderName", currentName)
                                                     .put("senderPhoto", currentPhoto)
-                                                    .put("receiverName", name)
-                                                    .put("receiverPhoto", image)
+                                                    .put("receiverName", livePeerName)
+                                                    .put("receiverPhoto", livePeerImage)
                                                     .put("text", outgoingText)
                                                     .put("type", "message")
                                                     .put("timestamp", sentAt)
@@ -2272,7 +2276,7 @@ fun NativeChatScreen(
                                                 messages.add(true to outgoingText)
                                                 messageTimestamps.add(sentAt)
                                                 messageIds.add(outgoingId)
-                                                saveConversationPreview(receiverId, name, image, outgoingText, sentAt)
+                                                saveConversationPreview(receiverId, livePeerName, livePeerImage, outgoingText, sentAt)
                                                 text = ""
                                                 replyText = null
                                                 if (!isOfficial && receiverId.isNotBlank() && currentUserId.isNotBlank()) {
@@ -2315,7 +2319,7 @@ fun NativeChatScreen(
                     messages.add(true to value)
                     messageTimestamps.add(payload.optLong("timestamp", System.currentTimeMillis()))
                     messageIds.add(id)
-                    saveConversationPreview(receiverId, name, image, payload.optString("previewText").ifBlank { value }, payload.optLong("timestamp", System.currentTimeMillis()))
+                    saveConversationPreview(receiverId, livePeerName, livePeerImage, payload.optString("previewText").ifBlank { value }, payload.optLong("timestamp", System.currentTimeMillis()))
                 }
             }
         }
@@ -2386,8 +2390,8 @@ fun NativeChatScreen(
 
     if (showReportPage) {
         UserReport(
-            targetName = name,
-            targetImage = image,
+            targetName = livePeerName,
+            targetImage = livePeerImage,
             targetId = receiverId,
             onDismiss = { showReportPage = false }
         )
