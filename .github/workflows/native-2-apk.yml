@@ -141,6 +141,14 @@ jobs:
           RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
         run: gradle bundleRelease --no-daemon --stacktrace --max-workers=2
 
+      - name: Upload native debug symbols for Play Console
+        uses: actions/upload-artifact@v4
+        with:
+          name: zyora-native-debug-symbols
+          path: android-native/app/build/outputs/native-debug-symbols/release/native-debug-symbols.zip
+          if-no-files-found: warn
+          retention-days: 30
+
       - name: Upload signed Release AAB
         uses: actions/upload-artifact@v4
         with:
