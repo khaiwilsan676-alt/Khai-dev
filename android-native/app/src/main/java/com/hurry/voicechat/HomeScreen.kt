@@ -151,6 +151,11 @@ private object NativeRoomMemoryCache {
     val manualRefresh = Channel<Unit>(Channel.CONFLATED)
 }
 
+// Request an immediate server reconciliation after a room is created or its settings are saved.
+internal fun requestHomeRoomRefresh() {
+    NativeRoomMemoryCache.manualRefresh.trySend(Unit)
+}
+
 // Process-wide avatar cache keeps daily leaderboard cards warm across tab navigation.
 private object NativeLeaderboardAvatarCache {
     val avatars = mutableStateMapOf<String, List<String>>()
