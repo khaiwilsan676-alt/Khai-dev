@@ -69,7 +69,14 @@ android {
         }
         getByName("release") {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("release")
+            // Prefer the separately configured upload key when present. Until
+            // the owner supplies one, use the stable CI debug keystore only as
+            // a temporary signing key for Release-variant testing.
+            signingConfig = if (System.getenv("RELEASE_STORE_FILE").isNullOrBlank()) {
+                signingConfigs.getByName("debug")
+            } else {
+                signingConfigs.getByName("release")
+            }
         }
     }
     buildFeatures {
