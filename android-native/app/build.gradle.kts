@@ -69,6 +69,11 @@ android {
         }
         getByName("release") {
             isMinifyEnabled = false
+            // Keep R8 disabled for this testing build; no mapping.txt is expected.
+            // Include native symbol tables so Play Console can symbolicate native crashes.
+            ndk {
+                debugSymbolLevel = "SYMBOL_TABLE"
+            }
             // Prefer the separately configured upload key when present. Until
             // the owner supplies one, use the stable CI debug keystore only as
             // a temporary signing key for Release-variant testing.
