@@ -215,7 +215,7 @@ fun NativeLoginScreen(onLoginSuccess: () -> Unit) {
                     } else if (isCancelError(t)) {
                         triggerCancelPill()
                     } else {
-                        error = authErrorText(t.message ?: "Google sign-in failed. Please try again.")
+                        error = authErrorText(authErrorDetails(t).ifBlank { "Google sign-in failed. Please try again." })
                     }
                 } finally {
                     googleLoading = false
@@ -299,7 +299,7 @@ fun NativeLoginScreen(onLoginSuccess: () -> Unit) {
                     cachedDeviceBanned = true
                     triggerBanPill()
                 } else {
-                    error = authErrorText(t.message ?: "Google sign-in failed. Please try again.")
+                    error = authErrorText(authErrorDetails(t).ifBlank { "Google sign-in failed. Please try again." })
                 }
             } finally {
                 googleLoading = false
@@ -392,13 +392,13 @@ fun NativeLoginScreen(onLoginSuccess: () -> Unit) {
                             registeredDeviceMethod = "Email/Password"
                             showDeviceRegisteredDialog = true
                         } else {
-                            error = authErrorText(t.message ?: "This email is already registered. Please log in.")
+                            error = authErrorText(authErrorDetails(t).ifBlank { "This email is already registered. Please log in." })
                         }
                     }.onFailure {
-                        error = authErrorText(t.message ?: "This email is already registered. Please log in.")
+                        error = authErrorText(authErrorDetails(t).ifBlank { "This email is already registered. Please log in." })
                     }
                 } else {
-                    error = authErrorText(t.message ?: "Authentication failed. Please try again.")
+                    error = authErrorText(authErrorDetails(t).ifBlank { "Authentication failed. Please try again." })
                 }
             } finally {
                 loading = false
@@ -443,7 +443,7 @@ fun NativeLoginScreen(onLoginSuccess: () -> Unit) {
                     FirebaseAuth.getInstance().signOut()
                     triggerBanPill()
                 } else {
-                    error = authErrorText(t.message ?: "Authentication failed. Please try again.")
+                    error = authErrorText(authErrorDetails(t).ifBlank { "Authentication failed. Please try again." })
                 }
             } finally {
                 loading = false
@@ -2026,6 +2026,25 @@ private fun syncHurryUser(
                 if (serverReason.isNotBlank()) ": $serverReason" else ". Please try again."
         )
     }
+}
+
+private fun authErrorDetails(error: Throwable): String {
+    // Tasks.await wraps Firebase failures in ExecutionException. Unwrap the
+    // original FirebaseAuthException so Play-installed builds expose the
+    // actual server error code instead of a generic wrapper message.
+    var cause: Throwable = error
+    val seen = HashSet<Throwable>()
+    while (cause.cause != null && seen.add(cause)) {
+        cause = cause.cause!!
+    }
+    val firebaseError = generateSequence(error) { it.cause }
+        .filterIsInstance<com.google.firebase.auth.FirebaseAuthException>()
+        .firstOrNull()
+    val code = firebaseError?.errorCode?.takeIf { it.isNotBlank() }
+    val message = cause.message?.takeIf { it.isNotBlank() }
+        ?: firebaseError?.message?.takeIf { it.isNotBlank() }
+        ?: error.message.orEmpty()
+    return if (code != null) "$code: $message" else message
 }
 
 private fun authErrorText(raw: String): String = when {
