@@ -116,6 +116,44 @@ jobs:
           GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
         run: gradle bundleDebug --no-daemon --stacktrace --max-workers=2
 
+      # Build a Play-uploadable AAB only when the existing upload keystore
+      # has been configured as repository Actions secrets.
+      - name: Prepare existing release upload keystore
+        if: ${{ secrets.RELEASE_KEYSTORE_BASE64 != '' }}
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/zyora-signing"
+          echo "$RELEASE_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/zyora-signing/upload-keystore.jks"
+          chmod 600 "$RUNNER_TEMP/zyora-signing/upload-keystore.jks"
+
+      - name: Build signed Release Android App Bundle
+        if: ${{ secrets.RELEASE_KEYSTORE_BASE64 != '' }}
+        working-directory: android-native
+        env:
+          GITHUB_RUN_NUMBER: ${{ github.run_number }}
+          HURRY_VERSION_NAME: "1.0.${{ github.run_number }}"
+          FIREBASE_API_KEY: ${{ secrets.NEXT_PUBLIC_FIREBASE_API_KEY }}
+          GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
+          RELEASE_STORE_FILE: ${{ runner.temp }}/zyora-signing/upload-keystore.jks
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          test -n "$RELEASE_STORE_PASSWORD" || { echo "::error::RELEASE_STORE_PASSWORD secret is missing"; exit 1; }
+          test -n "$RELEASE_KEY_ALIAS" || { echo "::error::RELEASE_KEY_ALIAS secret is missing"; exit 1; }
+          test -n "$RELEASE_KEY_PASSWORD" || { echo "::error::RELEASE_KEY_PASSWORD secret is missing"; exit 1; }
+          gradle bundleRelease --no-daemon --stacktrace --max-workers=2
+
+      - name: Upload signed Release AAB
+        if: ${{ secrets.RELEASE_KEYSTORE_BASE64 != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: zyora-native-release-aab
+          path: android-native/app/build/outputs/bundle/release/*.aab
+          if-no-files-found: error
+          retention-days: 30
+
       - name: Report APK signing certificate fingerprint for Google OAuth
         if: ${{ success() }}
         run: |
