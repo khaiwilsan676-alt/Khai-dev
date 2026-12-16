@@ -329,15 +329,23 @@ fun NativeLoginScreen(onLoginSuccess: () -> Unit) {
                     val signedInUser = try {
                         backendEmailAuth(context, trimmedEmail, password, false)
                     } catch (authError: Throwable) {
-                        val missingAccount = authError is FirebaseAuthInvalidUserException ||
-                            authError.message.orEmpty().let { message ->
-                                message.contains("user-not-found", ignoreCase = true) ||
-                                    message.contains("no user record", ignoreCase = true) ||
-                                    message.contains("EMAIL_NOT_FOUND", ignoreCase = true)
-                            }
-                        if (!missingAccount) throw authError
+                        val authMessage = authError.message.orEmpty()
+                        // Firebase email-enumeration protection can return
+                        // ERROR_INVALID_CREDENTIAL when this email has no account.
+                        val accountMayBeMissing =
+                            authError is FirebaseAuthInvalidUserException ||
+                            authMessage.contains("user-not-found", ignoreCase = true) ||
+                            authMessage.contains("no user record", ignoreCase = true) ||
+                            authMessage.contains("EMAIL_NOT_FOUND", ignoreCase = true) ||
+                            authMessage.contains("ERROR_INVALID_CREDENTIAL", ignoreCase = true) ||
+                            authMessage.contains("INVALID_CREDENTIAL", ignoreCase = true)
+                        if (!accountMayBeMissing) throw authError
+
+                        // Attempt signup. Existing emails are rejected by Firebase;
+                        // they are never silently replaced or given a new account.
+                        val createdUser = backendEmailAuth(context, trimmedEmail, password, true)
                         accountCreated = true
-                        backendEmailAuth(context, trimmedEmail, password, true)
+                        createdUser
                     }
                     val (lock, profile) = coroutineScope {
                         val lockDeferred = async {
