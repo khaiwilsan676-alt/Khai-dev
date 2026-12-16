@@ -287,7 +287,8 @@ fun NativeLoginScreen(onLoginSuccess: () -> Unit) {
             } catch (t: Throwable) {
                 if (isCancelError(t)) {
                     triggerCancelPill()
-                } else if (t is androidx.credentials.exceptions.NoCredentialException) {
+                } else if (t is androidx.credentials.exceptions.NoCredentialException ||
+                    t is androidx.credentials.exceptions.GetCredentialProviderConfigurationException) {
                     launchingLegacy = true
                     val options = GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
                         .requestIdToken(context.getString(R.string.default_web_client_id))
