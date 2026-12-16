@@ -14,7 +14,7 @@ android {
         applicationId = "com.zyora.app"
         // Google Play automatic protection requires Android 7.0 (API 24) or newer.
         minSdk = 24
-        targetSdk = 35
+        targetSdk = 36
         versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
         versionName = System.getenv("HURRY_VERSION_NAME") ?: "1.0"
 
