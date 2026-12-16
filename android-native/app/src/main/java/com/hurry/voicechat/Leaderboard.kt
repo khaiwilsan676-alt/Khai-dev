@@ -24,10 +24,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import coil3.ImageLoader
-import coil3.disk.DiskCache
-import coil3.memory.MemoryCache
-import okio.Path.Companion.toOkioPath
 import coil3.compose.AsyncImage
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.verticalScroll
@@ -435,30 +431,16 @@ private fun leaderboardAvatarUrl(image: String, raw: String): String =
     image.trim().let { original ->
         val value = original.replace(
             Regex("^https?://zyora-server(?:-[a-z0-9]+)?\\.onrender\\.com", RegexOption.IGNORE_CASE),
-            "https://zyora-group-voice-chat.onrender.com"
+            SocketIOConfig.BASE_URL.trimEnd('/')
         )
         when {
-            value.isBlank() -> ""
+            value.isBlank() || value.equals("null", true) || value.equals("undefined", true) -> ""
+            value.startsWith("data:", true) || value.startsWith("content:", true) || value.startsWith("file:", true) -> value
             value.startsWith("http://", true) || value.startsWith("https://", true) -> value
+            value.startsWith("/") -> SocketIOConfig.BASE_URL.trimEnd('/') + value
             else -> raw + value.removePrefix("/")
         }
     }
-
-@Composable
-private fun rememberLeaderboardAvatarImageLoader(): ImageLoader {
-    val context = LocalContext.current.applicationContext
-    return remember(context) {
-        ImageLoader.Builder(context)
-            .memoryCache { MemoryCache.Builder().maxSizePercent(context, 0.20).build() }
-            .diskCache {
-                DiskCache.Builder()
-                    .directory(context.cacheDir.resolve("zyora_leaderboard_avatar_cache").toOkioPath())
-                    .maxSizeBytes(64L * 1024L * 1024L)
-                    .build()
-            }
-            .build()
-    }
-}
 
 private data class ZyoraRank(
     val id: String, val name: String, val image: String, val coins: Long,
@@ -726,7 +708,6 @@ private fun leaderboardFlag(country: String): String = when (country.trim().lowe
 @Composable
 fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(RoomUser)->Unit = {}) {
     val context = LocalContext.current
-    val avatarImageLoader = rememberLeaderboardAvatarImageLoader()
     var tab by remember { mutableStateOf(initialTab) }
     var period by remember { mutableStateOf("daily") }
     var liveRefreshSignal by remember { mutableIntStateOf(0) }
@@ -1045,7 +1026,6 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
                                         .size(100.dp)
                                         .clip(RoundedCornerShape(50)),
                                     contentScale = ContentScale.Crop,
-                                    imageLoader = avatarImageLoader
                                 )
                             } else {
                                 DefaultUserAvatarIcon(
@@ -1113,7 +1093,6 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
                                                 .size(65.dp)
                                                 .clip(RoundedCornerShape(50)),
                                             contentScale = ContentScale.Crop,
-                                            imageLoader = avatarImageLoader
                                         )
                                     } else {
                                         DefaultUserAvatarIcon(
@@ -1176,7 +1155,6 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
                                                 .size(65.dp) 
                                                 .clip(RoundedCornerShape(50)),
                                             contentScale = ContentScale.Crop,
-                                            imageLoader = avatarImageLoader
                                         )
                                     } else {
                                         DefaultUserAvatarIcon(
@@ -1304,7 +1282,7 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
                                 remainingUsers.forEachIndexed { index, user ->
                                     val i = index
                                     val resolvedAvatarUrl = leaderboardAvatarUrl(user.image, raw)
-                                        .ifBlank { raw + "default_avatar.png" }
+                                        
 
                                     Row(
                                         Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 14.dp).clickable(enabled = tab != "room") { onOpenProfile(RoomUser(id = user.id, uid = user.id, accountId = user.id, name = user.name, image = user.image, gender = user.gender, country = user.country)) },
@@ -1327,7 +1305,6 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
                                                 .clip(RoundedCornerShape(50))
                                                 .border(1.5.dp, Color(0x33FFFFFF), RoundedCornerShape(50)),
                                             contentScale = ContentScale.Crop,
-                                            imageLoader = avatarImageLoader
                                         )
                                         Spacer(Modifier.width(12.dp))
                                         Column(Modifier.weight(1f)) {
@@ -1420,7 +1397,6 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
                         .size(46.dp)
                         .clip(RoundedCornerShape(50)),
                     contentScale = ContentScale.Crop,
-                    imageLoader = avatarImageLoader
                 )
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
