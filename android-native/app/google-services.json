@@ -12,7 +12,20 @@
           "package_name": "com.zyora.app"
         }
       },
-      "oauth_client": [],
+      "oauth_client": [
+        {
+          "client_id": "383006295170-hfukmnp6qvini8a3egoji3rgv2ibemc9.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.zyora.app",
+            "certificate_hash": "677b0064c7293e0fb99b51e67a7f2576aed54997"
+          }
+        },
+        {
+          "client_id": "383006295170-1g3pb1v89vvqbicvv9u02sahh10kak9n.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
       "api_key": [
         {
           "current_key": "AIzaSyCTFFYEgjpXeaVosrlRo0Y42moxXXyJKuI"
@@ -20,7 +33,12 @@
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": []
+          "other_platform_oauth_client": [
+            {
+              "client_id": "383006295170-1g3pb1v89vvqbicvv9u02sahh10kak9n.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
         }
       }
     }
