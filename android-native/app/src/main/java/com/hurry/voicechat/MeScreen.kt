@@ -337,6 +337,9 @@ fun MeScreen(onOpen: (String) -> Unit = {}, onPublicProfile: (RoomProfileUser) -
         val snapshot = withContext(Dispatchers.IO) {
             runCatching { ProfilePersistence.loadLevelProfile(target) }.getOrNull()
         } ?: return@LaunchedEffect
+        // Missing level fields are not an authoritative Lv.0. Preserve the
+        // last saved level until this account has a real level snapshot.
+        if (!snapshot.optBoolean("levelDataPresent", true)) return@LaunchedEffect
         val level = zyoraPublicLevel(snapshot).coerceIn(0, 100)
         val exp = zyoraLevelExp(snapshot).coerceAtLeast(0L)
         authoritativeLevel = level
@@ -849,7 +852,8 @@ private fun MeMenuIcon(type: MeIconType) {
                             model = RAW_ME + zyoraLevelTierBadge(level),
                             contentDescription = "Level $level badge",
                             modifier = Modifier.height(25.dp),
-                            contentScale = ContentScale.Fit
+                            contentScale = ContentScale.Fit,
+                            colorFilter = zyoraLevelColorFilter(level)
                         )
                         Text(
                             text = "Lv.$level",
