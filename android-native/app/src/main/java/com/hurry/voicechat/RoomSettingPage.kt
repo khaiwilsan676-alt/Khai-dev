@@ -407,6 +407,7 @@ fun RoomSettingPage(
                 permanent
             }.onSuccess { permanent ->
                 state = permanent
+                requestHomeRoomRefresh()
                 // For image changes, publish only after URLs are permanent. For scalar
                 // changes, the optimistic callback already updated the room and sockets.
                 if (!canApplyOptimistically) onSave(permanent)
