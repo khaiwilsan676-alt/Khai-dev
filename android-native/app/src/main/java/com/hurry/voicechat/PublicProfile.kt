@@ -847,16 +847,39 @@ fun PublicProfileScreen(
         } else ""
         
         remote?.let { latest ->
-            val remoteName = sequenceOf("name", "displayName", "userName", "nickname").map { latest.optString(it, "").trim() }.firstOrNull { it.isNotBlank() && it != "null" && !it.equals("User", ignoreCase = true) }
-            val remoteAvatar = sequenceOf("image", "dp", "photo", "photoURL", "photoUrl", "avatar", "avatarUrl", "profileImage", "profileImageUrl", "profile_image", "imageUrl", "picture").map { latest.optString(it, "").trim() }.firstOrNull { it.isNotBlank() && it != "null" && it != "undefined" }
-            if (!remoteName.isNullOrBlank() && (merged.optString("name").isBlank() || merged.optString("name") == "null" || merged.optString("name").equals("User", ignoreCase = true))) {
+            val remoteName = sequenceOf("name", "displayName", "userName", "username", "nickname", "nickName")
+                .map { latest.optString(it, "").trim() }
+                .firstOrNull { it.isNotBlank() && it != "null" && !it.equals("User", ignoreCase = true) }
+            val remoteProfile = latest.optJSONObject("profile")
+            val remoteUserData = latest.optJSONObject("userData")
+            val remoteAvatar = sequenceOf(
+                "image", "dp", "avatar", "avatarUrl", "photoURL", "photoUrl", "photo",
+                "profileImage", "profileImageUrl", "profile_image", "imageUrl", "picture", "headImg"
+            ).map { latest.optString(it, "").trim() }
+                .plus(sequenceOf("image", "dp", "avatar", "avatarUrl", "photoURL", "photo")
+                    .map { remoteProfile?.optString(it, "").orEmpty().trim() })
+                .plus(sequenceOf("image", "dp", "avatar", "avatarUrl", "photoURL", "photo")
+                    .map { remoteUserData?.optString(it, "").orEmpty().trim() })
+                .firstOrNull {
+                    it.isNotBlank() && it != "null" && it != "undefined" &&
+                        !it.equals("/default-avatar.png", ignoreCase = true) &&
+                        !it.equals("default-avatar.png", ignoreCase = true)
+                }
+                ?.replace(Regex("^https?://zyora-server(?:-[a-z0-9]+)?\\.onrender\\.com", RegexOption.IGNORE_CASE),
+                    "https://zyora-group-voice-chat.onrender.com")
+            // MongoDB is authoritative: never let a stale local profile snapshot
+            // keep showing an older name or DP after the server has a newer value.
+            if (!remoteName.isNullOrBlank()) {
                 merged.put("name", remoteName)
                 merged.put("displayName", remoteName)
                 merged.put("userName", remoteName)
             }
-            if (!remoteAvatar.isNullOrBlank() && (merged.optString("image").isBlank() || merged.optString("image") == "null" || merged.optString("image") == "undefined")) {
+            if (!remoteAvatar.isNullOrBlank()) {
                 merged.put("image", remoteAvatar)
+                merged.put("dp", remoteAvatar)
+                merged.put("avatar", remoteAvatar)
                 merged.put("photo", remoteAvatar)
+                merged.put("photoURL", remoteAvatar)
             }
             val keysToSync = listOf("coverPhotos", "coverPhoto", "albumImages", "bio", "age", "gender", "country", "countryName", "countryCode", "country_code", "nationality", "location", "officialHeadTag", "officialTag", "adminTag", "serviceTag", "csTag", "hostTag", "isHost", "coinSellerTag", "coinSeller", "sellerTag", "vipId", "vipIdDays", "vipIdAssignedAt", "vipIdExpiresAt", "vipIdBadge", "vipIdBadgeType", "ownerImageTag", "ownerImageTagExpiresAt", "familyRewardTagImage", "familyRewardTagExpiresAt", "familyRewardTagRank", "familyRewardTagWeekStart", "familyCreated", "familyName", "familyImage", "familyCreatorId", "familyCode", "familyId", "familyAnnouncement", "levelExp", "exp")
             keysToSync.forEach { key ->
