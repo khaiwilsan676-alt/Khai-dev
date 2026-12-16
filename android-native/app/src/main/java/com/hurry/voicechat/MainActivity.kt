@@ -861,7 +861,7 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
                                             .apply()
                                         mineCreatedRoom = it
                                         roomCreateScope.launch {
-                                            withContext(Dispatchers.IO) {
+                                            val roomSaved = withContext(Dispatchers.IO) {
                                                 runCatching {
                                                     val payload = JSONObject()
                                                         .put("accountId", it.accountId)
@@ -876,7 +876,7 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
                                                         .put("message", it.name + "'s Room Notice")
                                                         .put("theme", "default")
                                                     val idToken = ProfilePersistence.firebaseIdToken() ?: error("Please sign in again.")
-                                                    val connection = (URL("https://zyora-group-voice-chat.onrender.com/api/rooms").openConnection() as HttpURLConnection).apply {
+                                                    val connection = (URL("${SocketIOConfig.BASE_URL}/api/rooms").openConnection() as HttpURLConnection).apply {
                                                         requestMethod = "PUT"
                                                         connectTimeout = 10000
                                                         readTimeout = 10000
@@ -884,11 +884,20 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
                                                         setRequestProperty("Content-Type", "application/json")
                                                         setRequestProperty("Authorization", "Bearer $idToken")
                                                     }
-                                                    connection.outputStream.use { output -> output.write(payload.toString().toByteArray(Charsets.UTF_8)) }
-                                                    runCatching { connection.inputStream.close() }
-                                                    connection.disconnect()
-                                                }
+                                                    try {
+                                                        connection.outputStream.use { output -> output.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+                                                        val code = connection.responseCode
+                                                        if (code !in 200..299) {
+                                                            val detail = connection.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                                                            error("Room create failed: HTTP $code ${detail.take(160)}")
+                                                        }
+                                                        true
+                                                    } finally {
+                                                        connection.disconnect()
+                                                    }
+                                                }.getOrDefault(false)
                                             }
+                                            if (roomSaved) requestHomeRoomRefresh()
                                         }
                                     }
                                     // A newly created room is entered immediately; include this entry in Recent too.
