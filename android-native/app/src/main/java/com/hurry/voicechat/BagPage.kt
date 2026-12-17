@@ -60,7 +60,7 @@ fun BagPage(onBack: () -> Unit = {}) {
             val result = runCatching {
                 withContext(Dispatchers.IO) {
                     val encoded = URLEncoder.encode(userId, "UTF-8")
-                    val connection = (URL("https://zyora-server-emo9.onrender.com/api/store/inventory/$encoded").openConnection() as HttpURLConnection).apply {
+                    val connection = (URL("https://zyora-group-voice-chat.onrender.com/api/store/inventory/$encoded").openConnection() as HttpURLConnection).apply {
                         connectTimeout = 12000
                         readTimeout = 20000
                         useCaches = false
