@@ -2867,6 +2867,62 @@ app.post("/api/seller/transfer", async (req, res) => {
 
 // Owner Master Wallet: credit a user's canonical wallet once, then notify through Zyora System.
 
+app.get("/api/seller/leaderboard", async (req, res) => {
+  try {
+    if (!db) return res.status(503).json({ error: "Seller leaderboard unavailable" });
+    const period = String(req.query.period || "daily").toLowerCase();
+    if (!["daily", "weekly", "monthly"].includes(period)) {
+      return res.status(400).json({ error: "Invalid leaderboard period" });
+    }
+    const now = new Date();
+    const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+    if (period === "weekly") {
+      const daysSinceMonday = (start.getUTCDay() + 6) % 7;
+      start.setUTCDate(start.getUTCDate() - daysSinceMonday);
+    } else if (period === "monthly") {
+      start.setUTCDate(1);
+    }
+    const rows = await db.collection("sellerCoinTransfers").aggregate([
+      {
+        $match: {
+          status: "completed",
+          senderId: { $nin: ["", "hurry_system_official"] },
+          createdAt: { $gte: start.getTime(), $lt: now.getTime() }
+        }
+      },
+      { $sort: { createdAt: -1 } },
+      {
+        $group: {
+          _id: "$senderId",
+          accountId: { $first: "$senderAccountId" },
+          name: { $first: "$senderName" },
+          avatar: { $first: "$senderAvatar" },
+          coins: { $sum: "$amount" },
+          transferCount: { $sum: 1 }
+        }
+      },
+      { $sort: { coins: -1, _id: 1 } },
+      { $limit: 100 },
+      {
+        $project: {
+          _id: 0,
+          userId: "$_id",
+          accountId: 1,
+          name: 1,
+          avatar: 1,
+          coins: 1,
+          transferCount: 1
+        }
+      }
+    ]).toArray();
+    res.set("Cache-Control", "no-store");
+    return res.json({ period, rows, updatedAt: Date.now() });
+  } catch (error) {
+    console.error("GET /api/seller/leaderboard error:", error.message);
+    return res.status(503).json({ error: "Could not load seller leaderboard" });
+  }
+});
+
 app.get("/api/seller/transfers", async (req, res) => {
   try {
     if (!db) return res.status(503).json({ error: "Transfer history unavailable" });
