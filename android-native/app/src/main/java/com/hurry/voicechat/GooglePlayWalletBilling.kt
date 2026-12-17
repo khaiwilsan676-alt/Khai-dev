@@ -200,6 +200,8 @@ class GooglePlayWalletBilling(
     }
 
     private fun postStatus(message: String) {
+        // A successful Play connection is a silent background state, not a user-facing popup.
+        if (message.equals("Google Play ready", ignoreCase = true)) return
         main.post { onStatus(message) }
     }
 
