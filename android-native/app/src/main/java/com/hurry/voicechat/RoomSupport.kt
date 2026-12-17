@@ -158,7 +158,7 @@ private suspend fun roomSupportToken():String {
 }
 private suspend fun roomSupportRequest(method:String,token:String,body:JSONObject?=null):JSONObject=withContext(Dispatchers.IO){
  val endpoint=if(method=="GET")"me" else "partner"
- val c=(URL("https://zyora-group-voice-chat.onrender.com/api/room-support/"+endpoint).openConnection() as HttpURLConnection).apply{requestMethod=method;connectTimeout=15000;readTimeout=30000;useCaches=false;setRequestProperty("Authorization","Bearer "+token);setRequestProperty("Accept","application/json");setRequestProperty("Cache-Control","no-cache, no-store");setRequestProperty("Pragma","no-cache");if(body!=null){doOutput=true;setRequestProperty("Content-Type","application/json; charset=utf-8")}}
+ val c=(URL("https://zyora-server-emo9.onrender.com/api/room-support/"+endpoint).openConnection() as HttpURLConnection).apply{requestMethod=method;connectTimeout=15000;readTimeout=30000;useCaches=false;setRequestProperty("Authorization","Bearer "+token);setRequestProperty("Accept","application/json");setRequestProperty("Cache-Control","no-cache, no-store");setRequestProperty("Pragma","no-cache");if(body!=null){doOutput=true;setRequestProperty("Content-Type","application/json; charset=utf-8")}}
  try{if(body!=null)c.outputStream.use{it.write(body.toString().toByteArray(Charsets.UTF_8))};val code=c.responseCode;val raw=(if(code in 200..299)c.inputStream else c.errorStream)?.bufferedReader()?.use{it.readText()}.orEmpty();val j=if(raw.isBlank())JSONObject()else JSONObject(raw);if(code !in 200..299||!j.optBoolean("success",false))throw IllegalStateException(j.optString("error").ifBlank{"Room Support request failed ("+code+")"});j}finally{c.disconnect()}
 }
 
@@ -166,10 +166,10 @@ private suspend fun roomSupportRequest(method:String,token:String,body:JSONObjec
 private fun roomSupportAvatarUrl(raw: String): String {
     val value = raw.trim()
     return when {
-        value.isBlank() || value == "null" || value == "undefined" -> "https://zyora-group-voice-chat.onrender.com/default-avatar.png"
+        value.isBlank() || value == "null" || value == "undefined" -> "https://zyora-server-emo9.onrender.com/default-avatar.png"
         value.startsWith("http://", true) || value.startsWith("https://", true) -> value
-        value.startsWith("/") -> "https://zyora-group-voice-chat.onrender.com$value"
-        else -> "https://zyora-group-voice-chat.onrender.com/$value"
+        value.startsWith("/") -> "https://zyora-server-emo9.onrender.com$value"
+        else -> "https://zyora-server-emo9.onrender.com/$value"
     }
 }
 
