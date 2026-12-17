@@ -72,7 +72,7 @@ class GooglePlayWalletBilling(
 
     private fun loadProducts() {
         val ids = listOf(
-            "zyora_coins_1", "zyora_coins_100", "zyora_coins_299", "zyora_coins_499",
+            "zyora_coins_4", "zyora_coins_100", "zyora_coins_299", "zyora_coins_499",
             "zyora_coins_600", "zyora_coins_800", "zyora_coins_1000"
         )
         val products = ids.map {
