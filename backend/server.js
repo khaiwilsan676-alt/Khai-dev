@@ -215,6 +215,79 @@ app.post("/api/owner/verify", (req, res) => {
   if (!verifyOwnerPanelToken(req.body?.token)) return res.status(401).json({ error: "Owner session expired." });
   return res.json({ ok: true });
 });
+
+// Verify Firebase ID tokens issued to the Android app without trusting client-supplied
+// identity fields. The accepted project IDs are explicit and can be overridden on Render.
+let firebaseSigningKeys = null;
+let firebaseSigningKeysExpiresAt = 0;
+async function verifyFirebaseIdToken(idToken) {
+  const parts = String(idToken || "").split(".");
+  if (parts.length !== 3) throw new Error("Invalid Firebase ID token.");
+  const header = JSON.parse(Buffer.from(parts[0], "base64url").toString("utf8"));
+  const payload = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8"));
+  if (header.alg !== "RS256" || !header.kid) throw new Error("Invalid Firebase token header.");
+  const allowedProjects = String(process.env.FIREBASE_PROJECT_IDS || "zyora-group-voice-chat,hawa-a74a6")
+    .split(",").map((value) => value.trim()).filter(Boolean);
+  const projectId = String(payload.aud || "");
+  const now = Math.floor(Date.now() / 1000);
+  if (!allowedProjects.includes(projectId) ||
+      payload.iss !== "https://securetoken.google.com/" + projectId ||
+      !payload.sub || typeof payload.sub !== "string" ||
+      !payload.exp || payload.exp <= now ||
+      !payload.iat || payload.iat > now + 60 ||
+      !payload.auth_time || payload.auth_time > now + 60) {
+    throw new Error("Firebase session is invalid or expired.");
+  }
+  if (!firebaseSigningKeys || Date.now() >= firebaseSigningKeysExpiresAt) {
+    const response = await fetch("https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com");
+    if (!response.ok) throw new Error("Firebase token verification is temporarily unavailable.");
+    firebaseSigningKeys = await response.json();
+    const cacheControl = response.headers.get("cache-control") || "";
+    const maxAge = Number((cacheControl.match(/max-age=(\\d+)/i) || [])[1] || 300);
+    firebaseSigningKeysExpiresAt = Date.now() + Math.max(60, maxAge) * 1000;
+  }
+  const certificate = firebaseSigningKeys[header.kid];
+  if (!certificate) {
+    firebaseSigningKeys = null;
+    firebaseSigningKeysExpiresAt = 0;
+    throw new Error("Firebase signing key is not recognized.");
+  }
+  const signature = Buffer.from(parts[2], "base64url");
+  const valid = crypto.verify("RSA-SHA256", Buffer.from(parts[0] + "." + parts[1]), certificate, signature);
+  if (!valid) throw new Error("Firebase token signature is invalid.");
+  return { uid: payload.sub, email: normalizeEmail(payload.email), emailVerified: payload.email_verified === true,
+    displayName: String(payload.name || "").slice(0, 120), photoUrl: String(payload.picture || "").slice(0, 2048), projectId };
+}
+
+app.post("/api/auth/firebase", async (req, res) => {
+  try {
+    if (!db) return res.status(503).json({ error: "Account service is temporarily unavailable." });
+    const identity = await verifyFirebaseIdToken(req.body?.idToken);
+    if (!identity.email) return res.status(401).json({ error: "Firebase account has no email address." });
+    const uid = "firebase:" + identity.uid;
+    const account = {
+      uid,
+      provider: "firebase",
+      email: identity.email,
+      displayName: identity.displayName || identity.email.split("@")[0],
+      photoUrl: identity.photoUrl,
+      emailVerified: identity.emailVerified,
+      firebaseProjectId: identity.projectId,
+      updatedAt: new Date().toISOString(),
+    };
+    await db.collection("auth_accounts").updateOne(
+      { uid },
+      { $set: account, $setOnInsert: { createdAt: new Date().toISOString() } },
+      { upsert: true }
+    );
+    return res.json({ localId: uid, email: account.email, displayName: account.displayName,
+      photoUrl: account.photoUrl, idToken: authSession() });
+  } catch (error) {
+    console.error("Firebase authentication failed:", error.message || error);
+    return res.status(401).json({ error: "Email or password is incorrect, or the sign-in session has expired." });
+  }
+});
+
 app.post("/api/auth/email", async (req, res) => {
   try {
     if (!db) return res.status(503).json({ error: "Account service is temporarily unavailable." });
