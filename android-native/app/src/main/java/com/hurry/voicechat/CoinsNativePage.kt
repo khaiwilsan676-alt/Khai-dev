@@ -1305,16 +1305,6 @@ private fun CoinsContent(onBuy: (Int, Long, Long) -> Unit) {
             Pack("70,00,000", 1000, cardModifier) { onBuy(1000, 7_000_000L, 0L) }
             Spacer(cardModifier)
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            val cardModifier = Modifier.weight(1f)
-            Pack("34,93,000", 499, cardModifier) { onBuy(499, 3_493_000L, 0L) }
-            Pack("42,00,000", 600, cardModifier) { onBuy(600, 4_200_000L, 0L) }
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            val cardModifier = Modifier.weight(1f)
-            Pack("56,00,000", 800, cardModifier) { onBuy(800, 5_600_000L, 0L) }
-            Pack("70,00,000", 1000, cardModifier) { onBuy(1000, 7_000_000L, 0L) }
-        }
     }
 }
 
