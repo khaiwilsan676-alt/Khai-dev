@@ -817,7 +817,7 @@ private fun WalletNativePage(onBack: () -> Unit, initialTab: Int, onChat: (Strin
                 onRecharge = {
                     showPaymentSheet = false
                     val productId = when (selectedPrice) {
-                        4 -> "zyora_coins_4"
+                        4 -> "zyora_coins_1"
                         100 -> "zyora_coins_100"
                         299 -> "zyora_coins_299"
                         499 -> "zyora_coins_499"
