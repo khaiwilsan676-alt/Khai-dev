@@ -158,7 +158,7 @@ class GooglePlayWalletBilling(
             try {
                 val idToken = runBlocking { SocketIOConfig.getFirebaseIdToken() }
                     ?: throw IllegalStateException("Please sign in again to verify this purchase.")
-                val connection = (URL("https://zyora-server-emo9.onrender.com/api/wallet/google-play/verify")
+                val connection = (URL("https://zyora-group-voice-chat.onrender.com/api/wallet/google-play/verify")
                     .openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"
                     connectTimeout = 20000
