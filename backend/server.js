@@ -3900,6 +3900,17 @@ io.on("connection", (socket) => {
       accountId ? String(accountId) : null
     );
 
+    // Native private-chat clients wait for this acknowledgement before enabling
+    // the composer. markUserOnline has already joined both user identity rooms
+    // and marked the socket registered, so acknowledge immediately instead of
+    // leaving chatRegistered false forever (the server previously never emitted
+    // registration_ready at all).
+    socket.emit("registration_ready", {
+      userId: String(userId),
+      accountId: accountId ? String(accountId) : String(userId),
+      registered: true
+    });
+
     // Record durable activity on each registered connection for the 7-day broadcast audience.
     if (db) {
       try {
