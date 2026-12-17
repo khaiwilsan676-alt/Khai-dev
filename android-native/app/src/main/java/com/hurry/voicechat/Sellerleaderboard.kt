@@ -8,10 +8,11 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
@@ -38,14 +39,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
-import androidx.media3.ui.PlayerView
 import coil3.compose.AsyncImage
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.auth.FirebaseAuth
@@ -55,11 +54,15 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.Calendar
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 private const val SellerLeaderboardRaw =
     "https://raw.githubusercontent.com/khaiwilsan676-alt/khai_dev2/main/public/"
 private const val SellerLeaderboardApi = "https://zyora-group-voice-chat.onrender.com"
+private const val SellerPodiumCoinIconUrl =
+    "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/file_00000000b2d481fd8cd233482dbeb9ef.png"
 
 private data class SellerLeaderboardEntry(
     val userId: String,
@@ -69,6 +72,171 @@ private data class SellerLeaderboardEntry(
     val coins: Long,
     val transferCount: Int
 )
+
+private fun formatPeriodRemainingTime(period: String, nowMillis: Long): String {
+    val target = Calendar.getInstance().apply {
+        timeInMillis = nowMillis
+        when (period) {
+            "weekly" -> {
+                val dow = get(Calendar.DAY_OF_WEEK)
+                val daysToNextMonday = if (dow == Calendar.SUNDAY) 1 else (Calendar.SATURDAY - dow + 2)
+                add(Calendar.DAY_OF_YEAR, daysToNextMonday)
+            }
+            "monthly" -> {
+                set(Calendar.DAY_OF_MONTH, 1)
+                add(Calendar.MONTH, 1)
+            }
+            else -> {
+                add(Calendar.DAY_OF_YEAR, 1)
+            }
+        }
+        set(Calendar.HOUR_OF_DAY, 0)
+        set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0)
+        set(Calendar.MILLISECOND, 0)
+    }
+
+    val diffSeconds = ((target.timeInMillis - nowMillis) / 1000L).coerceAtLeast(0L)
+    val days = diffSeconds / 86400L
+    val hours = (diffSeconds % 86400L) / 3600L
+    val minutes = (diffSeconds % 3600L) / 60L
+    val seconds = diffSeconds % 60L
+
+    return if (days > 0L) {
+        String.format(Locale.US, "%d Days %02d:%02d:%02d", days, hours, minutes, seconds)
+    } else {
+        String.format(Locale.US, "%02d:%02d:%02d", hours, minutes, seconds)
+    }
+}
+
+@Composable
+private fun SellerCountdownDropdownBadge(
+    selectedPeriod: String,
+    nowMillis: Long,
+    onSelectPeriod: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val redAccent = Color(0xFFFF404E)
+    val currentTimeText = remember(selectedPeriod, nowMillis) {
+        formatPeriodRemainingTime(selectedPeriod, nowMillis)
+    }
+
+    Box(modifier = modifier) {
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(50))
+                .background(Color.Black.copy(alpha = 0.58f))
+                .border(0.8.dp, redAccent.copy(alpha = 0.55f), RoundedCornerShape(50))
+                .clickable { expanded = !expanded }
+                .padding(horizontal = 9.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Canvas(modifier = Modifier.size(13.dp)) {
+                val strokePx = 1.3.dp.toPx()
+                val center = Offset(size.width / 2f, size.height / 2f)
+                val radius = (size.minDimension / 2f) - strokePx / 2f
+                drawCircle(
+                    color = redAccent,
+                    radius = radius,
+                    center = center,
+                    style = Stroke(width = strokePx)
+                )
+                drawLine(
+                    color = redAccent,
+                    start = center,
+                    end = Offset(center.x, center.y - radius * 0.56f),
+                    strokeWidth = strokePx,
+                    cap = StrokeCap.Round
+                )
+                drawLine(
+                    color = redAccent,
+                    start = center,
+                    end = Offset(center.x + radius * 0.48f, center.y),
+                    strokeWidth = strokePx,
+                    cap = StrokeCap.Round
+                )
+            }
+
+            Spacer(Modifier.width(5.dp))
+
+            Text(
+                text = "Ends in: $currentTimeText",
+                color = redAccent,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                softWrap = false
+            )
+
+            Spacer(Modifier.width(5.dp))
+
+            Canvas(modifier = Modifier.size(10.dp)) {
+                val strokePx = 1.5.dp.toPx()
+                val path = Path().apply {
+                    if (expanded) {
+                        moveTo(size.width * 0.15f, size.height * 0.68f)
+                        lineTo(size.width * 0.50f, size.height * 0.30f)
+                        lineTo(size.width * 0.85f, size.height * 0.68f)
+                    } else {
+                        moveTo(size.width * 0.15f, size.height * 0.32f)
+                        lineTo(size.width * 0.50f, size.height * 0.70f)
+                        lineTo(size.width * 0.85f, size.height * 0.32f)
+                    }
+                }
+                drawPath(
+                    path = path,
+                    color = redAccent,
+                    style = Stroke(
+                        width = strokePx,
+                        cap = StrokeCap.Round,
+                        join = StrokeJoin.Round
+                    )
+                )
+            }
+        }
+
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            modifier = Modifier
+                .background(Color(0xF2140407))
+                .border(0.8.dp, redAccent.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
+        ) {
+            val options = listOf(
+                "daily" to "Daily",
+                "weekly" to "Weekly",
+                "monthly" to "Monthly"
+            )
+            options.forEach { (id, label) ->
+                val isSelected = selectedPeriod == id
+                val optionTime = formatPeriodRemainingTime(id, nowMillis)
+                DropdownMenuItem(
+                    text = {
+                        Column {
+                            Text(
+                                text = label,
+                                color = if (isSelected) redAccent else Color(0xFFFFB3B8),
+                                fontSize = 12.sp,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "Ends in: $optionTime",
+                                color = redAccent.copy(alpha = if (isSelected) 1f else 0.85f),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    },
+                    onClick = {
+                        onSelectPeriod(id)
+                        expanded = false
+                    }
+                )
+            }
+        }
+    }
+}
 
 private suspend fun fetchSellerLeaderboard(period: String): List<SellerLeaderboardEntry> =
     withContext(Dispatchers.IO) {
@@ -196,6 +364,8 @@ private fun TopSellersGoldHeading(
         Text(
             text = text,
             textAlign = TextAlign.Center,
+            maxLines = 1,
+            softWrap = false,
             style = TextStyle(
                 color = Color(0xFF2B1603),
                 fontSize = 30.sp,
@@ -214,6 +384,8 @@ private fun TopSellersGoldHeading(
         Text(
             text = text,
             textAlign = TextAlign.Center,
+            maxLines = 1,
+            softWrap = false,
             style = TextStyle(
                 brush = goldBrush,
                 fontSize = 30.sp,
@@ -228,54 +400,32 @@ private fun TopSellersGoldHeading(
 @Composable
 private fun FallbackUserAvatar(modifier: Modifier = Modifier) {
     Box(
-        modifier = modifier.background(
-            Brush.radialGradient(
-                listOf(Color(0xFFE3E6DC), Color(0xFFC2C7B8))
-            )
-        ),
+        modifier = modifier
+            .clip(CircleShape)
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color(0xFFE2E6EC), Color(0xFFBFC6D1))
+                )
+            ),
         contentAlignment = Alignment.Center
     ) {
-        Canvas(modifier = Modifier.fillMaxSize(0.76f)) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
-            val lineColor = Color(0xFF8C9284)
-            val fillTint = Color(0xFFD2D6CA)
-            val stroke = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+            val silhouetteColor = Color(0xFF7B8494)
 
-            val headCenter = Offset(w * 0.50f, h * 0.44f)
-            val headR = w * 0.25f
-
-            drawCircle(color = fillTint, radius = w * 0.11f, center = Offset(w * 0.30f, h * 0.24f))
-            drawCircle(color = lineColor, radius = w * 0.11f, center = Offset(w * 0.30f, h * 0.24f), style = stroke)
-            drawCircle(color = fillTint, radius = w * 0.11f, center = Offset(w * 0.70f, h * 0.24f))
-            drawCircle(color = lineColor, radius = w * 0.11f, center = Offset(w * 0.70f, h * 0.24f), style = stroke)
-
-            drawCircle(color = fillTint, radius = w * 0.31f, center = headCenter)
-            drawCircle(color = lineColor, radius = w * 0.31f, center = headCenter, style = stroke)
-
-            drawCircle(color = Color(0xFFE1E4DA), radius = headR * 0.85f, center = headCenter)
-            drawCircle(color = lineColor, radius = headR * 0.85f, center = headCenter, style = stroke)
-
-            drawCircle(color = lineColor, radius = w * 0.032f, center = Offset(w * 0.42f, h * 0.42f))
-            drawCircle(color = lineColor, radius = w * 0.032f, center = Offset(w * 0.58f, h * 0.42f))
-            drawCircle(color = lineColor, radius = w * 0.038f, center = Offset(w * 0.50f, h * 0.49f))
-
-            drawArc(
-                color = fillTint,
-                startAngle = 180f,
-                sweepAngle = 180f,
-                useCenter = true,
-                topLeft = Offset(w * 0.24f, h * 0.66f),
-                size = Size(w * 0.52f, h * 0.42f)
+            // User head
+            drawCircle(
+                color = silhouetteColor,
+                radius = w * 0.19f,
+                center = Offset(w * 0.50f, h * 0.36f)
             )
-            drawArc(
-                color = lineColor,
-                startAngle = 185f,
-                sweepAngle = 170f,
-                useCenter = false,
-                topLeft = Offset(w * 0.24f, h * 0.66f),
-                size = Size(w * 0.52f, h * 0.42f),
-                style = stroke
+
+            // User body / shoulders
+            drawOval(
+                color = silhouetteColor,
+                topLeft = Offset(w * 0.16f, h * 0.60f),
+                size = Size(w * 0.68f, h * 0.54f)
             )
         }
     }
@@ -285,19 +435,9 @@ private fun FallbackUserAvatar(modifier: Modifier = Modifier) {
 private fun SellerRoyalAvatarRing(
     avatarUrl: String,
     displayName: String,
-    rankIndex: Int,
     size: Dp = 54.dp
 ) {
     var imageFailed by remember(avatarUrl) { mutableStateOf(false) }
-
-    val gemColor = when (rankIndex) {
-        0 -> Color(0xFFFFF4C2)
-        1 -> Color(0xFFE52B3B)
-        2 -> Color(0xFF2979FF)
-        3 -> Color(0xFFFF9100)
-        4 -> Color(0xFF00C853)
-        else -> Color(0xFFD9A641)
-    }
 
     val outerRingBrush = Brush.sweepGradient(
         colors = listOf(
@@ -363,31 +503,6 @@ private fun SellerRoyalAvatarRing(
                 style = Stroke(width = 3.2.dp.toPx())
             )
 
-            drawArc(
-                brush = innerBevelBrush,
-                startAngle = 148f,
-                sweepAngle = 64f,
-                useCenter = false,
-                topLeft = Offset(1.5.dp.toPx(), 1.5.dp.toPx()),
-                size = Size(
-                    this.size.width - 3.dp.toPx(),
-                    this.size.height - 3.dp.toPx()
-                ),
-                style = Stroke(width = 1.6.dp.toPx())
-            )
-            drawArc(
-                brush = innerBevelBrush,
-                startAngle = -32f,
-                sweepAngle = 64f,
-                useCenter = false,
-                topLeft = Offset(1.5.dp.toPx(), 1.5.dp.toPx()),
-                size = Size(
-                    this.size.width - 3.dp.toPx(),
-                    this.size.height - 3.dp.toPx()
-                ),
-                style = Stroke(width = 1.6.dp.toPx())
-            )
-
             drawCircle(
                 color = Color(0xCC231204),
                 radius = baseRadius - 2.0.dp.toPx(),
@@ -400,26 +515,6 @@ private fun SellerRoyalAvatarRing(
                 center = center,
                 style = Stroke(width = 1.0.dp.toPx())
             )
-
-            val gemCy = center.y - baseRadius
-            val gemW = 3.8.dp.toPx()
-            val gemH = 4.6.dp.toPx()
-            val gemPath = Path().apply {
-                moveTo(center.x, gemCy - gemH)
-                lineTo(center.x + gemW, gemCy)
-                lineTo(center.x, gemCy + gemH)
-                lineTo(center.x - gemW, gemCy)
-                close()
-            }
-            drawPath(
-                path = gemPath,
-                color = gemColor
-            )
-            drawPath(
-                path = gemPath,
-                color = Color(0xFFFFF4C2),
-                style = Stroke(width = 1.1.dp.toPx())
-            )
         }
     }
 }
@@ -427,44 +522,59 @@ private fun SellerRoyalAvatarRing(
 @Composable
 private fun SellerPodiumSlot(
     entry: SellerLeaderboardEntry?,
-    rankIndex: Int,
     ringSize: Dp,
     modifier: Modifier = Modifier
 ) {
     val fallbackId = entry?.accountId?.ifBlank { entry.userId }.orEmpty()
     val displayName = entry?.name
         ?.takeIf { it.isNotBlank() && !it.equals("Seller", ignoreCase = true) }
-        ?: fallbackId.ifBlank { "TOP${rankIndex + 1}" }
+        ?: fallbackId.ifBlank { "Zyora_Seller" }
+    val displayCoins = "%,d".format(entry?.coins ?: 0L)
 
-    val topLabelBrush = Brush.verticalGradient(
-        listOf(Color(0xFFFFF6C8), Color(0xFFE3AE4B), Color(0xFF9C5E14))
+    val blackFadeBrush = Brush.horizontalGradient(
+        colorStops = arrayOf(
+            0.00f to Color.Transparent,
+            0.16f to Color.Black.copy(alpha = 0.70f),
+            0.50f to Color.Black.copy(alpha = 0.70f),
+            0.84f to Color.Black.copy(alpha = 0.70f),
+            1.00f to Color.Transparent
+        )
+    )
+
+    val goldenFadeBorderBrush = Brush.horizontalGradient(
+        colorStops = arrayOf(
+            0.00f to Color.Transparent,
+            0.16f to Color(0xFFD4AF37),
+            0.50f to Color(0xFFFFE596),
+            0.84f to Color(0xFFD4AF37),
+            1.00f to Color.Transparent
+        )
     )
 
     Column(
-        modifier = modifier.widthIn(min = 84.dp, max = 112.dp),
+        modifier = modifier.widthIn(min = 88.dp, max = 120.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         SellerRoyalAvatarRing(
             avatarUrl = entry?.avatar.orEmpty(),
             displayName = displayName,
-            rankIndex = rankIndex,
             size = ringSize
         )
         Spacer(Modifier.height(3.dp))
         Box(
             modifier = Modifier
-                .clip(RoundedCornerShape(6.dp))
-                .background(Color.Black.copy(alpha = 0.70f))
-                .border(
-                    width = 0.6.dp,
-                    brush = Brush.horizontalGradient(
-                        listOf(Color.Transparent, Color(0x99D4AF37), Color.Transparent)
-                    ),
-                    shape = RoundedCornerShape(6.dp)
-                )
-                .padding(horizontal = 8.dp, vertical = 2.dp),
+                .width(IntrinsicSize.Max)
+                .widthIn(min = 88.dp)
+                .background(blackFadeBrush),
             contentAlignment = Alignment.Center
         ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .align(Alignment.TopCenter)
+                    .background(goldenFadeBorderBrush)
+            )
             Text(
                 text = displayName,
                 color = Color(0xFFFFF8E7),
@@ -473,101 +583,62 @@ private fun SellerPodiumSlot(
                 fontFamily = FontFamily.Serif,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.5.dp)
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .align(Alignment.BottomCenter)
+                    .background(goldenFadeBorderBrush)
             )
         }
-        Spacer(Modifier.height(1.dp))
-        Text(
-            text = "TOP${rankIndex + 1}",
-            style = TextStyle(
-                brush = topLabelBrush,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.ExtraBold,
-                fontFamily = FontFamily.Serif,
-                letterSpacing = 0.8.sp,
-                shadow = Shadow(
-                    color = Color(0xE6000000),
-                    offset = Offset(0f, 2f),
-                    blurRadius = 4f
-                )
+        Spacer(Modifier.height(3.dp))
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            AsyncImage(
+                model = SellerPodiumCoinIconUrl,
+                contentDescription = null,
+                modifier = Modifier.size(15.dp),
+                contentScale = ContentScale.Fit
             )
-        )
-    }
-}
-
-@Composable
-private fun SellerRubyEmblem(modifier: Modifier = Modifier) {
-    Canvas(modifier = modifier) {
-        val w = size.width
-        val h = size.height
-        val cx = w / 2f
-        val cy = h / 2f
-
-        val goldBrush = Brush.verticalGradient(
-            listOf(Color(0xFFFFF4C2), Color(0xFFE5B34C), Color(0xFF9C6015))
-        )
-
-        val outerWing = Path().apply {
-            moveTo(cx, h * 0.04f)
-            lineTo(w * 0.74f, h * 0.24f)
-            lineTo(w * 0.98f, cy)
-            lineTo(w * 0.74f, h * 0.76f)
-            lineTo(cx, h * 0.96f)
-            lineTo(w * 0.26f, h * 0.76f)
-            lineTo(w * 0.02f, cy)
-            lineTo(w * 0.26f, h * 0.24f)
-            close()
-        }
-        drawPath(path = outerWing, brush = goldBrush)
-        drawPath(
-            path = outerWing,
-            color = Color(0xFF4A1E05),
-            style = Stroke(width = 1.dp.toPx(), join = StrokeJoin.Round)
-        )
-
-        val innerGem = Path().apply {
-            moveTo(cx, h * 0.16f)
-            lineTo(w * 0.80f, cy)
-            lineTo(cx, h * 0.84f)
-            lineTo(w * 0.20f, cy)
-            close()
-        }
-        drawPath(
-            path = innerGem,
-            brush = Brush.radialGradient(
-                colors = listOf(Color(0xFFFF6E7F), Color(0xFFD9162E), Color(0xFF6B0613)),
-                center = Offset(cx * 0.92f, cy * 0.88f),
-                radius = w * 0.45f
+            Spacer(Modifier.width(3.dp))
+            Text(
+                text = displayCoins,
+                style = TextStyle(
+                    color = Color(0xFFFFE596),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    shadow = Shadow(
+                        color = Color(0xE6000000),
+                        offset = Offset(0f, 1.5f),
+                        blurRadius = 3f
+                    )
+                ),
+                maxLines = 1
             )
-        )
-        drawPath(
-            path = innerGem,
-            color = Color(0xFFFFE7A0),
-            style = Stroke(width = 1.1.dp.toPx(), join = StrokeJoin.Round)
-        )
-
-        val topFacet = Path().apply {
-            moveTo(cx, h * 0.24f)
-            lineTo(w * 0.64f, cy * 0.96f)
-            lineTo(cx, cy * 0.96f)
-            lineTo(w * 0.36f, cy * 0.96f)
-            close()
         }
-        drawPath(path = topFacet, color = Color(0x66FFFFFF))
     }
 }
 
 @Composable
 private fun SellerRankBannerCard(
-    item: SellerLeaderboardEntry,
+    item: SellerLeaderboardEntry?,
     rank: Int
 ) {
-    var imageFailed by remember(item.avatar) { mutableStateOf(false) }
+    val avatarUrl = item?.avatar.orEmpty()
+    var imageFailed by remember(avatarUrl) { mutableStateOf(false) }
 
-    val fallbackId = item.accountId.ifBlank { item.userId }
-    val displayName = item.name
-        .takeIf { it.isNotBlank() && !it.equals("Seller", ignoreCase = true) }
-        ?: fallbackId.ifBlank { "Seller" }
+    val fallbackId = item?.accountId?.ifBlank { item.userId }.orEmpty()
+        .ifBlank { "100000${rank.toString().padStart(2, '0')}" }
+    val displayName = item?.name
+        ?.takeIf { it.isNotBlank() && !it.equals("Seller", ignoreCase = true) }
+        ?: item?.accountId?.takeIf { it.isNotBlank() }
+        ?: "Zyora_Seller"
+    val displayCoins = "%,d".format(item?.coins ?: 0L)
 
     val rankNumberBrush = Brush.verticalGradient(
         listOf(Color(0xFFFFF8DC), Color(0xFFF3D27A), Color(0xFFD1A144))
@@ -580,28 +651,28 @@ private fun SellerRankBannerCard(
             .background(
                 Brush.horizontalGradient(
                     colorStops = arrayOf(
-                        0.00f to Color(0xFF82121F),
-                        0.26f to Color(0xFF5A0B15),
-                        0.60f to Color(0xFF33050B),
-                        1.00f to Color(0xFF1E0307)
+                        0.00f to Color(0xFF9E1122),
+                        0.28f to Color(0xFF6B0915),
+                        0.62f to Color(0xFF3A040B),
+                        1.00f to Color(0xFF1F0206)
                     )
                 )
             )
     ) {
-        // Left subtle crimson glow matching reference card lighting
+        // Left crimson radial glow matching reference card lighting
         Box(
             modifier = Modifier
                 .matchParentSize()
                 .background(
                     Brush.radialGradient(
-                        colors = listOf(Color(0x55C92237), Color.Transparent),
-                        center = Offset(150f, 110f),
-                        radius = 340f
+                        colors = listOf(Color(0x66E01E37), Color.Transparent),
+                        center = Offset(160f, 110f),
+                        radius = 360f
                     )
                 )
         )
 
-        // Top glossy highlight edge
+        // Top glossy red highlight edge
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -610,15 +681,15 @@ private fun SellerRankBannerCard(
                 .background(
                     Brush.horizontalGradient(
                         listOf(
-                            Color(0x99E54B5D),
-                            Color(0x66961B2A),
-                            Color(0x334A0B13)
+                            Color(0xB3FF5266),
+                            Color(0x66B81D30),
+                            Color(0x26590A14)
                         )
                     )
                 )
         )
 
-        // Bottom subtle crimson edge
+        // Bottom subtle dark red edge
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -627,9 +698,9 @@ private fun SellerRankBannerCard(
                 .background(
                     Brush.horizontalGradient(
                         listOf(
-                            Color(0x6673121F),
-                            Color(0x443B0810),
-                            Color(0x331F0307)
+                            Color(0x808A1322),
+                            Color(0x4D470710),
+                            Color(0x26240307)
                         )
                     )
                 )
@@ -681,9 +752,9 @@ private fun SellerRankBannerCard(
                     .border(0.8.dp, Color(0x55FFD98E), CircleShape),
                 contentAlignment = Alignment.Center
             ) {
-                if (item.avatar.isNotBlank() && !imageFailed) {
+                if (avatarUrl.isNotBlank() && !imageFailed) {
                     AsyncImage(
-                        model = item.avatar,
+                        model = avatarUrl,
                         contentDescription = displayName,
                         modifier = Modifier.fillMaxSize().clip(CircleShape),
                         contentScale = ContentScale.Crop,
@@ -720,7 +791,7 @@ private fun SellerRankBannerCard(
 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = "%,d".format(item.coins),
+                    text = displayCoins,
                     style = TextStyle(
                         color = Color(0xFFF6DC8B),
                         fontSize = 17.sp,
@@ -735,7 +806,12 @@ private fun SellerRankBannerCard(
                     maxLines = 1
                 )
                 Spacer(Modifier.width(6.dp))
-                SellerRubyEmblem(modifier = Modifier.size(22.dp))
+                AsyncImage(
+                    model = SellerPodiumCoinIconUrl,
+                    contentDescription = null,
+                    modifier = Modifier.size(22.dp),
+                    contentScale = ContentScale.Fit
+                )
             }
         }
     }
@@ -753,9 +829,18 @@ fun SellerLeaderboard(onBack: () -> Unit = {}) {
     var refreshNonce by remember { mutableIntStateOf(0) }
     var isSoundOn by remember { mutableStateOf(true) }
     var topBgLoaded by remember { mutableStateOf(false) }
+    var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val currentSoundOn by rememberUpdatedState(isSoundOn)
     var loudnessEnhancer by remember { mutableStateOf<LoudnessEnhancer?>(null) }
 
+    LaunchedEffect(Unit) {
+        while (true) {
+            nowMillis = System.currentTimeMillis()
+            delay(1000L)
+        }
+    }
+
+    // Background audio only from the video (no video view rendered anywhere)
     val player = remember(context) {
         ExoPlayer.Builder(context).build().apply {
             setMediaItem(
@@ -823,7 +908,7 @@ fun SellerLeaderboard(onBack: () -> Unit = {}) {
         }
     }
 
-    val periods = listOf("daily" to "Daily", "weekly" to "Weekly", "monthly" to "Monthly")
+    val listCardCount = maxOf(rows.size - 5, 10)
 
     Box(
         Modifier
@@ -836,7 +921,7 @@ fun SellerLeaderboard(onBack: () -> Unit = {}) {
                 .background(Color.Black),
             contentPadding = PaddingValues(bottom = 18.dp)
         ) {
-            // Top Background Image in ORIGINAL height & width + Top 1-5 User / Fallback Overlay
+            // Top Background Image in ORIGINAL height & width (NO dimming) + Top 1-5 User / Fallback Overlay
             item(key = "top_banner") {
                 Box(
                     Modifier
@@ -852,35 +937,20 @@ fun SellerLeaderboard(onBack: () -> Unit = {}) {
                         contentScale = ContentScale.FillWidth,
                         onSuccess = { topBgLoaded = true }
                     )
-                    Box(
-                        Modifier
-                            .matchParentSize()
-                            .background(
-                                Brush.verticalGradient(
-                                    listOf(
-                                        Color(0x33000000),
-                                        Color(0x44000000),
-                                        Color(0xFF000000)
-                                    )
-                                )
-                            )
-                    )
 
-                    // TOP SELLERS heading + Top 5 sellers (with fallback avatar) overlaid directly on top image
+                    // Top 5 sellers (with fallback avatar) overlaid directly on top image
                     Column(
                         modifier = Modifier
                             .matchParentSize()
                             .statusBarsPadding()
-                            .padding(top = 44.dp, bottom = 14.dp, start = 10.dp, end = 10.dp),
+                            .padding(top = 44.dp, bottom = 36.dp, start = 10.dp, end = 10.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        TopSellersGoldHeading(text = "TOP SELLERS")
                         Spacer(Modifier.weight(1f))
 
                         // TOP 1 (Center)
                         SellerPodiumSlot(
                             entry = rows.getOrNull(0),
-                            rankIndex = 0,
                             ringSize = 68.dp
                         )
 
@@ -894,12 +964,10 @@ fun SellerLeaderboard(onBack: () -> Unit = {}) {
                         ) {
                             SellerPodiumSlot(
                                 entry = rows.getOrNull(1),
-                                rankIndex = 1,
                                 ringSize = 58.dp
                             )
                             SellerPodiumSlot(
                                 entry = rows.getOrNull(2),
-                                rankIndex = 2,
                                 ringSize = 58.dp
                             )
                         }
@@ -914,12 +982,10 @@ fun SellerLeaderboard(onBack: () -> Unit = {}) {
                         ) {
                             SellerPodiumSlot(
                                 entry = rows.getOrNull(3),
-                                rankIndex = 3,
                                 ringSize = 54.dp
                             )
                             SellerPodiumSlot(
                                 entry = rows.getOrNull(4),
-                                rankIndex = 4,
                                 ringSize = 54.dp
                             )
                         }
@@ -939,6 +1005,12 @@ fun SellerLeaderboard(onBack: () -> Unit = {}) {
                             modifier = Modifier.size(34.dp).clickable(onClick = onBack),
                             contentScale = ContentScale.Fit
                         )
+                        TopSellersGoldHeading(
+                            text = "TOP SELLERS",
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(horizontal = 6.dp)
+                        )
                         AsyncImage(
                             model = SellerLeaderboardRaw + "IMG_20261217_144755.png",
                             contentDescription = "Leaderboard information",
@@ -946,90 +1018,46 @@ fun SellerLeaderboard(onBack: () -> Unit = {}) {
                             contentScale = ContentScale.Fit
                         )
                     }
-                    VideoSoundToggleButton(
-                        isSoundOn = isSoundOn,
-                        onToggle = {
-                            isSoundOn = !isSoundOn
-                            player.volume = if (isSoundOn) 1f else 0f
-                            runCatching { loudnessEnhancer?.enabled = isSoundOn }
-                        },
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .statusBarsPadding()
-                            .padding(top = 52.dp, end = 14.dp)
-                    )
-                }
-            }
 
-            item(key = "period_tabs") {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 10.dp),
-                    contentAlignment = Alignment.Center
-                ) {
                     Row(
-                        Modifier
-                            .fillMaxWidth(0.54f)
-                            .height(34.dp)
-                            .border(1.dp, Color(0xFFD4AF37), RoundedCornerShape(24.dp))
-                            .background(Color(0xCC110A17), RoundedCornerShape(24.dp))
-                            .padding(2.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .align(Alignment.TopStart)
+                            .statusBarsPadding()
+                            .padding(top = 52.dp, start = 14.dp, end = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        periods.forEach { (id, label) ->
-                            Box(
-                                Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight()
-                                    .clip(RoundedCornerShape(22.dp))
-                                    .background(
-                                        if (period == id) Brush.verticalGradient(
-                                            listOf(Color(0xFFE7B865), Color(0xFFBA7627), Color(0xFF743410))
-                                        ) else Brush.verticalGradient(
-                                            listOf(Color.Transparent, Color.Transparent)
-                                        )
-                                    )
-                                    .clickable { period = id },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    label,
-                                    color = if (period == id) Color.White else Color(0xFFB9AEBB),
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
+                        SellerCountdownDropdownBadge(
+                            selectedPeriod = period,
+                            nowMillis = nowMillis,
+                            onSelectPeriod = { period = it }
+                        )
+                        VideoSoundToggleButton(
+                            isSoundOn = isSoundOn,
+                            onToggle = {
+                                isSoundOn = !isSoundOn
+                                player.volume = if (isSoundOn) 1f else 0f
+                                runCatching { loudnessEnhancer?.enabled = isSoundOn }
                             }
-                        }
+                        )
                     }
                 }
             }
 
-            item(key = "promo_video") {
-                AndroidView(
-                    factory = { viewContext ->
-                        PlayerView(viewContext).apply {
-                            this.player = player
-                            useController = false
-                        }
-                    },
-                    update = { it.player = player },
-                    onRelease = { it.player = null },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp)
-                        .padding(bottom = 10.dp)
-                        .height(170.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                )
-            }
-
-            itemsIndexed(rows, key = { _, item -> item.userId }) { index, item ->
+            // Red Rank Banner Cards directly below Top Background Image (TOP 6 onwards)
+            items(
+                count = listCardCount,
+                key = { idx ->
+                    val rank = idx + 6
+                    rows.getOrNull(rank - 1)?.userId?.takeIf { it.isNotBlank() }
+                        ?: "placeholder_rank_$rank"
+                }
+            ) { idx ->
+                val rank = idx + 6
                 SellerRankBannerCard(
-                    item = item,
-                    rank = index + 1
+                    item = rows.getOrNull(rank - 1),
+                    rank = rank
                 )
             }
         }
