@@ -628,6 +628,82 @@ function removeUserFromRoom(roomId, userId) {
   }
 }
 
+// Redis-backed per-socket room presence. Per-socket keys prevent one device's
+// disconnect from deleting another live session for the same account.
+const ROOM_PRESENCE_TTL_SECONDS = 90;
+function roomPresenceIndexKey(roomId) { return `room:presence:v1:${String(roomId)}:sockets`; }
+function roomPresenceSocketKey(roomId, socketId) { return `room:presence:v1:${String(roomId)}:socket:${String(socketId)}`; }
+
+async function writeRoomPresenceSocket(roomId, socket) {
+  if (!redis || !roomId || !socket?.id || !socket.roomPresenceKey) return;
+  const room = String(roomId);
+  const accountId = String(socket.roomPresenceKey);
+  const local = roomUsers.get(room)?.get(accountId);
+  if (!local) return;
+  const record = {
+    accountId: String(local.accountId || accountId),
+    userId: String(local.userId || accountId),
+    name: local.name || "User",
+    image: local.image || "/default-avatar.png",
+    email: local.email || "",
+    level: roomLevelFromProfile(local.profile, local.level ?? 0),
+    gender: local.gender || "",
+  };
+  try {
+    await redis.sadd(roomPresenceIndexKey(room), String(socket.id));
+    await redis.set(roomPresenceSocketKey(room, socket.id), JSON.stringify(record), { ex: ROOM_PRESENCE_TTL_SECONDS });
+  } catch (error) {
+    console.warn("Redis room presence write skipped:", error.message);
+  }
+}
+
+async function removeRoomPresenceSocket(roomId, socketId) {
+  if (!redis || !roomId || !socketId) return;
+  const room = String(roomId);
+  try {
+    await redis.srem(roomPresenceIndexKey(room), String(socketId));
+    await redis.del(roomPresenceSocketKey(room, socketId));
+  } catch (error) {
+    console.warn("Redis room presence cleanup skipped:", error.message);
+  }
+}
+
+async function getRoomUsersWithRedis(roomId) {
+  const room = String(roomId);
+  const merged = new Map(getRoomUsers(room).map(user => [String(user.accountId), user]));
+  if (!redis) return Array.from(merged.values());
+  try {
+    const socketIds = await redis.smembers(roomPresenceIndexKey(room));
+    for (const socketId of socketIds || []) {
+      const key = roomPresenceSocketKey(room, socketId);
+      const raw = await redis.get(key);
+      if (!raw) {
+        await redis.srem(roomPresenceIndexKey(room), String(socketId));
+        continue;
+      }
+      let record = raw;
+      if (typeof raw === "string") {
+        try { record = JSON.parse(raw); } catch { continue; }
+      }
+      const id = String(record?.accountId || record?.userId || "");
+      if (!id) continue;
+      // A local profile snapshot is preferred when available; otherwise use Redis.
+      if (!merged.has(id)) merged.set(id, {
+        accountId: id,
+        userId: String(record.userId || id),
+        name: record.name || "User",
+        image: record.image || "/default-avatar.png",
+        email: record.email || "",
+        level: Math.max(0, Math.min(100, Number(record.level) || 0)),
+        gender: record.gender || "",
+      });
+    }
+  } catch (error) {
+    console.warn("Redis room presence read skipped:", error.message);
+  }
+  return Array.from(merged.values());
+}
+
 function emitRoomPresence(roomId) {
   if (!roomId) return;
 
@@ -4105,17 +4181,11 @@ io.on("connection", (socket) => {
 
   socket.on(
     "room_presence_request",
-    ({ roomId } = {}) => {
+    async ({ roomId } = {}) => {
       if (!roomId) return;
-
       const room = String(roomId);
-      const users = getRoomUsers(room);
-
-      socket.emit("room_presence", {
-        roomId: room,
-        users,
-        activeUserCount: users.length,
-      });
+      const users = await getRoomUsersWithRedis(room);
+      socket.emit("room_presence", { roomId: room, users, activeUserCount: users.length });
     }
   );
 
@@ -4332,6 +4402,14 @@ io.on("connection", (socket) => {
           ).trim(),
           profile: roomProfileData,
         });
+        // Persist this transport's room presence and renew its short TTL while connected.
+        if (socket.roomPresenceHeartbeat) clearInterval(socket.roomPresenceHeartbeat);
+        writeRoomPresenceSocket(room, socket);
+        socket.roomPresenceHeartbeat = setInterval(() => {
+          if (socketIsInRoom(socket, room)) writeRoomPresenceSocket(room, socket);
+        }, 30000);
+        if (typeof socket.roomPresenceHeartbeat.unref === "function") socket.roomPresenceHeartbeat.unref();
+
 
         // A silent reconnect is the same logical room session. Rebind the
         // retained occupied seat to this new transport before the old socket's
@@ -4958,6 +5036,8 @@ io.on("connection", (socket) => {
       const requestedId = String(accountId || userId || "").trim();
       if (requestedId && !socketOwnsIdentity(socket, requestedId)) return;
 
+      if (socket.roomPresenceHeartbeat) clearInterval(socket.roomPresenceHeartbeat);
+      removeRoomPresenceSocket(room, socket.id);
       const id = String(
         socket.roomPresenceKey ||
         socket.roomAccountId ||
@@ -5806,6 +5886,8 @@ io.on("connection", (socket) => {
       socket.userId;
 
     if (room && userId) {
+      if (socket.roomPresenceHeartbeat) clearInterval(socket.roomPresenceHeartbeat);
+      removeRoomPresenceSocket(String(room), String(socket.id));
       // Mobile WebSocket drops are often transient. Keep the seat for a
       // 15-second reconnect window; a silent room_join rebinds its socketId
       // and cancels this cleanup. Explicit room_leave still clears immediately.
