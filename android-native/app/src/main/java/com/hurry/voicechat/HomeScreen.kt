@@ -369,7 +369,7 @@ fun HomeScreen(
         val freshRows = withContext(Dispatchers.IO) {
             runCatching {
                 val encoded = java.net.URLEncoder.encode(checkInUserId, "UTF-8")
-                val connection = (java.net.URL("https://zyora-server-emo9.onrender.com/api/room-follows?userId=$encoded").openConnection() as java.net.HttpURLConnection).apply {
+                val connection = (java.net.URL("https://zyora-group-voice-chat.onrender.com/api/room-follows?userId=$encoded").openConnection() as java.net.HttpURLConnection).apply {
                     connectTimeout = 10000
                     readTimeout = 10000
                     setRequestProperty("Accept", "application/json")
@@ -428,7 +428,7 @@ fun HomeScreen(
             val data = runCatching {
                 withContext(Dispatchers.IO) {
                     val encoded = java.net.URLEncoder.encode(checkInUserId, "UTF-8")
-                    val connection = (java.net.URL("https://zyora-server-emo9.onrender.com/api/daily-checkin?userId=$encoded").openConnection() as java.net.HttpURLConnection).apply {
+                    val connection = (java.net.URL("https://zyora-group-voice-chat.onrender.com/api/daily-checkin?userId=$encoded").openConnection() as java.net.HttpURLConnection).apply {
                         connectTimeout = 10000
                         readTimeout = 10000
                         setRequestProperty("Cache-Control", "no-cache")
@@ -660,7 +660,7 @@ fun HomeScreen(
                 listOf("honour", "charm", "room").forEach { category ->
                     launch(Dispatchers.IO) {
                         val avatars = runCatching {
-                            val connection = (java.net.URL("https://zyora-server-emo9.onrender.com/api/leaderboard?tab=$category&period=daily").openConnection() as java.net.HttpURLConnection).apply {
+                            val connection = (java.net.URL("https://zyora-group-voice-chat.onrender.com/api/leaderboard?tab=$category&period=daily").openConnection() as java.net.HttpURLConnection).apply {
                                 connectTimeout = 8_000
                                 readTimeout = 10_000
                                 setRequestProperty("Accept", "application/json")
@@ -683,9 +683,9 @@ fun HomeScreen(
                                         image.isBlank() -> ""
                                         image.startsWith("data:image/", true) -> image
                                         image.startsWith("http://", true) || image.startsWith("https://", true) ->
-                                            image.replace(Regex("^https?://(?:zyora-group-voice-chat|zyora-server(?:-[a-z0-9]+)?)\\.onrender\\.com", RegexOption.IGNORE_CASE), "https://zyora-server-emo9.onrender.com")
+                                            image.replace(Regex("^https?://(?:zyora-group-voice-chat|zyora-server(?:-[a-z0-9]+)?)\\.onrender\\.com", RegexOption.IGNORE_CASE), "https://zyora-group-voice-chat.onrender.com")
                                         image.startsWith("/") || listOf("api/", "uploads/", "storage/", "profile-images/", "images/").any { image.startsWith(it, true) } ->
-                                            "https://zyora-server-emo9.onrender.com/" + image.trimStart('/')
+                                            "https://zyora-group-voice-chat.onrender.com/" + image.trimStart('/')
                                         else -> RAW + image.trimStart('/')
                                     }
                                 }
@@ -1091,7 +1091,7 @@ fun HomeScreen(
                     checkInScope.launch {
                         val result = runCatching {
                             withContext(Dispatchers.IO) {
-                                val connection = (java.net.URL("https://zyora-server-emo9.onrender.com/api/daily-checkin").openConnection() as java.net.HttpURLConnection).apply {
+                                val connection = (java.net.URL("https://zyora-group-voice-chat.onrender.com/api/daily-checkin").openConnection() as java.net.HttpURLConnection).apply {
                                     requestMethod = "POST"
                                     doOutput = true
                                     connectTimeout = 12000
@@ -1255,7 +1255,7 @@ fun RoomListCard(
     // every scroll-driven recomposition.
     val roomImageModel = remember(room.image) {
         val rawImage = room.image.trim()
-        val activeRoomApi = "https://zyora-server-emo9.onrender.com"
+        val activeRoomApi = "https://zyora-group-voice-chat.onrender.com"
         when {
             rawImage.isBlank() ||
                 rawImage.equals("undefined", ignoreCase = true) ||
