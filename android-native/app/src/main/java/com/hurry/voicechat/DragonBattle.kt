@@ -2023,8 +2023,8 @@ private fun DragonBattleMainOverlay(
                 walletReady = true
                 syncDragonWalletChanges()
             } else {
+                // Keep wallet reconnect/retry state silent; do not cover the Dragon Battle table.
                 walletReady = false
-                showBanner("Wallet unavailable - try again")
             }
         }
     }
@@ -2228,7 +2228,8 @@ private fun DragonBattleMainOverlay(
     fun placeBet(table: String) {
         if (isRevealing || winnerOpen) return
         if (!walletReady) {
-            showBanner("Connecting Wallet...")
+            // Wallet sync continues in the background. Ignore taps until it is ready
+            // without showing a reconnect banner over the game.
             return
         }
         val chipValue = BET_CHIPS[selectedChipIndex].value
