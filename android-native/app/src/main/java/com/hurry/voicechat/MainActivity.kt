@@ -1322,7 +1322,7 @@ private fun resolveKeptRoomDp(image: String, roomId: String): String {
     }
     if (raw.startsWith("http://", true) || raw.startsWith("https://", true)) {
         return raw.replace(
-            Regex("^https?://zyora-server(?:-[a-z0-9]+)?\\.onrender\\.com", RegexOption.IGNORE_CASE),
+            Regex("^https?://(?:zyora-group-voice-chat|zyora-server(?:-[a-z0-9]+)?)\\.onrender\\.com", RegexOption.IGNORE_CASE),
             api
         )
     }
