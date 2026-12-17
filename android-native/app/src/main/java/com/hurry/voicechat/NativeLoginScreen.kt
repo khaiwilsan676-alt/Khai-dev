@@ -1148,7 +1148,7 @@ fun NativeLoginScreen(onLoginSuccess: () -> Unit) {
         }
 
         if (showDeviceRegisteredDialog) {
-            Dialog(onDismissRequest = { showDeviceRegisteredDialog = false }) {
+            Dialog(onDismissRequest = { showDeviceRegisteredDialog = false; registeredEmailCard = false }) {
                 Column(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0xFF171717)).padding(18.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
