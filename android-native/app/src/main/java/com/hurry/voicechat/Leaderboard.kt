@@ -65,8 +65,7 @@ private object LeaderboardChromaCache {
 @Composable
 private fun LeaderboardLevelBadge(level: Int, raw: String) {
     val badgeFontSize = when {
-        level >= 100 -> 4.6.sp
-        level >= 10 -> 5.6.sp
+        level >= 10 -> 6.6.sp
         else -> 7.sp
     }
     Box(
@@ -83,7 +82,7 @@ private fun LeaderboardLevelBadge(level: Int, raw: String) {
         Box(
             modifier = Modifier
                 .padding(end = 4.dp)
-                .offset(x = 1.dp, y = (-2.5).dp)
+                .offset(x = if (level >= 10) 0.dp else 1.dp, y = if (level < 10) (-3.5).dp else (-2.5).dp)
                 .width(14.dp),
             contentAlignment = Alignment.Center
         ) {
