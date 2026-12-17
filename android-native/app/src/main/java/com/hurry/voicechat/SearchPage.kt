@@ -23,6 +23,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
@@ -178,7 +179,7 @@ fun SearchPage(onBack:()->Unit={},onOpenProfile:(RoomProfileUser)->Unit={},onOpe
         if (q.isBlank()) { results=emptyList(); hasSearched=false; searching=false; return@LaunchedEffect }
         // Debounce both User and Room lookups so typing an ID does not
         // send a request for every digit; the backend prefix index handles it.
-        delay(180)
+        delay(90)
         if (token != requestId) return@LaunchedEffect
         performSearch(q, token)
     }
@@ -287,7 +288,26 @@ fun SearchPage(onBack:()->Unit={},onOpenProfile:(RoomProfileUser)->Unit={},onOpe
         // Maine yaha background Color(0xFFF0F2F5) ko hata kar Color.White kar diya hai
         Box(Modifier.fillMaxSize().background(Color.White).padding(horizontal=16.dp)) {
             when {
-                searching -> { /* Completely blank, no text/icon */ }
+                searching -> {
+                    val transition = rememberInfiniteTransition(label = "searchBlueDots")
+                    val progress by transition.animateFloat(
+                        initialValue = 0f, targetValue = 1f,
+                        animationSpec = infiniteRepeatable(tween(850, easing = LinearEasing)),
+                        label = "searchBlueDotsWave"
+                    )
+                    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
+                        Box(Modifier.width(112.dp).height(78.dp).clip(RoundedCornerShape(16.dp)).background(Color.White), contentAlignment = Alignment.Center) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
+                                for (index in 0..2) {
+                                    val phase = ((progress - index * 0.22f) % 1f + 1f) % 1f
+                                    val wave = (kotlin.math.sin(phase * 2.0 * kotlin.math.PI).toFloat() + 1f) * 0.5f
+                                    val scale = 0.42f + 0.68f * wave
+                                    Box(Modifier.size(8.dp).graphicsLayer { scaleX = scale; scaleY = scale }.background(Color(0xFF2563EB), CircleShape))
+                                }
+                            }
+                        }
+                    }
+                }
                 hasSearched && results.isEmpty() -> { /* Completely blank, no text/icon */ }
                 !hasSearched -> { /* Completely blank, no text/icon */ }
                 
