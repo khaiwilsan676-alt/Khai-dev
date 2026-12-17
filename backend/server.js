@@ -1428,7 +1428,30 @@ app.get("/api/users", async (req, res) => {
           "accountId", "accountNumber", "Account Number", "Account ID",
           "displayAccountNumber", "displayUserNumber", "uid", "id", "appLongId"
         ];
-        let exactMatches = await users.findByIdentifierPrefix(q, identifierFields, 20);
+        const idCacheKey = `zyora:id-search:${q}`;
+        let exactMatches = null;
+        // Redis is an optional short-lived acceleration layer; Mongo/GitHub storage remains authoritative.
+        if (redis) {
+          try {
+            const cached = await redis.get(idCacheKey);
+            if (cached !== null && cached !== undefined) {
+              const parsed = typeof cached === "string" ? JSON.parse(cached) : cached;
+              exactMatches = Array.isArray(parsed) ? parsed : [];
+            }
+          } catch (cacheError) {
+            console.warn("ID search Redis read skipped:", cacheError.message);
+          }
+        }
+        if (exactMatches === null) {
+          exactMatches = await users.findByIdentifierPrefix(q, identifierFields, 20);
+          if (redis) {
+            try {
+              await redis.set(idCacheKey, JSON.stringify(exactMatches), { ex: exactMatches.length ? 15 : 4 });
+            } catch (cacheError) {
+              console.warn("ID search Redis write skipped:", cacheError.message);
+            }
+          }
+        }
         // Preserve the four reserved official accounts whose legacy records
         // may have only a Firebase UID and no stored numeric account field.
         if (!exactMatches.length && officialUid) {
