@@ -787,7 +787,7 @@ private fun SellerPodiumSlot(
             modifier = Modifier
                 .width(IntrinsicSize.Max)
                 .widthIn(min = 88.dp)
-                .offset(y = 2.dp)
+                
                 .background(blackFadeBrush),
             contentAlignment = Alignment.Center
         ) {
