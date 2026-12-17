@@ -99,7 +99,7 @@ fun SearchPage(onBack:()->Unit={},onOpenProfile:(RoomProfileUser)->Unit={},onOpe
         val fetched=withContext(Dispatchers.IO) {
             runCatching {
                 val encoded=URLEncoder.encode(q,"UTF-8")
-                val endpoint = if (tab == "Room") "https://zyora-group-voice-chat.onrender.com/api/rooms?search=$encoded&limit=50" else "https://zyora-group-voice-chat.onrender.com/api/users?search=$encoded&accountId=$encoded&q=$encoded"
+                val endpoint = if (tab == "Room") "https://zyora-server-emo9.onrender.com/api/rooms?search=$encoded&limit=50" else "https://zyora-server-emo9.onrender.com/api/users?search=$encoded&accountId=$encoded&q=$encoded"
                 val conn=URL(endpoint).openConnection() as HttpURLConnection
                 conn.connectTimeout=10000; conn.readTimeout=10000
                 conn.setRequestProperty("Accept", "application/json")
@@ -143,8 +143,8 @@ fun SearchPage(onBack:()->Unit={},onOpenProfile:(RoomProfileUser)->Unit={},onOpe
                                 .firstOrNull{it.isNotEmpty() && it!="null" && it!="undefined"}.orEmpty()
                             val roomImage = when {
                                 rawRoomImage.startsWith("data:image/",true) || rawRoomImage.isBlank() ->
-                                    "https://zyora-group-voice-chat.onrender.com/api/rooms/image?roomId=${URLEncoder.encode(roomId,"UTF-8")}"
-                                rawRoomImage.startsWith("/") -> "https://zyora-group-voice-chat.onrender.com$rawRoomImage"
+                                    "https://zyora-server-emo9.onrender.com/api/rooms/image?roomId=${URLEncoder.encode(roomId,"UTF-8")}"
+                                rawRoomImage.startsWith("/") -> "https://zyora-server-emo9.onrender.com$rawRoomImage"
                                 else -> rawRoomImage
                             }
                             if (roomId.isBlank() || !seen.add(roomId)) continue
@@ -329,7 +329,7 @@ fun SearchPage(onBack:()->Unit={},onOpenProfile:(RoomProfileUser)->Unit={},onOpe
                                     Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(10.dp)).background(Color(0xFFE5E7EB))
                                 ) {
                                     AsyncImage(
-                                        model=u.image.ifBlank{"https://zyora-group-voice-chat.onrender.com/default-avatar.png"},
+                                        model=u.image.ifBlank{"https://zyora-server-emo9.onrender.com/default-avatar.png"},
                                         contentDescription=u.name,
                                         modifier=Modifier.fillMaxSize(),
                                         contentScale=ContentScale.Crop
