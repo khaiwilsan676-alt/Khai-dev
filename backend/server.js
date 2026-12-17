@@ -652,6 +652,7 @@ async function writeRoomPresenceSocket(roomId, socket) {
   try {
     await redis.sadd(roomPresenceIndexKey(room), String(socket.id));
     await redis.set(roomPresenceSocketKey(room, socket.id), JSON.stringify(record), { ex: ROOM_PRESENCE_TTL_SECONDS });
+    await redis.expire(roomPresenceIndexKey(room), ROOM_PRESENCE_TTL_SECONDS + 30);
   } catch (error) {
     console.warn("Redis room presence write skipped:", error.message);
   }
