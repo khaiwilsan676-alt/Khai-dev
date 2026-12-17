@@ -14,6 +14,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -86,6 +87,8 @@ fun SVIP5Page(
             modifier = Modifier
                 .fillMaxSize()
                 .background(pageBg)
+                .verticalScroll(rememberScrollState())
+                .padding(bottom = 112.dp)
         ) {
             // 1. TOP HERO STAGE (Background + 5% bottom mix + Header + Left SVIP5 + Right Video)
             Box(
@@ -118,21 +121,7 @@ fun SVIP5Page(
                 )
 
                 // Top Header (Back, SVIP, ?, Sliders, SVIP5..SVIP6 tabs)
-                Svip5SvipTopHeader(
-                    tabs = svipTabs,
-                    selectedIndex = selectedTab,
-                    onBack = onBack,
-                    onHelpClick = onHelpClick,
-                    onFilterClick = onFilterClick,
-                    onTabClick = { index ->
-                        selectedTab = index
-                        onTabSelected(index)
-                    },
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .fillMaxWidth()
-                        .statusBarsPadding()
-                )
+
 
                 // Hero Content Row: Left "SVIP5" Gold Serif Text + Right Side Video
                 Box(
@@ -188,26 +177,10 @@ fun SVIP5Page(
 
             // 2. UNLOCK REQUIREMENT LINE
             Text(
-                text = buildAnnotatedString {
-                    withStyle(SpanStyle(color = Color(0xFF9F7756))) {
-                        append("Unlock SVIP5 requires ")
-                    }
-                    withStyle(
-                        SpanStyle(
-                            color = Color(0xFFD9B57A),
-                            fontWeight = FontWeight.Medium
-                        )
-                    ) {
-                        append("500,000")
-                    }
-                    withStyle(SpanStyle(color = Color(0xFF9F7756))) {
-                        append(" more points")
-                    }
-                },
+                text = "SVIP 5 (Coming Soon)",
+                color = Color(0xFFDCE2EC),
                 fontSize = 13.5.sp,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 6.dp)
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)
             )
 
             Spacer(modifier = Modifier.height(14.dp))
@@ -239,7 +212,6 @@ fun SVIP5Page(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f)
                     .padding(horizontal = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
@@ -269,7 +241,42 @@ fun SVIP5Page(
                     }
                 }
             }
+
+            Spacer(modifier = Modifier.height(22.dp))
+            Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                GoldenLaurelBranch(isRightSide = false)
+                Spacer(modifier = Modifier.width(10.dp))
+                Text(text = "SVIP Privileges", color = Color(0xFFD8B273), fontSize = 16.5.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.3.sp)
+                Spacer(modifier = Modifier.width(10.dp))
+                GoldenLaurelBranch(isRightSide = true)
+            }
+            Spacer(modifier = Modifier.height(16.dp))
+            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    repeat(3) { Svip5EmptySvipIdentityCard(modifier = Modifier.weight(1f).height(142.dp)) }
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    repeat(3) { Svip5EmptySvipIdentityCard(modifier = Modifier.weight(1f).height(142.dp)) }
+                }
+            }
         }
+
+                Svip5SvipTopHeader(
+                    tabs = svipTabs,
+                    selectedIndex = selectedTab,
+                    onBack = onBack,
+                    onHelpClick = onHelpClick,
+                    onFilterClick = onFilterClick,
+                    onTabClick = { index ->
+                        selectedTab = index
+                        onTabSelected(index)
+                    },
+                    modifier = Modifier
+            .align(Alignment.TopCenter)
+            .fillMaxWidth()
+            .background(pageBg.copy(alpha = 0.98f))
+            .statusBarsPadding()
+                )
 
         // 5. BOTTOM STICKY CARD
         Svip5SvipBottomRechargeCard(
@@ -368,6 +375,8 @@ private fun Svip5EmptySvipIdentityCard(modifier: Modifier = Modifier) {
                 cornerRadius = cornerRadius,
                 style = Stroke(width = borderW)
             )
+
+        Text(text = "Coming Soon", color = Color.White.copy(alpha = 0.92f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.Center))
         }
     }
 }
