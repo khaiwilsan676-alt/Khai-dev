@@ -1028,11 +1028,41 @@ fun SellerLeaderboard(onBack: () -> Unit = {}) {
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        SellerCountdownDropdownBadge(
-                            selectedPeriod = period,
-                            nowMillis = nowMillis,
-                            onSelectPeriod = { period = it }
-                        )
+                        Row(
+                            modifier = Modifier
+                                .width(168.dp)
+                                .height(30.dp)
+                                .clip(RoundedCornerShape(50))
+                                .background(Color.Black.copy(alpha = 0.58f))
+                                .border(0.8.dp, Color(0xFFFF404E).copy(alpha = 0.55f), RoundedCornerShape(50)),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            listOf("daily" to "Daily", "weekly" to "Weekly", "monthly" to "Monthly")
+                                .forEach { (key, label) ->
+                                    val selected = period == key
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .fillMaxHeight()
+                                            .clip(RoundedCornerShape(50))
+                                            .background(
+                                                if (selected) Color(0xFFFF404E).copy(alpha = 0.22f)
+                                                else Color.Transparent
+                                            )
+                                            .clickable { period = key },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = label,
+                                            color = if (selected) Color(0xFFFF6570) else Color(0xFFFFB3B8),
+                                            fontSize = 10.sp,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
+                                }
+                        }
                         VideoSoundToggleButton(
                             isSoundOn = isSoundOn,
                             onToggle = {
