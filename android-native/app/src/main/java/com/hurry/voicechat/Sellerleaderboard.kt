@@ -103,6 +103,7 @@ fun SellerLeaderboard(onBack: () -> Unit = {}) {
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf("") }
     var showRules by remember { mutableStateOf(false) }
+    var refreshNonce by remember { mutableIntStateOf(0) }
 
     val player = remember(context) {
         ExoPlayer.Builder(context).build().apply {
@@ -124,7 +125,7 @@ fun SellerLeaderboard(onBack: () -> Unit = {}) {
         }
     }
 
-    LaunchedEffect(period) {
+    LaunchedEffect(period, refreshNonce) {
         loading = true
         error = ""
         runCatching { fetchSellerLeaderboard(period) }
@@ -239,7 +240,7 @@ fun SellerLeaderboard(onBack: () -> Unit = {}) {
             AndroidView(
                 factory = { viewContext ->
                     PlayerView(viewContext).apply {
-                        player = this@SellerLeaderboard.player
+                        this.player = player
                         useController = false
                     }
                 },
@@ -289,6 +290,7 @@ fun SellerLeaderboard(onBack: () -> Unit = {}) {
                         Text(error, color = Color.White, textAlign = TextAlign.Center)
                         Spacer(Modifier.height(10.dp))
                         Button(onClick = {
+                            refreshNonce++
                             loading = true
                             error = ""
                         }) { Text("Retry") }
