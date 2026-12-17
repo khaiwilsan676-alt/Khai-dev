@@ -292,7 +292,7 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
         while (true) {
             val ban = withContext(Dispatchers.IO) {
                 runCatching {
-                    val connection = (URL("https://zyora-server-emo9.onrender.com/api/check-ban").openConnection() as HttpURLConnection).apply {
+                    val connection = (URL("https://zyora-group-voice-chat.onrender.com/api/check-ban").openConnection() as HttpURLConnection).apply {
                         requestMethod = "POST"; connectTimeout = 7000; readTimeout = 7000; doOutput = true
                         setRequestProperty("Content-Type", "application/json")
                     }
@@ -336,7 +336,7 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
             withContext(Dispatchers.IO) {
                 runCatching {
                     val encoded = java.net.URLEncoder.encode(stableOwnerId, "UTF-8")
-                    val connection = (URL("https://zyora-server-emo9.onrender.com/api/rooms?roomId=$encoded").openConnection() as HttpURLConnection).apply {
+                    val connection = (URL("https://zyora-group-voice-chat.onrender.com/api/rooms?roomId=$encoded").openConnection() as HttpURLConnection).apply {
                         connectTimeout = 10000
                         readTimeout = 10000
                     }
@@ -490,7 +490,7 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
                 repeat(2) { attempt ->
                     if (result == null) {
                         result = runCatching {
-                            val connection = (URL("https://zyora-server-emo9.onrender.com/api/room-access").openConnection() as HttpURLConnection).apply {
+                            val connection = (URL("https://zyora-group-voice-chat.onrender.com/api/room-access").openConnection() as HttpURLConnection).apply {
                                 requestMethod = "POST"
                                 connectTimeout = 15000
                                 readTimeout = 60000
@@ -568,7 +568,7 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
             val room = withContext(Dispatchers.IO) {
                 runCatching {
                     val encoded = java.net.URLEncoder.encode(targetRoomId, "UTF-8")
-                    val connection = (URL("https://zyora-server-emo9.onrender.com/api/rooms?roomId=$encoded").openConnection() as HttpURLConnection).apply {
+                    val connection = (URL("https://zyora-group-voice-chat.onrender.com/api/rooms?roomId=$encoded").openConnection() as HttpURLConnection).apply {
                         connectTimeout = 8000
                         readTimeout = 8000
                         setRequestProperty("Accept", "application/json")
@@ -583,8 +583,8 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
                             .orEmpty()
                         val image = when {
                             rawImage.startsWith("data:image/", true) || rawImage.isBlank() ->
-                                "https://zyora-server-emo9.onrender.com/api/rooms/image?roomId=$encoded"
-                            rawImage.startsWith("/") -> "https://zyora-server-emo9.onrender.com$rawImage"
+                                "https://zyora-group-voice-chat.onrender.com/api/rooms/image?roomId=$encoded"
+                            rawImage.startsWith("/") -> "https://zyora-group-voice-chat.onrender.com$rawImage"
                             else -> rawImage
                         }
                         HurryRoom(
@@ -603,7 +603,7 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
                     HurryRoom(
                         id = targetRoomId,
                         name = "Room",
-                        image = "https://zyora-server-emo9.onrender.com/api/rooms/image?roomId=" + encoded,
+                        image = "https://zyora-group-voice-chat.onrender.com/api/rooms/image?roomId=" + encoded,
                         country = "",
                         accountId = targetRoomId
                     )
@@ -847,7 +847,7 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
                                     val room = mineCreatedRoom ?: HurryRoom(
                                         id = stableOwnerId.ifBlank { "mine-room" },
                                         name = "Room",
-                                        image = authPrefs.getString("image", "").orEmpty().ifBlank { "https://zyora-server-emo9.onrender.com/default-avatar.png" },
+                                        image = authPrefs.getString("image", "").orEmpty().ifBlank { "https://zyora-group-voice-chat.onrender.com/default-avatar.png" },
                                         country = authPrefs.getString("country", "").orEmpty(),
                                         accountId = stableOwnerId.ifBlank { userId }
                                     ).also {
@@ -1102,7 +1102,7 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
                     ) {
                         AsyncImage(
                             model = banner.senderAvatar.ifBlank {
-                                "https://zyora-server-emo9.onrender.com/default-avatar.png"
+                                "https://zyora-group-voice-chat.onrender.com/default-avatar.png"
                             },
                             contentDescription = "Sender avatar",
                             modifier = Modifier.size(42.dp).clip(CircleShape),
@@ -1310,7 +1310,7 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
 
 
 private fun resolveKeptRoomDp(image: String, roomId: String): String {
-    val api = "https://zyora-server-emo9.onrender.com"
+    val api = "https://zyora-group-voice-chat.onrender.com"
     val raw = image.trim()
     val encodedRoomId = java.net.URLEncoder.encode(roomId.trim(), "UTF-8")
     val roomImageEndpoint = "$api/api/rooms/image?roomId=$encodedRoomId"
