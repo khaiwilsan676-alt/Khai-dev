@@ -5498,11 +5498,12 @@ io.on("connection", (socket) => {
     if (!text && type !== "image" && type !== "voice" && type !== "gift") return;
 
     if (db) {
-      const blockRecord = await db.collection("blocks").findOne({
-        blockerId: receiverAccountId,
-        blockedId: senderAccountId
-      });
-      if (blockRecord) return;
+      const users = db.collection("users");
+      const sender = await users.findOne({ $or: [{ uid: senderAccountId }, { id: senderAccountId }, { appLongId: senderAccountId }, { accountId: senderAccountId }, { accountNumber: senderAccountId }] }, { projection: { blockedUsers: 1 } });
+      const receiver = await users.findOne({ $or: [{ uid: receiverAccountId }, { id: receiverAccountId }, { appLongId: receiverAccountId }, { accountId: receiverAccountId }, { accountNumber: receiverAccountId }] }, { projection: { blockedUsers: 1 } });
+      const senderBlocks = Array.isArray(sender?.blockedUsers) ? sender.blockedUsers.map(String) : [];
+      const receiverBlocks = Array.isArray(receiver?.blockedUsers) ? receiver.blockedUsers.map(String) : [];
+      if (senderBlocks.includes(receiverAccountId) || receiverBlocks.includes(senderAccountId)) return;
     }
 
     const normalizedMessage = {
