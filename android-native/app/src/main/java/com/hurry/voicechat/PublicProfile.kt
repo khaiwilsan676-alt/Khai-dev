@@ -1355,7 +1355,7 @@ fun PublicProfileScreen(
                             Icon(Icons.Default.ContentCopy, contentDescription = "Copy", tint = Color.Gray, modifier = Modifier.size(14.dp))
                         }
                         Text(" | ", color = Color.Gray)
-                        Text("${if (followers >= 0) followers.toString() else "—"} Fans", fontSize = 12.sp, color = Color.Gray)
+                        Text("${followers.coerceAtLeast(0)} Fans", fontSize = 12.sp, color = Color.Gray)
                     }
 
                     // --- EDITED: Lv.1 Ke side Family tag aur Name Center ---
