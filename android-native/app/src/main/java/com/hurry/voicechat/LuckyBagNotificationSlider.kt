@@ -70,7 +70,7 @@ private fun luckyBagClaimImage(claim: JSONObject): String {
         ?: "")
     return when {
         value.isBlank() -> "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/default-avatar.png"
-        value.startsWith("/") -> "https://zyora-group-voice-chat.onrender.com$value"
+        value.startsWith("/") -> "https://zyora-server-emo9.onrender.com$value"
         else -> value
     }
 }
@@ -387,7 +387,7 @@ fun LuckyBagOpenConfirmCards(
             luckyBagClaimsLoading = true
             val result = withContext(Dispatchers.IO) {
                 runCatching {
-                    val connection = (java.net.URL("https://zyora-group-voice-chat.onrender.com/api/lucky-bag/$luckyBagId").openConnection() as java.net.HttpURLConnection).apply {
+                    val connection = (java.net.URL("https://zyora-server-emo9.onrender.com/api/lucky-bag/$luckyBagId").openConnection() as java.net.HttpURLConnection).apply {
                         connectTimeout = 5000; readTimeout = 6000
                         setRequestProperty("Cache-Control", "no-cache, no-store")
                     }
@@ -473,7 +473,7 @@ fun LuckyBagOpenConfirmCards(
                                                 .put("accountId", claimantAccountId)
                                                 .put("userName", claimantName).put("userImage", claimantImage)
                                             val idToken = SocketIOConfig.getFirebaseIdToken() ?: error("Please sign in again.")
-                                            val connection = (java.net.URL("https://zyora-group-voice-chat.onrender.com/api/lucky-bag/claim").openConnection() as java.net.HttpURLConnection).apply { setRequestProperty("Authorization", "Bearer $idToken");
+                                            val connection = (java.net.URL("https://zyora-server-emo9.onrender.com/api/lucky-bag/claim").openConnection() as java.net.HttpURLConnection).apply { setRequestProperty("Authorization", "Bearer $idToken");
                                                 requestMethod = "POST"
                                                 connectTimeout = 12000
                                                 readTimeout = 15000
@@ -644,7 +644,7 @@ fun LuckyBagOpenConfirmCards(
                             } else if (visibleClaims.isEmpty()) {
                                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                     AsyncImage(
-                                        model = claimantImage.ifBlank { "https://zyora-group-voice-chat.onrender.com/default-avatar.png" },
+                                        model = claimantImage.ifBlank { "https://zyora-server-emo9.onrender.com/default-avatar.png" },
                                         contentDescription = "Your avatar",
                                         modifier = Modifier.size(36.dp).clip(CircleShape),
                                         contentScale = ContentScale.Crop
@@ -790,7 +790,7 @@ fun LuckyBagOpenConfirmCards(
                                             val payload = JSONObject()
                                                 .put("bagId", luckyBagId)
                                                 .put("userId", canonicalWalletUserId)
-                                            val connection = (java.net.URL("https://zyora-group-voice-chat.onrender.com/api/lucky-bag/confirm").openConnection() as java.net.HttpURLConnection).apply {
+                                            val connection = (java.net.URL("https://zyora-server-emo9.onrender.com/api/lucky-bag/confirm").openConnection() as java.net.HttpURLConnection).apply {
                                                 requestMethod = "POST"
                                                 connectTimeout = 12000
                                                 readTimeout = 15000
