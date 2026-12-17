@@ -4241,6 +4241,10 @@ io.on("connection", (socket) => {
       if (!roomId || (!userId && !accountId)) return;
 
       const room = String(roomId);
+      if (socket.roomId && String(socket.roomId) !== room) {
+        if (socket.roomPresenceHeartbeat) clearInterval(socket.roomPresenceHeartbeat);
+        removeRoomPresenceSocket(String(socket.roomId), socket.id);
+      }
       const accId = accountId ? String(accountId) : String(userId);
       const requestedOwnerId = String(roomOwnerId || "");
 
@@ -4461,6 +4465,8 @@ io.on("connection", (socket) => {
         socket.emit("room_locked", { roomId: room, ownerId: String(cachedLock.ownerId || "") });
 
         // Revert join side effects
+        if (socket.roomPresenceHeartbeat) clearInterval(socket.roomPresenceHeartbeat);
+        removeRoomPresenceSocket(room, socket.id);
         socket.leave(`room:${room}`);
         clearUserSeatGracefully(room, accId, 0);
         removeUserFromRoom(room, accId);
@@ -4484,6 +4490,8 @@ io.on("connection", (socket) => {
             socket.emit("room_locked", { roomId: room, ownerId: owner });
 
             // Revert join side effects
+            if (socket.roomPresenceHeartbeat) clearInterval(socket.roomPresenceHeartbeat);
+            removeRoomPresenceSocket(room, socket.id);
             socket.leave(`room:${room}`);
             clearUserSeatGracefully(room, accId, 0);
             removeUserFromRoom(room, accId);
@@ -5116,6 +5124,8 @@ io.on("connection", (socket) => {
     if (!roomId || !socketIsInRoom(socket, roomId) ||
         !actorId || !socketOwnsIdentity(socket, actorId)) return;
 
+    if (socket.roomPresenceHeartbeat) clearInterval(socket.roomPresenceHeartbeat);
+    removeRoomPresenceSocket(roomId, socket.id);
     const presenceId = String(socket.roomPresenceKey || socket.roomAccountId || actorId);
     cancelPendingSeatDisconnect(roomId, presenceId);
     if (clearUserSeat(roomId, presenceId)) emitRoomSeats(roomId);
