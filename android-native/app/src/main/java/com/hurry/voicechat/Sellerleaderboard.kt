@@ -938,57 +938,69 @@ fun SellerLeaderboard(onBack: () -> Unit = {}) {
                         onSuccess = { topBgLoaded = true }
                     )
 
-                    // Top 5 sellers (with fallback avatar) overlaid directly on top image
-                    Column(
-                        modifier = Modifier
-                            .matchParentSize()
-                            .statusBarsPadding()
-                            .padding(top = 44.dp, bottom = 36.dp, start = 10.dp, end = 10.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
+                    // Top 5 sellers (with fallback avatar) positioned directly over their respective trophies
+                    BoxWithConstraints(
+                        modifier = Modifier.matchParentSize()
                     ) {
-                        Spacer(Modifier.weight(1f))
-
-                        // TOP 1 (Center)
+                        // TOP 1 (Center Trophy)
                         SellerPodiumSlot(
                             entry = rows.getOrNull(0),
-                            ringSize = 68.dp
+                            ringSize = 68.dp,
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .offset(
+                                    x = 0.dp,
+                                    y = maxHeight * 0.295f
+                                )
                         )
 
-                        // TOP 2 (Left) & TOP 3 (Right)
-                        Row(
+                        // TOP 2 (Mid-Left Trophy)
+                        SellerPodiumSlot(
+                            entry = rows.getOrNull(1),
+                            ringSize = 58.dp,
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .offset(y = (-8).dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.Top
-                        ) {
-                            SellerPodiumSlot(
-                                entry = rows.getOrNull(1),
-                                ringSize = 58.dp
-                            )
-                            SellerPodiumSlot(
-                                entry = rows.getOrNull(2),
-                                ringSize = 58.dp
-                            )
-                        }
+                                .align(Alignment.TopCenter)
+                                .offset(
+                                    x = maxWidth * (-0.325f),
+                                    y = maxHeight * 0.385f
+                                )
+                        )
 
-                        // TOP 4 (Bottom-Left) & TOP 5 (Bottom-Right)
-                        Row(
+                        // TOP 3 (Mid-Right Trophy)
+                        SellerPodiumSlot(
+                            entry = rows.getOrNull(2),
+                            ringSize = 58.dp,
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.Top
-                        ) {
-                            SellerPodiumSlot(
-                                entry = rows.getOrNull(3),
-                                ringSize = 54.dp
-                            )
-                            SellerPodiumSlot(
-                                entry = rows.getOrNull(4),
-                                ringSize = 54.dp
-                            )
-                        }
+                                .align(Alignment.TopCenter)
+                                .offset(
+                                    x = maxWidth * 0.335f,
+                                    y = maxHeight * 0.405f
+                                )
+                        )
+
+                        // TOP 4 (Bottom-Left Trophy)
+                        SellerPodiumSlot(
+                            entry = rows.getOrNull(3),
+                            ringSize = 54.dp,
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .offset(
+                                    x = maxWidth * (-0.255f),
+                                    y = maxHeight * 0.625f
+                                )
+                        )
+
+                        // TOP 5 (Bottom-Right Trophy)
+                        SellerPodiumSlot(
+                            entry = rows.getOrNull(4),
+                            ringSize = 54.dp,
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .offset(
+                                    x = maxWidth * 0.245f,
+                                    y = maxHeight * 0.650f
+                                )
+                        )
                     }
 
                     Row(
