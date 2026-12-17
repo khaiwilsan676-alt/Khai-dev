@@ -241,7 +241,7 @@ fun MedalScreen(onBack: () -> Unit) {
         val latest = withContext(Dispatchers.IO) {
             runCatching {
                 val encoded = URLEncoder.encode(medalUserId, "UTF-8")
-                val connection = (URL("https://zyora-group-voice-chat.onrender.com/api/store/inventory/$encoded").openConnection() as HttpURLConnection).apply {
+                val connection = (URL("https://zyora-server-emo9.onrender.com/api/store/inventory/$encoded").openConnection() as HttpURLConnection).apply {
                     connectTimeout = 10000
                     readTimeout = 12000
                     useCaches = false
@@ -270,7 +270,7 @@ fun MedalScreen(onBack: () -> Unit) {
             val refreshed = withContext(Dispatchers.IO) {
                 runCatching {
                     val encoded = URLEncoder.encode(medalUserId, "UTF-8")
-                    val connection = (URL("https://zyora-group-voice-chat.onrender.com/api/store/inventory/$encoded").openConnection() as HttpURLConnection).apply {
+                    val connection = (URL("https://zyora-server-emo9.onrender.com/api/store/inventory/$encoded").openConnection() as HttpURLConnection).apply {
                         connectTimeout = 10000
                         readTimeout = 12000
                         useCaches = false
