@@ -3008,9 +3008,9 @@ app.get("/api/seller/leaderboard", async (req, res) => {
           as: "sellerProfile"
         }
       },
+      { $set: { sellerProfile: { $arrayElemAt: ["$sellerProfile", 0] } } },
       {
         $set: {
-          sellerProfile: { $arrayElemAt: ["$sellerProfile", 0] },
           name: {
             $cond: [
               { $in: ["$name", ["", null, "Seller", "User"]] },
