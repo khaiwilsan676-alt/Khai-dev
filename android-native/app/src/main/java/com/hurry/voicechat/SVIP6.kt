@@ -817,6 +817,10 @@ private fun ChromaKeySvipVideoPlayer(
     onAspectRatioReady: (Float) -> Unit = {}
 ) {
     val rendererHolder = remember(videoUrl) { mutableStateOf<Svip6ChromaKeyGlRenderer?>(null) }
+    val surfaceViewHolder = remember(videoUrl) { mutableStateOf<GLSurfaceView?>(null) }
+    val density = LocalDensity.current
+    val stickyHeaderBottomPx = WindowInsets.statusBars.getTop(density).toFloat() +
+        with(density) { 80.dp.toPx() }
 
     DisposableEffect(videoUrl) {
         onDispose {
