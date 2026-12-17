@@ -58,7 +58,7 @@ import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
-private const val SellerApi = "https://zyora-server-emo9.onrender.com"
+private const val SellerApi = "https://zyora-group-voice-chat.onrender.com"
 private const val SellerCoinIconUrl = "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/file_00000000e56882119c217d508b6733dc.png"
 private const val GPayIconUrl = "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/IMG_20261030_135231.jpg"
 private const val PhonePeIconUrl = "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/IMG_20261030_135211.jpg"
