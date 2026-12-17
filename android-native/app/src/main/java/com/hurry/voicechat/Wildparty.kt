@@ -1226,6 +1226,7 @@ fun Wildparty(onClose:()->Unit={},onMinimize:()->Unit={},modifier:Modifier=Modif
  var processedRound by remember{mutableIntStateOf(-1)}
  var winnerDataRound by remember{mutableIntStateOf(-1)}
  var globalRoundWinners by remember{mutableStateOf<List<WpRoundWinner>>(emptyList())}
+ var myRoundWinner by remember{mutableStateOf<WpRoundWinner?>(null)}
 
  // Flying coins + bottom-left popup states
  val bottomLeftPopup = remember { Animatable(0f) }
@@ -1573,6 +1574,7 @@ fun Wildparty(onClose:()->Unit={},onMinimize:()->Unit={},modifier:Modifier=Modif
    if (winnerDataRound != round) {
     winnerDataRound = round
     globalRoundWinners = emptyList()
+    myRoundWinner = null
     if (betsRound != round) {
      bets = emptyMap()
      betsRound = round
@@ -1645,6 +1647,7 @@ fun Wildparty(onClose:()->Unit={},onMinimize:()->Unit={},modifier:Modifier=Modif
     fun firstValid(vararg values: String?): String =
      values.firstOrNull { !it.isNullOrBlank() && it != "null" && it != "undefined" }.orEmpty()
     fun publishWinner(name: String, avatar: String) {
+     myRoundWinner = WpRoundWinner(name.ifBlank { "User" }, avatar, winAmount)
      gameSocket?.emit("wildparty_winner_update", JSONObject()
       .put("round", round).put("userId", walletAccountId).put("accountId", walletAccountNumber)
       .put("name", name.ifBlank { "User" }).put("avatar", avatar).put("win", winAmount))
@@ -1676,6 +1679,8 @@ fun Wildparty(onClose:()->Unit={},onMinimize:()->Unit={},modifier:Modifier=Modif
       ).ifBlank { preferenceAvatar }
       if (canonicalName != preferenceName || canonicalAvatar != preferenceAvatar) {
        publishWinner(canonicalName, canonicalAvatar)
+      } else {
+       myRoundWinner = WpRoundWinner(canonicalName, canonicalAvatar, winAmount)
       }
      }
     }
@@ -2537,7 +2542,7 @@ fun Wildparty(onClose:()->Unit={},onMinimize:()->Unit={},modifier:Modifier=Modif
        val frame = wpAsset( item.second)
        val frameSize = if (isFirst) 84.dp else 76.dp
        val rankIndex = when(item.first){"1st"->0;"2nd"->1;else->2}
-       val globalWinner = globalRoundWinners.getOrNull(rankIndex)
+       val globalWinner = if (rankIndex == 0 && winAmount > 0L) myRoundWinner else globalRoundWinners.getOrNull(rankIndex)
 
        Column(
         modifier = Modifier
