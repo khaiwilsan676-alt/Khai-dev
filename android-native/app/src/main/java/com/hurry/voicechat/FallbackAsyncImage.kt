@@ -23,7 +23,7 @@ private fun normalizeZyoraAvatarSource(raw: String): String {
     val activeApi = "https://zyora-server-emo9.onrender.com"
     if (source.startsWith("http://", true) || source.startsWith("https://", true)) {
         return source.replace(
-            Regex("^https?://zyora-server(?:-[a-z0-9]+)?\\.onrender\\.com", RegexOption.IGNORE_CASE),
+            Regex("^https?://(?:zyora-group-voice-chat|zyora-server(?:-[a-z0-9]+)?)\\.onrender\\.com", RegexOption.IGNORE_CASE),
             activeApi
         )
     }
