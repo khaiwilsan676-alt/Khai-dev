@@ -79,7 +79,7 @@ android {
             // resources referenced dynamically by the app or native integrations.
             // Include native symbol tables so Play Console can symbolicate native crashes.
             ndk {
-                debugSymbolLevel = "SYMBOL_TABLE"
+                debugSymbolLevel = "FULL"
             }
             // Prefer the separately configured upload key when present. Until
             // the owner supplies one, use the stable CI debug keystore only as
