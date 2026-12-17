@@ -44,7 +44,7 @@ export const ownerUserImageUrl = (value: unknown): string => {
   if (/^https?:\/\//i.test(image)) {
     try {
       const parsed = new URL(image);
-      if (/^zyora-server(?:-[^.]+)?\.onrender\.com$/i.test(parsed.hostname)) {
+      if (/^(?:zyora-group-voice-chat|zyora-server(?:-[^.]+)?)\.onrender\.com$/i.test(parsed.hostname)) {
         return `${ROOM_API_BASE}${parsed.pathname}${parsed.search}${parsed.hash}`;
       }
       return image;
