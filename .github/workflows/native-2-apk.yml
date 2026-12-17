@@ -104,7 +104,11 @@ jobs:
           RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
         run: |
           if [ -z "$RELEASE_KEYSTORE_BASE64" ]; then
-            echo "::error::RELEASE_KEYSTORE_BASE64 secret is missing."
+            echo "No release upload keystore configured; using the stable CI debug key for this Release test build."
+            exit 0
+          fi
+          if [ -z "$RELEASE_STORE_PASSWORD" ] || [ -z "$RELEASE_KEY_ALIAS" ]; then
+            echo "::error::Release keystore is configured, but RELEASE_STORE_PASSWORD or RELEASE_KEY_ALIAS is missing."
             exit 1
           fi
           mkdir -p "$RUNNER_TEMP/zyora-signing"
