@@ -6,6 +6,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
@@ -234,6 +235,227 @@ private fun SellerCountdownDropdownBadge(
                     }
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun SellerPeriodRoyalTabs(
+    selectedPeriod: String,
+    onSelectPeriod: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .width(144.dp)
+            .height(30.dp)
+    ) {
+        // Outer royal dark-brown hexagonal frame with champagne-gold border & pointed end ornaments
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            val cy = h / 2f
+            val tipInset = 3.2.dp.toPx()
+            val chamfer = 6.5.dp.toPx()
+            val strokePad = 1.dp.toPx()
+
+            val outerPath = Path().apply {
+                moveTo(tipInset, cy)
+                lineTo(tipInset + chamfer, strokePad)
+                lineTo(w - tipInset - chamfer, strokePad)
+                lineTo(w - tipInset, cy)
+                lineTo(w - tipInset - chamfer, h - strokePad)
+                lineTo(tipInset + chamfer, h - strokePad)
+                close()
+            }
+
+            // Dark royal espresso fill
+            drawPath(
+                path = outerPath,
+                brush = Brush.verticalGradient(
+                    colorStops = arrayOf(
+                        0.00f to Color(0xEB1A0B05),
+                        0.45f to Color(0xEB2F1509),
+                        1.00f to Color(0xEB472210)
+                    )
+                )
+            )
+
+            // Subtle dark inner outline
+            val innerInset = 2.dp.toPx()
+            val innerPath = Path().apply {
+                moveTo(tipInset + innerInset * 0.8f, cy)
+                lineTo(tipInset + chamfer + innerInset * 0.4f, strokePad + innerInset)
+                lineTo(w - tipInset - chamfer - innerInset * 0.4f, strokePad + innerInset)
+                lineTo(w - tipInset - innerInset * 0.8f, cy)
+                lineTo(w - tipInset - chamfer - innerInset * 0.4f, h - strokePad - innerInset)
+                lineTo(tipInset + chamfer + innerInset * 0.4f, h - strokePad - innerInset)
+                close()
+            }
+            drawPath(
+                path = innerPath,
+                color = Color(0x66D9B37C),
+                style = Stroke(width = 0.6.dp.toPx(), join = StrokeJoin.Round)
+            )
+
+            // Outer metallic pale-gold border
+            drawPath(
+                path = outerPath,
+                brush = Brush.verticalGradient(
+                    colorStops = arrayOf(
+                        0.00f to Color(0xFFFFF4DC),
+                        0.35f to Color(0xFFDDC195),
+                        0.68f to Color(0xFFC29A63),
+                        1.00f to Color(0xFFF7E2BD)
+                    )
+                ),
+                style = Stroke(width = 1.35.dp.toPx(), join = StrokeJoin.Round)
+            )
+
+            // Left ornamental golden tip
+            val leftTip = Path().apply {
+                moveTo(0f, cy)
+                lineTo(tipInset + 1.2.dp.toPx(), cy - 3.dp.toPx())
+                lineTo(tipInset + 0.4.dp.toPx(), cy)
+                lineTo(tipInset + 1.2.dp.toPx(), cy + 3.dp.toPx())
+                close()
+            }
+            drawPath(path = leftTip, color = Color(0xFFF6DFB5))
+
+            // Right ornamental golden tip
+            val rightTip = Path().apply {
+                moveTo(w, cy)
+                lineTo(w - tipInset - 1.2.dp.toPx(), cy - 3.dp.toPx())
+                lineTo(w - tipInset - 0.4.dp.toPx(), cy)
+                lineTo(w - tipInset - 1.2.dp.toPx(), cy + 3.dp.toPx())
+                close()
+            }
+            drawPath(path = rightTip, color = Color(0xFFF6DFB5))
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 4.5.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            listOf("daily" to "Daily", "weekly" to "Weekly", "monthly" to "Monthly")
+                .forEach { (key, label) ->
+                    val selected = selectedPeriod == key
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) { onSelectPeriod(key) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (selected) {
+                            Canvas(modifier = Modifier.fillMaxSize()) {
+                                val w = size.width
+                                val h = size.height
+                                val cy = h / 2f
+                                val cut = 5.dp.toPx()
+                                val padY = 0.6.dp.toPx()
+
+                                val pillPath = Path().apply {
+                                    moveTo(0f, cy)
+                                    lineTo(cut, padY)
+                                    lineTo(w - cut, padY)
+                                    lineTo(w, cy)
+                                    lineTo(w - cut, h - padY)
+                                    lineTo(cut, h - padY)
+                                    close()
+                                }
+
+                                // Glossy luminous golden-champagne selected fill
+                                drawPath(
+                                    path = pillPath,
+                                    brush = Brush.verticalGradient(
+                                        colorStops = arrayOf(
+                                            0.00f to Color(0xFFFFFCF3),
+                                            0.34f to Color(0xFFFCE2BA),
+                                            0.56f to Color(0xFFD98742),
+                                            0.78f to Color(0xFFEDA969),
+                                            1.00f to Color(0xFFFFEAC8)
+                                        )
+                                    )
+                                )
+
+                                // Soft warm highlight glow on lower center
+                                drawPath(
+                                    path = pillPath,
+                                    brush = Brush.radialGradient(
+                                        colors = listOf(
+                                            Color(0x66FFFDF5),
+                                            Color.Transparent
+                                        ),
+                                        center = Offset(w * 0.50f, h * 0.25f),
+                                        radius = w * 0.55f
+                                    )
+                                )
+
+                                // Tiny golden sparkles inside selected pill
+                                drawCircle(
+                                    color = Color(0xE6FFFDF5),
+                                    radius = 1.2.dp.toPx(),
+                                    center = Offset(w * 0.19f, h * 0.72f)
+                                )
+                                drawCircle(
+                                    color = Color(0xCCFFEBC9),
+                                    radius = 0.8.dp.toPx(),
+                                    center = Offset(w * 0.28f, h * 0.64f)
+                                )
+                                drawCircle(
+                                    color = Color(0xCCFFFDF5),
+                                    radius = 0.9.dp.toPx(),
+                                    center = Offset(w * 0.80f, h * 0.70f)
+                                )
+
+                                // Outer bronze bevel stroke
+                                drawPath(
+                                    path = pillPath,
+                                    color = Color(0xCC6D3A14),
+                                    style = Stroke(width = 1.4.dp.toPx(), join = StrokeJoin.Round)
+                                )
+
+                                // Inner crisp pale-gold rim
+                                val innerPad = 1.dp.toPx()
+                                val innerPill = Path().apply {
+                                    moveTo(innerPad, cy)
+                                    lineTo(cut + innerPad * 0.4f, padY + innerPad)
+                                    lineTo(w - cut - innerPad * 0.4f, padY + innerPad)
+                                    lineTo(w - innerPad, cy)
+                                    lineTo(w - cut - innerPad * 0.4f, h - padY - innerPad)
+                                    lineTo(cut + innerPad * 0.4f, h - padY - innerPad)
+                                    close()
+                                }
+                                drawPath(
+                                    path = innerPill,
+                                    brush = Brush.verticalGradient(
+                                        listOf(
+                                            Color(0xFFFFF8E6),
+                                            Color(0xFFD79B59),
+                                            Color(0xFFFFE9C6)
+                                        )
+                                    ),
+                                    style = Stroke(width = 0.9.dp.toPx(), join = StrokeJoin.Round)
+                                )
+                            }
+                        }
+
+                        Text(
+                            text = label,
+                            color = if (selected) Color(0xFF421E07) else Color(0xFFD0C3B7),
+                            fontSize = 10.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
         }
     }
 }
@@ -575,50 +797,54 @@ private fun SellerPodiumSlot(
                     .align(Alignment.TopCenter)
                     .background(goldenFadeBorderBrush)
             )
-            Text(
-                text = displayName,
-                color = Color(0xFFFFF8E7),
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                fontFamily = FontFamily.Serif,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.5.dp)
-            )
+            Column(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 3.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = displayName,
+                    color = Color(0xFFFFF8E7),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Serif,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(Modifier.height(1.5.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    AsyncImage(
+                        model = SellerPodiumCoinIconUrl,
+                        contentDescription = null,
+                        modifier = Modifier.size(15.dp),
+                        contentScale = ContentScale.Fit
+                    )
+                    Spacer(Modifier.width(3.dp))
+                    Text(
+                        text = displayCoins,
+                        style = TextStyle(
+                            color = Color(0xFFFFE596),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            shadow = Shadow(
+                                color = Color(0xE6000000),
+                                offset = Offset(0f, 1.5f),
+                                blurRadius = 3f
+                            )
+                        ),
+                        maxLines = 1
+                    )
+                }
+            }
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(1.dp)
                     .align(Alignment.BottomCenter)
                     .background(goldenFadeBorderBrush)
-            )
-        }
-        Spacer(Modifier.height(3.dp))
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center
-        ) {
-            AsyncImage(
-                model = SellerPodiumCoinIconUrl,
-                contentDescription = null,
-                modifier = Modifier.size(15.dp),
-                contentScale = ContentScale.Fit
-            )
-            Spacer(Modifier.width(3.dp))
-            Text(
-                text = displayCoins,
-                style = TextStyle(
-                    color = Color(0xFFFFE596),
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    shadow = Shadow(
-                        color = Color(0xE6000000),
-                        offset = Offset(0f, 1.5f),
-                        blurRadius = 3f
-                    )
-                ),
-                maxLines = 1
             )
         }
     }
@@ -942,7 +1168,7 @@ fun SellerLeaderboard(onBack: () -> Unit = {}) {
                     BoxWithConstraints(
                         modifier = Modifier.matchParentSize()
                     ) {
-                        // TOP 1 (Center Trophy)
+                        // TOP 1 (Center Trophy) - 10dp niche
                         SellerPodiumSlot(
                             entry = rows.getOrNull(0),
                             ringSize = 68.dp,
@@ -950,11 +1176,11 @@ fun SellerLeaderboard(onBack: () -> Unit = {}) {
                                 .align(Alignment.TopCenter)
                                 .offset(
                                     x = 0.dp,
-                                    y = maxHeight * 0.295f
+                                    y = maxHeight * 0.295f + 10.dp
                                 )
                         )
 
-                        // TOP 2 (Mid-Left Trophy)
+                        // TOP 2 (Mid-Left Trophy) - 15dp niche
                         SellerPodiumSlot(
                             entry = rows.getOrNull(1),
                             ringSize = 58.dp,
@@ -962,11 +1188,11 @@ fun SellerLeaderboard(onBack: () -> Unit = {}) {
                                 .align(Alignment.TopCenter)
                                 .offset(
                                     x = maxWidth * (-0.325f),
-                                    y = maxHeight * 0.385f
+                                    y = maxHeight * 0.385f + 15.dp
                                 )
                         )
 
-                        // TOP 3 (Mid-Right Trophy)
+                        // TOP 3 (Mid-Right Trophy) - 15dp niche
                         SellerPodiumSlot(
                             entry = rows.getOrNull(2),
                             ringSize = 58.dp,
@@ -974,11 +1200,11 @@ fun SellerLeaderboard(onBack: () -> Unit = {}) {
                                 .align(Alignment.TopCenter)
                                 .offset(
                                     x = maxWidth * 0.335f,
-                                    y = maxHeight * 0.405f
+                                    y = maxHeight * 0.405f + 15.dp
                                 )
                         )
 
-                        // TOP 4 (Bottom-Left Trophy)
+                        // TOP 4 (Bottom-Left Trophy) - 15dp niche
                         SellerPodiumSlot(
                             entry = rows.getOrNull(3),
                             ringSize = 54.dp,
@@ -986,11 +1212,11 @@ fun SellerLeaderboard(onBack: () -> Unit = {}) {
                                 .align(Alignment.TopCenter)
                                 .offset(
                                     x = maxWidth * (-0.255f),
-                                    y = maxHeight * 0.625f
+                                    y = maxHeight * 0.625f + 15.dp
                                 )
                         )
 
-                        // TOP 5 (Bottom-Right Trophy)
+                        // TOP 5 (Bottom-Right Trophy) - 15dp niche
                         SellerPodiumSlot(
                             entry = rows.getOrNull(4),
                             ringSize = 54.dp,
@@ -998,7 +1224,7 @@ fun SellerLeaderboard(onBack: () -> Unit = {}) {
                                 .align(Alignment.TopCenter)
                                 .offset(
                                     x = maxWidth * 0.245f,
-                                    y = maxHeight * 0.650f
+                                    y = maxHeight * 0.650f + 15.dp
                                 )
                         )
                     }
@@ -1006,6 +1232,7 @@ fun SellerLeaderboard(onBack: () -> Unit = {}) {
                     Row(
                         Modifier
                             .fillMaxWidth()
+                            .align(Alignment.TopStart)
                             .statusBarsPadding()
                             .padding(horizontal = 14.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -1022,6 +1249,7 @@ fun SellerLeaderboard(onBack: () -> Unit = {}) {
                             contentDescription = null,
                             modifier = Modifier
                                 .weight(1f)
+                                .height(38.dp)
                                 .padding(horizontal = 6.dp),
                             contentScale = ContentScale.Fit
                         )
@@ -1042,41 +1270,10 @@ fun SellerLeaderboard(onBack: () -> Unit = {}) {
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .width(144.dp)
-                                .height(30.dp)
-                                .clip(RoundedCornerShape(50))
-                                .background(Color.Black.copy(alpha = 0.58f))
-                                .border(0.8.dp, Color(0xFFFF404E).copy(alpha = 0.55f), RoundedCornerShape(50)),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            listOf("daily" to "Daily", "weekly" to "Weekly", "monthly" to "Monthly")
-                                .forEach { (key, label) ->
-                                    val selected = period == key
-                                    Box(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .fillMaxHeight()
-                                            .clip(RoundedCornerShape(50))
-                                            .background(
-                                                if (selected) Color(0xFFFF404E).copy(alpha = 0.22f)
-                                                else Color.Transparent
-                                            )
-                                            .clickable { period = key },
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            text = label,
-                                            color = if (selected) Color(0xFFFF6570) else Color(0xFFFFB3B8),
-                                            fontSize = 10.sp,
-                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                            maxLines = 1,
-                                            softWrap = false
-                                        )
-                                    }
-                                }
-                        }
+                        SellerPeriodRoyalTabs(
+                            selectedPeriod = period,
+                            onSelectPeriod = { period = it }
+                        )
                         VideoSoundToggleButton(
                             isSoundOn = isSoundOn,
                             onToggle = {
