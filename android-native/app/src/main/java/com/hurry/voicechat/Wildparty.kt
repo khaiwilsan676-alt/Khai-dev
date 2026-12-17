@@ -2541,6 +2541,8 @@ fun Wildparty(onClose:()->Unit={},onMinimize:()->Unit={},modifier:Modifier=Modif
        val isFirst = item.first == "1st"
        val frame = wpAsset( item.second)
        val frameSize = if (isFirst) 84.dp else 76.dp
+       // Match Dragon Battle's avatar size inside the podium frame.
+       val avatarSize = if (isFirst) 58.dp else 52.dp
        val rankIndex = when(item.first){"1st"->0;"2nd"->1;else->2}
        val globalWinner = if (rankIndex == 0 && winAmount > 0L) myRoundWinner else globalRoundWinners.getOrNull(rankIndex)
 
@@ -2567,7 +2569,7 @@ fun Wildparty(onClose:()->Unit={},onMinimize:()->Unit={},modifier:Modifier=Modif
            AsyncImage(
             model = winnerAvatarUrl,
             contentDescription = globalWinner.name,
-            modifier = Modifier.size(frameSize).clip(CircleShape),
+            modifier = Modifier.size(avatarSize).offset(y = 2.dp).clip(CircleShape),
             contentScale = ContentScale.Crop
            )
           }
