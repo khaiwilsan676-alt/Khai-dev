@@ -133,6 +133,7 @@ fun SellerCenter(
     val walletCachePrefs = remember(context) { context.getSharedPreferences("zyora_seller_wallet_cache", android.content.Context.MODE_PRIVATE) }
     val walletAccountKey = accountId.ifBlank { userId }
     var showingDetails by remember { mutableStateOf(false) }
+    var showingLeaderboard by remember { mutableStateOf(false) }
     var detailTab by remember { mutableStateOf(0) } // 0 = User Recharge, 1 = Transfer
     var showWhatsappDialog by remember { mutableStateOf(false) }
     var showPaymentMethodSheet by remember { mutableStateOf(false) }
@@ -211,6 +212,9 @@ fun SellerCenter(
         }.onFailure { statusMessage = it.message ?: "Could not load wallet" }
     }
 
+    if (showingLeaderboard) {
+        SellerLeaderboard(onBack = { showingLeaderboard = false })
+    } else {
     Box(Modifier.fillMaxSize().background(SellerScreenBg)) {
         Column(Modifier.fillMaxSize()) {
             // Top Header
@@ -235,7 +239,14 @@ fun SellerCenter(
                     textAlign = TextAlign.Center,
                     letterSpacing = 0.2.sp
                 )
-                Spacer(Modifier.size(38.dp))
+                if (!showingDetails) {
+                    AsyncImage(
+                        model = "https://raw.githubusercontent.com/khaiwilsan676-alt/khai_dev2/main/public/IMG_20261217_181029.png",
+                        contentDescription = "Seller leaderboard",
+                        modifier = Modifier.size(38.dp).clickable { showingLeaderboard = true },
+                        contentScale = ContentScale.Fit
+                    )
+                } else Spacer(Modifier.size(38.dp))
             }
 
             if (showingDetails) {
@@ -853,6 +864,7 @@ fun SellerCenter(
                 }
             }
         }
+    }
     }
 }
 
