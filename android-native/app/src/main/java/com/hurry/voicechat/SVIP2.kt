@@ -195,7 +195,7 @@ fun SVIP2Page(
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Svip2GoldenLaurelBranch(isRightSide = false)
+                Svip2Svip2GoldenLaurelBranch(isRightSide = false)
                 Spacer(modifier = Modifier.width(10.dp))
                 Text(
                     text = "SVIP Identity",
@@ -205,7 +205,7 @@ fun SVIP2Page(
                     letterSpacing = 0.3.sp
                 )
                 Spacer(modifier = Modifier.width(10.dp))
-                Svip2GoldenLaurelBranch(isRightSide = true)
+                Svip2Svip2GoldenLaurelBranch(isRightSide = true)
             }
 
             Spacer(modifier = Modifier.height(16.dp))
@@ -246,11 +246,11 @@ fun SVIP2Page(
 
             Spacer(modifier = Modifier.height(22.dp))
             Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                GoldenLaurelBranch(isRightSide = false)
+                Svip2GoldenLaurelBranch(isRightSide = false)
                 Spacer(modifier = Modifier.width(10.dp))
                 Text(text = "SVIP Privileges", color = Color(0xFFD8B273), fontSize = 16.5.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.3.sp)
                 Spacer(modifier = Modifier.width(10.dp))
-                GoldenLaurelBranch(isRightSide = true)
+                Svip2GoldenLaurelBranch(isRightSide = true)
             }
             Spacer(modifier = Modifier.height(16.dp))
             Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -378,8 +378,8 @@ private fun Svip2EmptySvipIdentityCard(modifier: Modifier = Modifier) {
                 style = Stroke(width = borderW)
             )
 
-        Text(text = "Coming Soon", color = Color.White.copy(alpha = 0.92f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.Center))
         }
+        Text(text = "Coming Soon", color = Color.White.copy(alpha = 0.92f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.Center))
     }
 }
 
