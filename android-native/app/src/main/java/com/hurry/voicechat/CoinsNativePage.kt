@@ -450,8 +450,12 @@ private fun WalletNativePage(onBack: () -> Unit, initialTab: Int, onChat: (Strin
                             .apply()
                         coins = serverBalance
                         diamonds = serverDiamonds
-                        if (verified.optBoolean("firstRechargeBonusGranted")) {
+                        // A successful first-offer purchase consumes the offer permanently.
+                        if (selectedPriceDisplay == "$0.99" ||
+                            verified.optBoolean("firstRechargeBonusGranted") ||
+                            verified.optBoolean("firstRechargeCompleted")) {
                             firstRechargeCompleted = true
+                            showFirstRechargePopup = false
                             walletCachePrefs.edit()
                                 .putBoolean("first_recharge_completed_$walletUserId", true)
                                 .apply()
@@ -494,6 +498,19 @@ private fun WalletNativePage(onBack: () -> Unit, initialTab: Int, onChat: (Strin
         val refreshGeneration = walletEventGeneration
         val wallet = fetchCanonicalWallet(walletUserId) ?: return@LaunchedEffect
         if (walletEventGeneration != refreshGeneration) return@LaunchedEffect
+        // The server is authoritative for first-recharge eligibility across devices.
+        // Accept the flags returned by wallet/verification APIs; never rely only on this
+        // device's SharedPreferences for a one-time promotion.
+        val serverFirstRechargeDone = wallet.optBoolean("firstRechargeCompleted", false) ||
+            wallet.optBoolean("firstRechargeBonusGranted", false) ||
+            wallet.optBoolean("hasCompletedFirstRecharge", false)
+        if (serverFirstRechargeDone && !firstRechargeCompleted) {
+            firstRechargeCompleted = true
+            showFirstRechargePopup = false
+            walletCachePrefs.edit()
+                .putBoolean("first_recharge_completed_$walletUserId", true)
+                .apply()
+        }
         val serverBalance = wallet.optLong("balance").coerceAtLeast(0L)
         val serverDiamonds = wallet.optLong("diamonds").coerceAtLeast(0L)
         // All screens include the same in-flight Wild Party + Dragon Battle deltas.
@@ -1269,18 +1286,18 @@ private fun CoinsContent(onBuy: (Int, Long, Long) -> Unit) {
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             val cardModifier = Modifier.weight(1f)
-            Pack("7,00,000", "₹100", cardModifier) { onBuy(100, 700_000L, 0L) }
-            Pack("20,93,000", "₹299", cardModifier) { onBuy(299, 2_093_000L, 0L) }
+            Pack("7,00,000", 100, cardModifier) { onBuy(100, 700_000L, 0L) }
+            Pack("20,93,000", 299, cardModifier) { onBuy(299, 2_093_000L, 0L) }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             val cardModifier = Modifier.weight(1f)
-            Pack("34,93,000", "₹499", cardModifier) { onBuy(499, 3_493_000L, 0L) }
-            Pack("42,00,000", "₹600", cardModifier) { onBuy(600, 4_200_000L, 0L) }
+            Pack("34,93,000", 499, cardModifier) { onBuy(499, 3_493_000L, 0L) }
+            Pack("42,00,000", 600, cardModifier) { onBuy(600, 4_200_000L, 0L) }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             val cardModifier = Modifier.weight(1f)
-            Pack("56,00,000", "₹800", cardModifier) { onBuy(800, 5_600_000L, 0L) }
-            Pack("70,00,000", "₹1,000", cardModifier) { onBuy(1000, 7_000_000L, 0L) }
+            Pack("56,00,000", 800, cardModifier) { onBuy(800, 5_600_000L, 0L) }
+            Pack("70,00,000", 1000, cardModifier) { onBuy(1000, 7_000_000L, 0L) }
         }
     }
 }
@@ -1714,8 +1731,9 @@ private fun PillTab(t: String, selected: Boolean, m: Modifier, onClick: () -> Un
 }
 
 @Composable
-private fun Pack(c: String, p: String, m: Modifier, onClick: () -> Unit) {
-    val priceText = if (p.trimStart().startsWith("₹")) p else "₹$p"
+private fun Pack(c: String, p: Int, m: Modifier, onClick: () -> Unit) {
+    // Prices are integer INR values, independent of device locale/region formatting.
+    val priceText = "₹" + String.format(java.util.Locale.US, "%,d", p)
     var coinFontSize by remember(c) { mutableStateOf(if (c.length >= 9) 19.sp else 20.sp) }
     var priceFontSize by remember(priceText) { mutableStateOf(17.sp) }
 
