@@ -817,6 +817,7 @@ private fun WalletNativePage(onBack: () -> Unit, initialTab: Int, onChat: (Strin
                 onRecharge = {
                     showPaymentSheet = false
                     val productId = when (selectedPrice) {
+                        1 -> "zyora_coins_1"
                         100 -> "zyora_coins_100"
                         299 -> "zyora_coins_299"
                         499 -> "zyora_coins_499"
@@ -1286,8 +1287,23 @@ private fun CoinsContent(onBuy: (Int, Long, Long) -> Unit) {
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             val cardModifier = Modifier.weight(1f)
+            Pack("500", 1, cardModifier) { onBuy(1, 500L, 0L) }
             Pack("7,00,000", 100, cardModifier) { onBuy(100, 700_000L, 0L) }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            val cardModifier = Modifier.weight(1f)
             Pack("20,93,000", 299, cardModifier) { onBuy(299, 2_093_000L, 0L) }
+            Pack("34,93,000", 499, cardModifier) { onBuy(499, 3_493_000L, 0L) }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            val cardModifier = Modifier.weight(1f)
+            Pack("42,00,000", 600, cardModifier) { onBuy(600, 4_200_000L, 0L) }
+            Pack("56,00,000", 800, cardModifier) { onBuy(800, 5_600_000L, 0L) }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            val cardModifier = Modifier.weight(1f)
+            Pack("70,00,000", 1000, cardModifier) { onBuy(1000, 7_000_000L, 0L) }
+            Spacer(cardModifier)
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             val cardModifier = Modifier.weight(1f)
