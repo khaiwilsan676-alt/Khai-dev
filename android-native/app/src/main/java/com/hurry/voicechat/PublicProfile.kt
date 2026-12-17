@@ -866,7 +866,7 @@ fun PublicProfileScreen(
                         !it.equals("default-avatar.png", ignoreCase = true)
                 }
                 ?.replace(Regex("^https?://zyora-server(?:-[a-z0-9]+)?\\.onrender\\.com", RegexOption.IGNORE_CASE),
-                    "https://zyora-group-voice-chat.onrender.com")
+                    "https://zyora-server-emo9.onrender.com")
             // MongoDB is authoritative: never let a stale local profile snapshot
             // keep showing an older name or DP after the server has a newer value.
             if (!remoteName.isNullOrBlank()) {
