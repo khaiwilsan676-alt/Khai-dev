@@ -156,6 +156,20 @@ fun RoomCupSheet(roomId:String,userId:String,userName:String,userImage:String,on
     var mine by remember { mutableStateOf<CupEntry?>(null) }
     var loading by remember { mutableStateOf(true) }
     var refreshTick by remember { mutableIntStateOf(0) }
+
+    // Ask the server for its Redis-merged live roster as soon as Online Users opens.
+    // A short refresh also picks up members connected through another backend instance.
+    LaunchedEffect(roomSocket, roomId, selectedOnline) {
+        if (selectedOnline && roomSocket != null) {
+            while (true) {
+                if (roomSocket.connected()) {
+                    roomSocket.emit("room_presence_request", JSONObject().put("roomId", roomId))
+                }
+                kotlinx.coroutines.delay(2500L)
+            }
+        }
+    }
+
     LaunchedEffect(roomId) {
         while (true) {
             kotlinx.coroutines.delay(20_000L)
