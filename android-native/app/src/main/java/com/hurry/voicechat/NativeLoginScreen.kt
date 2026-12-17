@@ -330,7 +330,43 @@ fun NativeLoginScreen(onLoginSuccess: () -> Unit) {
                 val accountCreated = create
                 val (user, deviceLock, existingProfile) = withContext(Dispatchers.IO) {
                     FirebaseAuth.getInstance().signOut()
-                    val signedInUser = backendEmailAuth(context, trimmedEmail, password, create)
+                    val signedInUser = if (create) {
+                        backendEmailAuth(context, trimmedEmail, password, true)
+                    } else {
+                        try {
+                            backendEmailAuth(context, trimmedEmail, password, false)
+                        } catch (loginError: Throwable) {
+                            // With Firebase email-enumeration protection, a brand-new
+                            // email may return ERROR_INVALID_CREDENTIAL instead of
+                            // user-not-found. Try account creation; Firebase itself
+                            // rejects an existing email, so wrong-password accounts
+                            // are never silently replaced.
+                            val firebaseCode = generateSequence(loginError) { it.cause }
+                                .filterIsInstance<com.google.firebase.auth.FirebaseAuthException>()
+                                .firstOrNull()?.errorCode.orEmpty()
+                            val rawMessage = generateSequence(loginError) { it.cause }
+                                .joinToString(" ") { it.message.orEmpty() }
+                            val mayBeNewEmail =
+                                firebaseCode.contains("INVALID_CREDENTIAL", ignoreCase = true) ||
+                                firebaseCode.contains("USER_NOT_FOUND", ignoreCase = true) ||
+                                rawMessage.contains("ERROR_INVALID_CREDENTIAL", ignoreCase = true) ||
+                                rawMessage.contains("user-not-found", ignoreCase = true) ||
+                                rawMessage.contains("EMAIL_NOT_FOUND", ignoreCase = true)
+                            if (!mayBeNewEmail) throw loginError
+                            try {
+                                backendEmailAuth(context, trimmedEmail, password, true)
+                            } catch (createError: Throwable) {
+                                val createCode = generateSequence(createError) { it.cause }
+                                    .filterIsInstance<com.google.firebase.auth.FirebaseAuthException>()
+                                    .firstOrNull()?.errorCode.orEmpty()
+                                if (createCode.contains("EMAIL_ALREADY_IN_USE", ignoreCase = true) ||
+                                    createError.message.orEmpty().contains("already in use", ignoreCase = true)) {
+                                    throw IllegalArgumentException("This email already has an account. Please check your password or reset it.")
+                                }
+                                throw createError
+                            }
+                        }
+                    }
                     val (lock, profile) = coroutineScope {
                         val lockDeferred = async {
                             if (isOfficialAuthUser(signedInUser)) JSONObject().put("allowed", true)
