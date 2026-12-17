@@ -1688,24 +1688,28 @@ app.get("/api/follows", async (req, res) => {
     if (!db) return res.status(503).json({ error: "DB not connected" });
     const targetUid = String(req.query.targetUid || req.query.userId || "").trim();
     const followerId = String(req.query.followerId || "").trim();
+    const type = String(req.query.type || "fans").toLowerCase();
     if (!targetUid) return res.status(400).json({ error: "Missing targetUid" });
-    const target = await db.collection("users").findOne({ $or: [{ uid: targetUid }, { id: targetUid }, { appLongId: targetUid }, { accountId: targetUid }, { accountNumber: targetUid }, { displayUserNumber: targetUid }] });
-    const rows = Array.isArray(target?.Followers) ? target.Followers : [];
-    const ids = rows.map(x => String(x.userId || x.followerId || x.id || "")).filter(Boolean);
-    const uniqueIds = [...new Set(ids)];
-    const following = Boolean(followerId && uniqueIds.includes(followerId));
-    const users = uniqueIds.length ? await db.collection("users").find({
-      $or: [{ uid: { $in: uniqueIds } }, { id: { $in: uniqueIds } }, { appLongId: { $in: uniqueIds } }, { accountId: { $in: uniqueIds } }, { accountNumber: { $in: uniqueIds } }]
-    }).project({ uid: 1, id: 1, appLongId: 1, accountId: 1, name: 1, displayName: 1, userName: 1, image: 1, avatar: 1, photoURL: 1 }).toArray() : [];
-    const byId = new Map();
-    for (const user of users) {
-      const id = String(user.uid || user.id || user.appLongId || user.accountId || user.accountNumber || "");
-      byId.set(id, { id, name: user.name || user.displayName || user.userName || "User", image: user.image || user.avatar || user.photoURL || "/default-avatar.png", accountId: String(user.accountId || user.accountNumber || "") });
+    const usersCollection = db.collection("users");
+    const identity = id => ({ $or: [{ uid: id }, { id }, { appLongId: id }, { accountId: id }, { accountNumber: id }, { displayUserNumber: id }] });
+    const target = await usersCollection.findOne(identity(targetUid));
+    if (type === "following") {
+      const followed = await usersCollection.find({ "Followers.userId": targetUid }).project({ uid: 1, id: 1, appLongId: 1, accountId: 1, accountNumber: 1, name: 1, displayName: 1, userName: 1, image: 1, avatar: 1, photoURL: 1 }).toArray();
+      const rows = followed.map(user => ({ id: String(user.uid || user.id || user.appLongId || user.accountId || user.accountNumber || ""), uid: String(user.uid || user.id || user.appLongId || user.accountId || user.accountNumber || ""), accountId: String(user.accountId || user.accountNumber || ""), name: user.name || user.displayName || user.userName || "User", image: user.image || user.avatar || user.photoURL || "/default-avatar.png" }));
+      return res.json({ success: true, targetUid, rows, followingCount: rows.length });
     }
-    return res.json({ success: true, targetUid, followers: uniqueIds.length, following, followerList: uniqueIds.map(id => byId.get(id) || { id, name: "User", image: "/default-avatar.png", accountId: "" }) });
+    const followers = Array.isArray(target?.Followers) ? target.Followers : [];
+    const ids = [...new Set(followers.map(x => String(x.userId || x.followerId || x.id || "")).filter(Boolean))];
+    const following = Boolean(followerId && ids.includes(followerId));
+    const people = ids.length ? await usersCollection.find({ $or: [{ uid: { $in: ids } }, { id: { $in: ids } }, { appLongId: { $in: ids } }, { accountId: { $in: ids } }, { accountNumber: { $in: ids } }] }).project({ uid: 1, id: 1, appLongId: 1, accountId: 1, accountNumber: 1, name: 1, displayName: 1, userName: 1, image: 1, avatar: 1, photoURL: 1 }).toArray() : [];
+    const byId = new Map(people.map(user => {
+      const id = String(user.uid || user.id || user.appLongId || user.accountId || user.accountNumber || "");
+      return [id, { id, uid: id, accountId: String(user.accountId || user.accountNumber || ""), name: user.name || user.displayName || user.userName || "User", image: user.image || user.avatar || user.photoURL || "/default-avatar.png" }];
+    }));
+    return res.json({ success: true, targetUid, followers: ids.length, following, isFollowing: following, followerList: ids.map(id => byId.get(id) || { id, uid: id, accountId: "", name: "User", image: "/default-avatar.png" }) });
   } catch (error) {
     console.error("GET /api/follows error:", error);
-    return res.status(500).json({ error: "Failed to load followers" });
+    return res.status(500).json({ error: "Failed to load follow list" });
   }
 });
 app.post("/api/follows", async (req, res) => {
@@ -1741,32 +1745,52 @@ app.post("/api/follows", async (req, res) => {
 app.post("/api/users/block", async (req, res) => {
   try {
     if (!db) return res.status(503).json({ error: "DB not connected" });
-    const { blockedBy, blockedUser } = req.body;
-    if (!blockedBy || !blockedUser) return res.status(400).json({ error: "Missing ids" });
-
-    await db.collection("blocks").updateOne(
-      { blockerId: String(blockedBy), blockedId: String(blockedUser) },
-      { $set: { blockerId: String(blockedBy), blockedId: String(blockedUser), timestamp: Date.now() } },
-      { upsert: true }
-    );
-    res.json({ success: true });
+    const blockerId = String(req.body?.blockedBy || "").trim();
+    const blockedId = String(req.body?.blockedUser || "").trim();
+    if (!blockerId || !blockedId || blockerId === blockedId) return res.status(400).json({ error: "Invalid user ids" });
+    const users = db.collection("users");
+    const blocker = await users.findOne({ $or: [{ uid: blockerId }, { id: blockerId }, { appLongId: blockerId }, { accountId: blockerId }, { accountNumber: blockerId }, { displayUserNumber: blockerId }] });
+    if (!blocker) return res.status(404).json({ error: "Blocking user not found" });
+    await users.updateOne({ _id: blocker._id }, { $addToSet: { blockedUsers: blockedId }, $set: { updatedAt: Date.now() } });
+    return res.json({ success: true, blocked: true });
   } catch (err) {
     console.error("POST /api/users/block error:", err);
-    res.status(500).json({ error: "Internal error" });
+    return res.status(500).json({ error: "Internal error" });
   }
 });
 
 app.post("/api/users/unblock", async (req, res) => {
   try {
     if (!db) return res.status(503).json({ error: "DB not connected" });
-    const { blockedBy, blockedUser } = req.body;
-    if (!blockedBy || !blockedUser) return res.status(400).json({ error: "Missing ids" });
-
-    await db.collection("blocks").deleteOne({ blockerId: String(blockedBy), blockedId: String(blockedUser) });
-    res.json({ success: true });
+    const blockerId = String(req.body?.blockedBy || "").trim();
+    const blockedId = String(req.body?.blockedUser || "").trim();
+    if (!blockerId || !blockedId) return res.status(400).json({ error: "Missing ids" });
+    const users = db.collection("users");
+    const blocker = await users.findOne({ $or: [{ uid: blockerId }, { id: blockerId }, { appLongId: blockerId }, { accountId: blockerId }, { accountNumber: blockerId }, { displayUserNumber: blockerId }] });
+    if (!blocker) return res.status(404).json({ error: "Blocking user not found" });
+    await users.updateOne({ _id: blocker._id }, { $pull: { blockedUsers: blockedId }, $set: { updatedAt: Date.now() } });
+    return res.json({ success: true, blocked: false });
   } catch (err) {
     console.error("POST /api/users/unblock error:", err);
-    res.status(500).json({ error: "Internal error" });
+    return res.status(500).json({ error: "Internal error" });
+  }
+});
+
+app.post("/api/users/block/status", async (req, res) => {
+  try {
+    if (!db) return res.status(503).json({ error: "DB not connected" });
+    const viewerId = String(req.body?.viewerId || "").trim();
+    const targetId = String(req.body?.targetId || "").trim();
+    if (!viewerId || !targetId) return res.status(400).json({ error: "Missing ids" });
+    const users = db.collection("users");
+    const findUser = id => users.findOne({ $or: [{ uid: id }, { id }, { appLongId: id }, { accountId: id }, { accountNumber: id }, { displayUserNumber: id }] }, { projection: { blockedUsers: 1 } });
+    const [viewer, target] = await Promise.all([findUser(viewerId), findUser(targetId)]);
+    const viewerBlocks = Array.isArray(viewer?.blockedUsers) ? viewer.blockedUsers.map(String) : [];
+    const targetBlocks = Array.isArray(target?.blockedUsers) ? target.blockedUsers.map(String) : [];
+    return res.json({ success: true, viewerBlockedTarget: viewerBlocks.includes(targetId), targetBlockedViewer: targetBlocks.includes(viewerId) });
+  } catch (err) {
+    console.error("POST /api/users/block/status error:", err);
+    return res.status(500).json({ error: "Internal error" });
   }
 });
 
