@@ -74,6 +74,7 @@ fun SVIP6Page(
     var videoAspectRatio by remember { mutableFloatStateOf(0.95f) }
     val svipTabs = remember { listOf("SVIP1", "SVIP2", "SVIP3", "SVIP4", "SVIP5", "SVIP6") }
 
+    val scrollState = rememberScrollState()
     val pageBg = Color(0xFF050505)
 
     BoxWithConstraints(
@@ -87,7 +88,7 @@ fun SVIP6Page(
             modifier = Modifier
                 .fillMaxSize()
                 .background(pageBg)
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scrollState)
                 .padding(bottom = 112.dp)
         ) {
             // 1. TOP HERO STAGE (Background + 5% bottom mix + Header + Left SVIP6 + Right Video)
@@ -276,7 +277,7 @@ fun SVIP6Page(
                     modifier = Modifier
             .align(Alignment.TopCenter)
             .fillMaxWidth()
-            .background(pageBg.copy(alpha = 0.98f))
+            .background(if (scrollState.value > 0) pageBg.copy(alpha = 0.98f) else Color.Transparent)
             .statusBarsPadding()
                 )
 
