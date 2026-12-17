@@ -218,7 +218,7 @@ private fun resolveChatAvatar(value: String): String {
     val activeApi = "https://zyora-server-emo9.onrender.com"
     if (image.startsWith("http://") || image.startsWith("https://")) {
         return image.replace(
-            Regex("^https?://zyora-server(?:-[a-z0-9]+)?\\.onrender\\.com", RegexOption.IGNORE_CASE),
+            Regex("^https?://(?:zyora-group-voice-chat|zyora-server(?:-[a-z0-9]+)?)\\.onrender\\.com", RegexOption.IGNORE_CASE),
             activeApi
         )
     }
