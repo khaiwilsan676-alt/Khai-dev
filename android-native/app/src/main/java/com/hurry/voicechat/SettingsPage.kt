@@ -44,6 +44,17 @@ fun SettingsPage(
     var showDeleteAccount by remember { mutableStateOf(false) }
     var showDeleteConfirmDialog by remember { mutableStateOf(false) }
     var showLogoutConfirmDialog by remember { mutableStateOf(false) }
+    var logoutRequested by remember { mutableStateOf(false) }
+
+    // Let the confirmation Dialog finish its dismiss transition before the authenticated
+    // navigation tree is removed. Removing the Dialog and the whole Compose root in the
+    // same click frame can race Compose animation teardown during logout.
+    LaunchedEffect(logoutRequested) {
+        if (logoutRequested) {
+            kotlinx.coroutines.delay(180)
+            onLogout()
+        }
+    }
 
     // Dialog logic - Center Popup
     if (showDeleteConfirmDialog) {
@@ -144,7 +155,7 @@ fun SettingsPage(
                                 .background(LogoutRed, RoundedCornerShape(6.dp))
                                 .clickable {
                                     showLogoutConfirmDialog = false
-                                    onLogout()
+                                    logoutRequested = true
                                 },
                             contentAlignment = Alignment.Center
                         ) {
