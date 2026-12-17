@@ -435,7 +435,7 @@ fun RoomCupSheet(roomId:String,userId:String,userName:String,userImage:String,on
                                     Box(Modifier.height(16.dp).width(36.dp),contentAlignment=Alignment.CenterEnd) {
                                         AsyncImage(model="https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/" + zyoraLevelBadgeAsset(u.level),contentDescription="Level",modifier=Modifier.fillMaxSize(),contentScale=ContentScale.FillBounds,colorFilter=zyoraLevelColorFilter(u.level))
                                         // 1dp Left (x=4.dp se x=3.dp)
-                                        Text("Lv." + u.level,color=Color.White,fontSize=8.sp,fontWeight=FontWeight.Normal,letterSpacing=(-0.3).sp,modifier=Modifier.offset(x=3.dp,y=(-3).dp).padding(end=5.dp))
+                                        Text("Lv." + u.level,color=Color.White,fontSize=if(u.level >= 10) 7.sp else 8.sp,fontWeight=FontWeight.Normal,letterSpacing=if(u.level >= 10) (-0.5).sp else (-0.3).sp,modifier=Modifier.offset(x=if(u.level >= 10) 2.dp else 3.dp,y=(-3).dp).padding(end=5.dp))
                                     }
                                 }
                             }
@@ -482,7 +482,7 @@ fun RoomCupSheet(roomId:String,userId:String,userName:String,userImage:String,on
                                         }
                                     }
                                     AsyncImage(model="https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/" + zyoraLevelBadgeAsset(e.level),contentDescription="Level",modifier=Modifier.width(36.dp).height(16.dp),contentScale=ContentScale.FillBounds,colorFilter=zyoraLevelColorFilter(e.level))
-                                    Text("Lv." + e.level,color=Color.White,fontSize=7.sp,fontWeight=FontWeight.Normal,modifier=Modifier.offset(x=(-24).dp))
+                                    Text("Lv." + e.level,color=Color.White,fontSize=if(e.level >= 10) 6.sp else 7.sp,fontWeight=FontWeight.Normal,letterSpacing=if(e.level >= 10) (-0.5).sp else 0.sp,modifier=Modifier.offset(x=if(e.level >= 10) (-25).dp else (-24).dp))
                                 }
                             }
                             Text(formatRoomCupTotal(e.coins),color=Color.White,fontSize=12.sp,fontWeight=FontWeight.SemiBold,maxLines=1,softWrap=false,overflow=TextOverflow.Clip,textAlign=TextAlign.End,modifier=Modifier.width(58.dp))
