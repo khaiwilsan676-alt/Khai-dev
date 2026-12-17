@@ -193,7 +193,7 @@ fun SVIP3Page(
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Svip3Svip3GoldenLaurelBranch(isRightSide = false)
+                Svip3GoldenLaurelBranch(isRightSide = false)
                 Spacer(modifier = Modifier.width(10.dp))
                 Text(
                     text = "SVIP Identity",
@@ -203,7 +203,7 @@ fun SVIP3Page(
                     letterSpacing = 0.3.sp
                 )
                 Spacer(modifier = Modifier.width(10.dp))
-                Svip3Svip3GoldenLaurelBranch(isRightSide = true)
+                Svip3GoldenLaurelBranch(isRightSide = true)
             }
 
             Spacer(modifier = Modifier.height(16.dp))
