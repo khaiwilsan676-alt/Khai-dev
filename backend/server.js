@@ -3315,7 +3315,12 @@ app.get("/api/rooms/:roomId/contributions", async (req, res) => {
     const records = await db.collection("room_gift_contributions")
       .find({ roomId, timestamp: { $gte: start, $lte: now } })
       .toArray();
+    // Merge sender identity aliases into one contributor before accumulating.
+    // A single account may have legacy Firebase UID / app account ID variants;
+    // grouping only by senderId split one person's contribution across rows.
     const grouped = new Map();
+    const aliasGroups = new Map();
+    let nextGroupId = 0;
     let totalRoomCoins = 0;
     for (const record of records) {
       const senderId = String(record.senderId || "").trim();
@@ -3323,23 +3328,45 @@ app.get("/api/rooms/:roomId/contributions", async (req, res) => {
       const amount = Math.max(0, Number(record.amount) || 0);
       const count = Math.max(0, Number(record.count) || 0);
       totalRoomCoins += amount;
-      const current = grouped.get(senderId) || {
-        userId: senderId, name: String(record.senderName || "User"),
-        image: String(record.senderImage || ""), coins: 0, giftCount: 0,
-        gender: String(record.gender || ""), level: Math.max(0, Number(record.level) || 0),
-        aliases: new Set([senderId])
-      };
+      const aliases = [...new Set([senderId, ...(Array.isArray(record.senderAliases) ? record.senderAliases : [])]
+        .map(value => String(value || "").trim()).filter(Boolean))];
+      const matchingGroups = [...new Set(aliases.map(alias => aliasGroups.get(alias)).filter(Boolean))];
+      let current = matchingGroups.shift();
+      if (!current) {
+        current = {
+          userId: senderId, name: String(record.senderName || "User"),
+          image: String(record.senderImage || ""), coins: 0, giftCount: 0,
+          gender: String(record.gender || ""), level: Math.max(0, Number(record.level) || 0),
+          aliases: new Set()
+        };
+        grouped.set(++nextGroupId, current);
+      }
+      // Coalesce any previously separate groups connected by this record's aliases.
+      for (const other of matchingGroups) {
+        if (other === current) continue;
+        current.coins += other.coins;
+        current.giftCount += other.giftCount;
+        for (const alias of other.aliases) current.aliases.add(alias);
+        if ((!current.name || current.name === "User") && other.name) current.name = other.name;
+        if ((!current.image || current.image.endsWith("/default-avatar.png")) && other.image) current.image = other.image;
+        if (!current.gender && other.gender) current.gender = other.gender;
+        if (Number(other.level) > Number(current.level)) current.level = Number(other.level);
+        for (const [groupId, group] of grouped.entries()) {
+          if (group === other) grouped.delete(groupId);
+        }
+      }
       current.coins += amount;
       current.giftCount += count;
-      for (const alias of Array.isArray(record.senderAliases) ? record.senderAliases : []) {
-        const value = String(alias || "").trim();
-        if (value) current.aliases.add(value);
+      for (const alias of aliases) {
+        current.aliases.add(alias);
+        aliasGroups.set(alias, current);
       }
       if (record.senderName && current.name === "User") current.name = String(record.senderName);
       if (record.senderImage && (!current.image || current.image.endsWith("/default-avatar.png"))) current.image = String(record.senderImage);
       if (record.gender) current.gender = String(record.gender);
       if (Number(record.level) > 0) current.level = Number(record.level);
-      grouped.set(senderId, current);
+      // Keep the account's canonical identifier stable for currentUser matching.
+      if (record.senderId && aliases.length > 1) current.userId = senderId;
     }
     const entries = [...grouped.values()];
     const identities = [...new Set(entries.flatMap(entry => [...entry.aliases]))];
