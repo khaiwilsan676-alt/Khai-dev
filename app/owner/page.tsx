@@ -904,7 +904,7 @@ export default function StaffPanel() {
         }
 
         try {
-          const roomsResponse = await fetch('https://zyora-group-voice-chat.onrender.com/api/rooms', {
+          const roomsResponse = await fetch(apiUrl('/api/rooms'), {
             method: 'GET',
             cache: 'no-store',
             headers: { Accept: 'application/json' },
@@ -1135,7 +1135,12 @@ export default function StaffPanel() {
     const handleOwnerUsersChanged = () => {
       if (isMounted) void loadRealUsers();
     };
+    // Gift transfers publish this event after MongoDB commits; refresh owner gift/profile totals immediately.
+    const handleProfileGiftsUpdated = () => {
+      if (isMounted) void loadRealUsers();
+    };
     socket.on('owner_users_changed', handleOwnerUsersChanged);
+    socket.on('profile_gifts_updated', handleProfileGiftsUpdated);
 
     const unsubscribe = onAuthStateChanged(auth, (authUser) => {
       if (authUser?.email) {
@@ -1153,6 +1158,7 @@ export default function StaffPanel() {
     return () => {
       isMounted = false;
       socket.off('owner_users_changed', handleOwnerUsersChanged);
+      socket.off('profile_gifts_updated', handleProfileGiftsUpdated);
       unsubscribe();
     };
   }, [ownerSessionToken]);
