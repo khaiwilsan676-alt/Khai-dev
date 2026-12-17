@@ -112,6 +112,7 @@ fun NativeLoginScreen(onLoginSuccess: () -> Unit) {
     var registeredDeviceAccountId by remember { mutableStateOf("") }
     var registeredDeviceEmail by remember { mutableStateOf("") }
     var registeredDeviceMethod by remember { mutableStateOf("Google") }
+    var registeredEmailCard by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     var showPrivacyPolicy by remember { mutableStateOf(false) }
 
@@ -361,7 +362,7 @@ fun NativeLoginScreen(onLoginSuccess: () -> Unit) {
                                     .firstOrNull()?.errorCode.orEmpty()
                                 if (createCode.contains("EMAIL_ALREADY_IN_USE", ignoreCase = true) ||
                                     createError.message.orEmpty().contains("already in use", ignoreCase = true)) {
-                                    throw IllegalArgumentException("This email already has an account. Please check your password or reset it.")
+                                    throw IllegalArgumentException("EMAIL_ALREADY_REGISTERED")
                                 }
                                 throw createError
                             }
@@ -409,9 +410,10 @@ fun NativeLoginScreen(onLoginSuccess: () -> Unit) {
                     return@launch
                 }
                 val authMessage = (t.message ?: "").lowercase()
-                if (create && (authMessage.contains("already in use") ||
-                        authMessage.contains("email-already-in-use") ||
-                        authMessage.contains("email_exists"))) {
+                if (authMessage.contains("email_already_registered") ||
+                    authMessage.contains("already in use") ||
+                    authMessage.contains("email-already-in-use") ||
+                    authMessage.contains("email_exists")) {
                     runCatching {
                         withContext(Dispatchers.IO) { lookupRegisteredEmailAccount(context, email.trim()) }
                     }.onSuccess { registered ->
@@ -419,7 +421,9 @@ fun NativeLoginScreen(onLoginSuccess: () -> Unit) {
                             registeredDeviceAccountId = registered.optString("accountId")
                             registeredDeviceEmail = registered.optString("email", email.trim())
                             registeredDeviceMethod = "Email/Password"
+                            registeredEmailCard = true
                             showDeviceRegisteredDialog = true
+                            FirebaseAuth.getInstance().signOut()
                         } else {
                             error = authErrorText(authErrorDetails(t).ifBlank { "This email is already registered. Please log in." })
                         }
@@ -1149,24 +1153,26 @@ fun NativeLoginScreen(onLoginSuccess: () -> Unit) {
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0xFF171717)).padding(18.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text("Tips", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+                    Text(if (registeredEmailCard) "Already Registered" else "Tips", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
                     Spacer(Modifier.height(14.dp))
-                    Text(
-                        "Your Device has a Registered account (ID: " + registeredDeviceAccountId.ifBlank { "USER ID" } + ")",
-                        color = Color.White, fontSize = 14.sp, lineHeight = 20.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        "Register Method: " + registeredDeviceMethod + " (" + registeredDeviceEmail.ifBlank { "Registered Email" } + ")",
-                        color = Color.White, fontSize = 14.sp, lineHeight = 20.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()
-                    )
+                    if (registeredEmailCard) {
+                        Text("You are already registered with this email", color = Color.White, fontSize = 14.sp, lineHeight = 20.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+                        Spacer(Modifier.height(8.dp))
+                        Text("Email: " + registeredDeviceEmail.ifBlank { "Registered Email" }, color = Color.White, fontSize = 14.sp, lineHeight = 20.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+                        Spacer(Modifier.height(6.dp))
+                        Text("ID: " + registeredDeviceAccountId.ifBlank { "USER ID" }, color = Color.White, fontSize = 14.sp, lineHeight = 20.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+                    } else {
+                        Text("Your Device has a Registered account (ID: " + registeredDeviceAccountId.ifBlank { "USER ID" } + ")", color = Color.White, fontSize = 14.sp, lineHeight = 20.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+                        Spacer(Modifier.height(8.dp))
+                        Text("Register Method: " + registeredDeviceMethod + " (" + registeredDeviceEmail.ifBlank { "Registered Email" } + ")", color = Color.White, fontSize = 14.sp, lineHeight = 20.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+                    }
                     Spacer(Modifier.height(18.dp))
                     Button(
-                        onClick = { showDeviceRegisteredDialog = false },
+                        onClick = { showDeviceRegisteredDialog = false; registeredEmailCard = false },
                         modifier = Modifier.fillMaxWidth().height(42.dp),
                         shape = RoundedCornerShape(8.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2563EB), contentColor = Color.White)
-                    ) { Text("OK", fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
+                    ) { Text(if (registeredEmailCard) "Got it" else "OK", fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
                 }
             }
         }
