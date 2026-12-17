@@ -429,7 +429,7 @@ private fun LeaderboardChromaImage(url: String, contentDescription: String?, mod
 private fun leaderboardAvatarUrl(image: String, raw: String): String =
     image.trim().let { original ->
         val value = original.replace(
-            Regex("^https?://zyora-server(?:-[a-z0-9]+)?\\.onrender\\.com", RegexOption.IGNORE_CASE),
+            Regex("^https?://(?:zyora-group-voice-chat|zyora-server(?:-[a-z0-9]+)?)\\.onrender\\.com", RegexOption.IGNORE_CASE),
             SocketIOConfig.BASE_URL.trimEnd('/')
         )
         when {
