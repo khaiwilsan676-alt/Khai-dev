@@ -798,7 +798,7 @@ private fun SellerPodiumSlot(
                     .background(goldenFadeBorderBrush)
             )
             Column(
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 3.dp),
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 0.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
@@ -1176,7 +1176,7 @@ fun SellerLeaderboard(onBack: () -> Unit = {}) {
                                 .align(Alignment.TopCenter)
                                 .offset(
                                     x = 0.dp,
-                                    y = maxHeight * 0.295f + 10.dp
+                                    y = maxHeight * 0.295f + 4.dp
                                 )
                         )
 
@@ -1188,7 +1188,7 @@ fun SellerLeaderboard(onBack: () -> Unit = {}) {
                                 .align(Alignment.TopCenter)
                                 .offset(
                                     x = maxWidth * (-0.325f),
-                                    y = maxHeight * 0.385f + 15.dp
+                                    y = maxHeight * 0.385f + 8.dp
                                 )
                         )
 
@@ -1200,7 +1200,7 @@ fun SellerLeaderboard(onBack: () -> Unit = {}) {
                                 .align(Alignment.TopCenter)
                                 .offset(
                                     x = maxWidth * 0.335f,
-                                    y = maxHeight * 0.405f + 15.dp
+                                    y = maxHeight * 0.405f + 10.dp
                                 )
                         )
 
@@ -1223,8 +1223,8 @@ fun SellerLeaderboard(onBack: () -> Unit = {}) {
                             modifier = Modifier
                                 .align(Alignment.TopCenter)
                                 .offset(
-                                    x = maxWidth * 0.245f,
-                                    y = maxHeight * 0.650f + 15.dp
+                                    x = maxWidth * 0.245f - 2.dp,
+                                    y = maxHeight * 0.650f + 17.dp
                                 )
                         )
                     }
@@ -1305,15 +1305,82 @@ fun SellerLeaderboard(onBack: () -> Unit = {}) {
     }
 
     if (showRules) {
-        AlertDialog(
+        androidx.compose.ui.window.Dialog(
             onDismissRequest = { showRules = false },
-            title = { Text("Top Seller's") },
-            text = {
-                Text("Seller rankings are based on completed coin transfers made through Seller Center during the selected period. Daily, Weekly and Monthly totals are calculated separately.")
-            },
-            confirmButton = {
-                TextButton(onClick = { showRules = false }) { Text("Got it") }
+            properties = androidx.compose.ui.window.DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false
+            )
+        ) {
+            val cardShape = RoundedCornerShape(14.dp)
+            val buttonShape = RoundedCornerShape(12.dp)
+            val goldenBorderBrush = Brush.verticalGradient(
+                listOf(Color(0xFFF3D578), Color(0xFFC59B38), Color(0xFFE5C158))
+            )
+            val cardBgColors = listOf(Color(0xFF5A0A12), Color(0xFF3D050A), Color(0xFF260205))
+            val buttonBgColors = listOf(Color(0xFF7A121C), Color(0xFF4A080F))
+
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.65f))
+                    .clickable { showRules = false },
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(0.86f)
+                        .clip(cardShape)
+                        .background(Brush.verticalGradient(colors = cardBgColors))
+                        .border(1.5.dp, goldenBorderBrush, cardShape)
+                        .clickable(enabled = false) {}
+                        .padding(horizontal = 18.dp, vertical = 20.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = "Rules",
+                            style = TextStyle(
+                                brush = Brush.horizontalGradient(
+                                    colors = listOf(Color.White, Color(0xFFFCE28B), Color(0xFFE5B83B))
+                                ),
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(bottom = 14.dp)
+                        )
+                        Text(
+                            text = "Seller Rankings are based on Offline Recharge of User's from Seller center During the Selected period. Daily, Weekly, Monthly Totals are calculated Separately.",
+                            color = Color.White.copy(alpha = 0.92f),
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp,
+                            textAlign = TextAlign.Start,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Spacer(modifier = Modifier.height(18.dp))
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(44.dp)
+                                .clip(buttonShape)
+                                .background(Brush.verticalGradient(colors = buttonBgColors))
+                                .border(1.5.dp, Color(0xFFE5C158), buttonShape)
+                                .clickable { showRules = false },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "Got it",
+                                color = Color.White,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
             }
-        )
+        }
     }
 }
