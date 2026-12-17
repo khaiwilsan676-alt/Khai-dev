@@ -48,6 +48,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.zIndex
 import coil3.compose.AsyncImage
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -276,6 +277,7 @@ fun SVIP3Page(
             .align(Alignment.TopCenter)
             .fillMaxWidth()
             .background(if (scrollState.value > 0) pageBg.copy(alpha = 0.98f) else Color.Transparent)
+            .zIndex(10f)
             .statusBarsPadding()
                 )
 
