@@ -1,6 +1,7 @@
 package com.hurry.voicechat
 
 import android.graphics.PixelFormat
+import android.graphics.Rect
 import android.graphics.SurfaceTexture
 import android.media.MediaPlayer
 import android.opengl.GLES11Ext
@@ -38,6 +39,8 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -48,6 +51,8 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.platform.LocalDensity
+import kotlin.math.roundToInt
 import androidx.compose.ui.zIndex
 import coil3.compose.AsyncImage
 import java.nio.ByteBuffer
@@ -821,9 +826,21 @@ private fun Svip3ChromaKeySvipVideoPlayer(
 
     key(videoUrl) {
     AndroidView(
-        modifier = modifier,
+        modifier = modifier.onGloballyPositioned { coordinates ->
+            val view = surfaceViewHolder.value
+            if (view != null && view.width > 0 && view.height > 0) {
+                val viewTop = coordinates.positionInWindow().y
+                val clipTop = (stickyHeaderBottomPx - viewTop).roundToInt()
+                view.clipBounds = if (clipTop > 0) {
+                    Rect(0, clipTop.coerceAtMost(view.height), view.width, view.height)
+                } else {
+                    null
+                }
+            }
+        },
         factory = { context ->
             GLSurfaceView(context).apply {
+                surfaceViewHolder.value = this
                 setEGLContextClientVersion(2)
                 setEGLConfigChooser(8, 8, 8, 8, 16, 0)
                 holder.setFormat(PixelFormat.TRANSLUCENT)
