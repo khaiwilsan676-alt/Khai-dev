@@ -215,7 +215,7 @@ function resolveRenderAvatarUrl(rawValue: unknown): string {
     return `${RENDER_API_BASE}/default-avatar.png`;
   }
   if (/^(https?:|data:|blob:)/i.test(raw)) {
-    return raw.replace(/^http:\/\/zyora-server-emo9\.onrender\.com/i, RENDER_API_BASE);
+    return raw.replace(/^http:\/\/zyora-group-voice-chat\.onrender\.com/i, RENDER_API_BASE);
   }
   if (raw.startsWith('//')) {
     return `https:${raw}`;
