@@ -219,7 +219,7 @@ fun MeScreen(onOpen: (String) -> Unit = {}, onPublicProfile: (RoomProfileUser) -
                         .put("avatar", visitor.optString("avatar")).put("gender", visitor.optString("gender"))
                         .put("lastViewedAt", now).put("viewCount", 1))
                     db.saveProfile(historyKey, JSONObject().put("visitors", next))
-                    listOf("received", "sent").sumOf { type ->
+                    listOf("received").sumOf { type ->
                         val entries = db.loadProfile("visitor_history:" + visitorUserId + ":" + type)?.optJSONArray("visitors") ?: org.json.JSONArray()
                         (0 until entries.length()).sumOf { index -> entries.optJSONObject(index)?.optInt("viewCount", 1)?.coerceAtLeast(1) ?: 0 }
                     }
@@ -280,7 +280,7 @@ fun MeScreen(onOpen: (String) -> Unit = {}, onPublicProfile: (RoomProfileUser) -
             val historyKey = "visitor_history:" + visitorUserId + ":received"
             val cachedTotal = withContext(Dispatchers.IO) {
                 val db = NativeIndexDatabase(context)
-                listOf("received", "sent").sumOf { type ->
+                listOf("received").sumOf { type ->
                     val entries = db.loadProfile("visitor_history:" + visitorUserId + ":" + type)?.optJSONArray("visitors") ?: org.json.JSONArray()
                     (0 until entries.length()).sumOf { index -> entries.optJSONObject(index)?.optInt("viewCount", 1)?.coerceAtLeast(1) ?: 0 }
                 }
@@ -289,7 +289,7 @@ fun MeScreen(onOpen: (String) -> Unit = {}, onPublicProfile: (RoomProfileUser) -
             val rows = withContext(Dispatchers.IO) {
                 val localDb = NativeIndexDatabase(context)
                 var total = 0
-                listOf("received", "sent").forEach { type ->
+                listOf("received").forEach { type ->
                     val remoteRows = runCatching {
                         val url = URL("https://zyora-group-voice-chat.onrender.com/api/profile-visitors?userId=" +
                             java.net.URLEncoder.encode(visitorUserId, "UTF-8") + "&type=" + type)
