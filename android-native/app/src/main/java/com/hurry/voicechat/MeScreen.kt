@@ -138,12 +138,15 @@ fun MeScreen(onOpen: (String) -> Unit = {}, onPublicProfile: (RoomProfileUser) -
             cachedProfile?.optBoolean("vipIdBadge", false) == true
     }
     val account = assignedSpecialId ?: savedAccount.ifBlank { nativeMeAccountNumber(uid) }
+    // Seller status must use the real account number, never the temporary VIP display ID.
+    val sellerAccountId = savedAccount.ifBlank { nativeMeAccountNumber(uid) }
     val visitorUserId = prefs.getString("accountId", "").orEmpty().ifBlank { uid }
     val levelAccountId = prefs.getString("accountId", "").orEmpty().ifBlank { savedAccount }.ifBlank { uid }
     var authoritativeLevel by remember(uid, levelAccountId) { mutableIntStateOf(-1) }
     // Keep the seller flag stable while the rest of the profile refreshes.
     // Its authoritative value is loaded by the lightweight seller-status endpoint.
     var sellerCenterActive by remember(uid) { mutableStateOf(false) }
+    var sellerStatusAuthoritative by remember(uid) { mutableStateOf(false) }
     // Keep SQLite reads off the Compose/main thread. The previous remember{} call
     // opened NativeIndexDatabase during composition and could stall the Me tab.
     var visitorCount by remember(visitorUserId, uid) { mutableIntStateOf(0) }
@@ -348,10 +351,12 @@ fun MeScreen(onOpen: (String) -> Unit = {}, onPublicProfile: (RoomProfileUser) -
     var profileCountry by remember(uid, cachedProfile) { mutableStateOf(sequenceOf(cachedProfile?.optString("countryName", ""), cachedProfile?.optString("country", ""), cachedProfile?.optString("countryCode", "")).map { it?.trim().orEmpty() }.firstOrNull { it.isNotBlank() && it != "null" }.orEmpty()) }
     // Do not wait for the full profile endpoint (which also aggregates gift history)
     // to decide whether the Seller Center row belongs below Bag.
-    LaunchedEffect(uid, account) {
+    LaunchedEffect(uid, sellerAccountId) {
         if (uid.isBlank()) return@LaunchedEffect
-        ProfilePersistence.loadSellerCenterStatus(uid, account)?.let { active ->
-            sellerCenterActive = active
+        val serverStatus = ProfilePersistence.loadSellerCenterStatus(uid, sellerAccountId)
+        if (serverStatus != null) {
+            sellerCenterActive = serverStatus
+            sellerStatusAuthoritative = true
         }
     }
 
@@ -370,7 +375,7 @@ fun MeScreen(onOpen: (String) -> Unit = {}, onPublicProfile: (RoomProfileUser) -
         val profileSellerActive = profile.optBoolean("coinSellerTag", false) ||
             profile.optBoolean("coinSeller", false) ||
             profile.optBoolean("sellerTag", false)
-        if (profileSellerActive) sellerCenterActive = true
+        if (!sellerStatusAuthoritative && profileSellerActive) sellerCenterActive = true
         withContext(Dispatchers.IO) {
             // Persist only when server data actually changed; avoid repeated SQLite writes.
             profileDb.saveProfileIfChanged(uid, profile)
