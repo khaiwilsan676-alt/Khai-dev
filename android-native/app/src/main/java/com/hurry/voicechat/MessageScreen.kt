@@ -215,7 +215,7 @@ private fun resolveChatAvatar(value: String): String {
         return RAW_MSG + "default-avatar.png"
     }
     if (image.startsWith("data:") || image.startsWith("content:") || image.startsWith("file:")) return image
-    val activeApi = "https://zyora-server-emo9.onrender.com"
+    val activeApi = "https://zyora-group-voice-chat.onrender.com"
     if (image.startsWith("http://") || image.startsWith("https://")) {
         return image.replace(
             Regex("^https?://(?:zyora-group-voice-chat|zyora-server(?:-[a-z0-9]+)?)\\.onrender\\.com", RegexOption.IGNORE_CASE),
@@ -229,7 +229,7 @@ private fun resolveChatAvatar(value: String): String {
 private suspend fun fetchLatestChatProfile(peerId: String): JSONObject? = withContext(Dispatchers.IO) {
     if (peerId.isBlank() || peerId.startsWith("hurry_")) return@withContext null
     val encoded = java.net.URLEncoder.encode(peerId, "UTF-8")
-    val connection = (java.net.URL("https://zyora-server-emo9.onrender.com/api/users?uid=$encoded&accountId=$encoded")
+    val connection = (java.net.URL("https://zyora-group-voice-chat.onrender.com/api/users?uid=$encoded&accountId=$encoded")
         .openConnection() as java.net.HttpURLConnection).apply {
         requestMethod = "GET"
         connectTimeout = 3500
