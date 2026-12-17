@@ -9,7 +9,7 @@
 Zyora is a voice-chat / social-room application. The main repository contains the web application and a native Android implementation. The intended Android target is Kotlin + Jetpack Compose under `android-native`; preserve existing web/TSX functionality when changing native code. The user primarily develops from an Android phone and GitHub Actions, so changes must be committed to the correct repository and build workflows should remain usable without a local desktop.
 
 Production web URL previously supplied: https://zyora-voice-chat.vercel.app  
-Backend URL previously supplied: https://zyora-group-voice-chat.onrender.com
+Backend URL previously supplied: https://zyora-server-emo9.onrender.com
 
 ## 2. Product and UI constraints
 
@@ -26,7 +26,7 @@ Backend URL previously supplied: https://zyora-group-voice-chat.onrender.com
 - Firebase Authentication is intended for Google sign-in and email/password sign-in.
 - Application profile and room data are intended to live outside Firebase, using the Zyora backend and MongoDB.
 - MongoDB Atlas is the currently reported persistent database; use one MongoDB database/cluster for this project unless the owner explicitly changes the decision.
-- Render hosts the Node.js backend. The current production backend is `https://zyora-group-voice-chat.onrender.com` on Render.
+- Render hosts the Node.js backend. The current production backend is `https://zyora-server-emo9.onrender.com` on Render.
 - Redis / Socket.IO realtime infrastructure has been discussed and Redis has been configured in the project at some point; verify the live server configuration before relying on it.
 - Do not put credentials, tokens, private keys, database connection strings, or personal account secrets in this file or source commits.
 
@@ -995,7 +995,7 @@ Current documentation does not certify that all historical features are build-, 
 
 
 ## 2026-11-15 — Zyora Team/System broadcast delivery correction
-- The Owner Panel connects to `https://zyora-group-voice-chat.onrender.com`; the production broadcast handler is in the separate `Zyora-Server/server.js` repository.
+- The Owner Panel connects to `https://zyora-server-emo9.onrender.com`; the production broadcast handler is in the separate `Zyora-Server/server.js` repository.
 - Root cause in the earlier broadcast implementation: recipient discovery relied on stale `lastOnlineAt/lastActiveAt` fields and custom identity properties on `io.fetchSockets()` RemoteSocket objects. That could omit registered users or fail to match connected identities.
 - Production `send_official_message` now enumerates all registered `users` profiles, resolves each Firebase/user ID and permanent Zyora account ID, and checks the corresponding `user:<id>` Socket.IO identity rooms using `io.in(rooms).fetchSockets()`.
 - Online recipients receive the existing private inbox and official-chat socket events. Offline recipients are queued in Redis under their canonical account ID for seven days and replayed by the existing registration path.
@@ -1725,7 +1725,7 @@ Current documentation does not certify that all historical features are build-, 
 
 
 ## 2026-11-22 — Room Cup contribution pipeline root-cause fix
-- Tester-style audit traced the room Cup path end to end: native `GiftPicker.kt` sends `amount = totalSendCostToSend` (gift price × multiplier × recipient count); `RoomPage.kt` emits `coin_transfer` to `https://zyora-group-voice-chat.onrender.com`; Zyora Server writes the sent contribution amount; `/api/rooms/:roomId/contributions` sums `kind: sent` records for the current IST day or Monday-start IST week; `Roomcup.kt` reads the returned `coins` values.
+- Tester-style audit traced the room Cup path end to end: native `GiftPicker.kt` sends `amount = totalSendCostToSend` (gift price × multiplier × recipient count); `RoomPage.kt` emits `coin_transfer` to `https://zyora-server-emo9.onrender.com`; Zyora Server writes the sent contribution amount; `/api/rooms/:roomId/contributions` sums `kind: sent` records for the current IST day or Monday-start IST week; `Roomcup.kt` reads the returned `coins` values.
 - Confirmed backend defect: `coin_transfer` wrapped `room_gift_contributions` writes in a nested catch that only logged failures and still emitted `coin_transfer_received` as if the gift succeeded. This allowed wallet/gift success while the Cup leaderboard silently missed contribution rows. The sender's family totals were also incremented before contribution persistence.
 - `Zyora-Server/server.js` now uses idempotent upserts keyed by room + kind + transfer ID for sent and received contribution rows. Contribution persistence failures now reach the existing outer rollback/refund path instead of being swallowed; family sent totals update only after contribution persistence succeeds.
 - `Roomcup.kt` top counter uses compact K/M/B formatting as requested. No UI layout or colors changed.
