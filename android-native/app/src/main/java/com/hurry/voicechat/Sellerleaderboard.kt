@@ -787,6 +787,7 @@ private fun SellerPodiumSlot(
             modifier = Modifier
                 .width(IntrinsicSize.Max)
                 .widthIn(min = 88.dp)
+                .offset(y = 2.dp)
                 .background(blackFadeBrush),
             contentAlignment = Alignment.Center
         ) {
@@ -811,7 +812,7 @@ private fun SellerPodiumSlot(
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Center
                 )
-                Spacer(Modifier.height(1.5.dp))
+                Spacer(Modifier.height(0.dp))
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center
@@ -819,7 +820,7 @@ private fun SellerPodiumSlot(
                     AsyncImage(
                         model = SellerPodiumCoinIconUrl,
                         contentDescription = null,
-                        modifier = Modifier.size(15.dp),
+                        modifier = Modifier.size(13.dp),
                         contentScale = ContentScale.Fit
                     )
                     Spacer(Modifier.width(3.dp))
