@@ -1,8 +1,9 @@
 "use client";
 import React, { useEffect, useState } from "react";
 import { socket } from "@/src/lib/socket";
+import { API_URL } from "@/src/lib/api";
 
-export const ROOM_API_BASE = "https://zyora-group-voice-chat.onrender.com";
+export const ROOM_API_BASE = API_URL;
 
 // User DPs returned by the API may be server-relative paths. Resolve them
 // against the active Render backend, not the GitHub Pages/Owner Panel origin.
