@@ -608,6 +608,14 @@ export default function StaffPanel() {
     const authenticateAndLoad = () => {
       socket.emit('owner_panel_authenticate', { token: ownerSessionToken }, (authResult: any) => {
         if (!active || !authResult?.ok) return;
+        // History requests made on the initial socket connect can run before
+        // Owner authentication. Replay them after auth as well, so feedback,
+        // reports, support chats, official messages and bag activity are recovered.
+        socket.emit('user_feedback_history_request');
+        socket.emit('ai_support_history_request');
+        socket.emit('user_report_history_request');
+        socket.emit('official_message_history_request');
+        socket.emit('lucky_bag_history_request');
         socket.emit('owner_shared_snapshot_request');
       });
     };
