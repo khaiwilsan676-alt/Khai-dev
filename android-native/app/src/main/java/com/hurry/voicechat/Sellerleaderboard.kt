@@ -1,5 +1,6 @@
 package com.hurry.voicechat
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -17,16 +18,25 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
@@ -34,9 +44,9 @@ import androidx.media3.ui.PlayerView
 import coil3.compose.AsyncImage
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.auth.FirebaseAuth
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.Dispatchers
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -96,6 +106,299 @@ private suspend fun fetchSellerLeaderboard(period: String): List<SellerLeaderboa
     }
 
 @Composable
+private fun VideoSoundToggleButton(
+    isSoundOn: Boolean,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .size(32.dp)
+            .clip(CircleShape)
+            .background(Color.Black.copy(alpha = 0.55f))
+            .clickable(onClick = onToggle),
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(modifier = Modifier.size(18.dp)) {
+            val w = size.width
+            val h = size.height
+            val strokePx = 2.dp.toPx()
+            val noteColor = if (isSoundOn) Color.White else Color.White.copy(alpha = 0.55f)
+            val noteRadius = w * 0.16f
+
+            val leftCenter = Offset(w * 0.24f, h * 0.78f)
+            val rightCenter = Offset(w * 0.72f, h * 0.68f)
+
+            // Hollow white note heads (matching the given icon)
+            drawCircle(
+                color = noteColor,
+                radius = noteRadius,
+                center = leftCenter,
+                style = Stroke(width = strokePx)
+            )
+            drawCircle(
+                color = noteColor,
+                radius = noteRadius,
+                center = rightCenter,
+                style = Stroke(width = strokePx)
+            )
+
+            // Stems and slanted top beam
+            val stemPath = Path().apply {
+                moveTo(leftCenter.x + noteRadius, leftCenter.y)
+                lineTo(leftCenter.x + noteRadius, h * 0.24f)
+                lineTo(rightCenter.x + noteRadius, h * 0.14f)
+                lineTo(rightCenter.x + noteRadius, rightCenter.y)
+            }
+            drawPath(
+                path = stemPath,
+                color = noteColor,
+                style = Stroke(
+                    width = strokePx,
+                    cap = StrokeCap.Round,
+                    join = StrokeJoin.Round
+                )
+            )
+
+            // Diagonal mute slash when sound is OFF
+            if (!isSoundOn) {
+                drawLine(
+                    color = Color.White,
+                    start = Offset(w * 0.12f, h * 0.12f),
+                    end = Offset(w * 0.90f, h * 0.90f),
+                    strokeWidth = 2.dp.toPx(),
+                    cap = StrokeCap.Round
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TopSellersGoldHeading(
+    text: String = "TOP SELLERS",
+    modifier: Modifier = Modifier
+) {
+    val goldBrush = Brush.verticalGradient(
+        colorStops = arrayOf(
+            0.00f to Color(0xFFFFF8D6),
+            0.22f to Color(0xFFF6D278),
+            0.48f to Color(0xFFD59B38),
+            0.64f to Color(0xFF9E6414),
+            0.84f to Color(0xFFE7BA59),
+            1.00f to Color(0xFFFFE596)
+        )
+    )
+
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        // Dark 3D drop shadow + metallic edge layer
+        Text(
+            text = text,
+            textAlign = TextAlign.Center,
+            style = TextStyle(
+                color = Color(0xFF2B1603),
+                fontSize = 30.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Serif,
+                letterSpacing = 2.5.sp,
+                drawStyle = Stroke(width = 4f),
+                shadow = Shadow(
+                    color = Color(0xF2000000),
+                    offset = Offset(0f, 6f),
+                    blurRadius = 12f
+                )
+            ),
+            modifier = Modifier.offset(y = 1.5.dp)
+        )
+        // Metallic gold gradient front layer
+        Text(
+            text = text,
+            textAlign = TextAlign.Center,
+            style = TextStyle(
+                brush = goldBrush,
+                fontSize = 30.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Serif,
+                letterSpacing = 2.5.sp
+            )
+        )
+    }
+}
+
+@Composable
+private fun SellerRoyalAvatarRing(
+    avatarUrl: String,
+    displayName: String,
+    rankIndex: Int,
+    size: Dp = 54.dp
+) {
+    var imageFailed by remember(avatarUrl) { mutableStateOf(false) }
+
+    val gemColor = when (rankIndex) {
+        0 -> Color(0xFFFFF4C2) // Top 1: Royal Diamond / Gold
+        1 -> Color(0xFFE52B3B) // Top 2: Ruby Red
+        2 -> Color(0xFF2979FF) // Top 3: Sapphire Blue
+        3 -> Color(0xFFFF9100) // Top 4: Amber Orange
+        4 -> Color(0xFF00C853) // Top 5: Emerald Green
+        else -> Color(0xFFD9A641) // Others: Classic Gold
+    }
+
+    val outerRingBrush = Brush.sweepGradient(
+        colors = listOf(
+            Color(0xFFFFF4C4),
+            Color(0xFFD89D37),
+            Color(0xFF6B3C0C),
+            Color(0xFFEEC060),
+            Color(0xFFFFF6CE),
+            Color(0xFFB3741E),
+            Color(0xFF5D3208),
+            Color(0xFFE3B14E),
+            Color(0xFFFFF4C4)
+        )
+    )
+
+    val innerBevelBrush = Brush.verticalGradient(
+        listOf(
+            Color(0xFFFFF2B8),
+            Color(0xFFC48628),
+            Color(0xFF7B4811),
+            Color(0xFFF3CA6E)
+        )
+    )
+
+    Box(
+        modifier = Modifier.size(size),
+        contentAlignment = Alignment.Center
+    ) {
+        // Inner circular avatar or fallback avatar
+        Box(
+            modifier = Modifier
+                .size(size - 12.dp)
+                .clip(CircleShape)
+                .background(
+                    Brush.radialGradient(
+                        listOf(Color(0xFFE2E4DB), Color(0xFFC2C6B9))
+                    )
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            if (avatarUrl.isNotBlank() && !imageFailed) {
+                AsyncImage(
+                    model = avatarUrl,
+                    contentDescription = displayName,
+                    modifier = Modifier.fillMaxSize().clip(CircleShape),
+                    contentScale = ContentScale.Crop,
+                    onError = { imageFailed = true }
+                )
+            } else {
+                // Fallback user avatar matching 2nd image's matte circular badge style
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.radialGradient(
+                                listOf(Color(0xFFE6E8DF), Color(0xFFBDC2B3))
+                            )
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = displayName.firstOrNull()?.uppercase() ?: "S",
+                        color = Color(0xFF5F6558),
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontFamily = FontFamily.Serif
+                    )
+                }
+            }
+        }
+
+        // Royal ornate metallic border ring + top jewel accent
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val center = Offset(this.size.width / 2f, this.size.height / 2f)
+            val baseRadius = (this.size.minDimension / 2f) - 4.dp.toPx()
+
+            // Subtle dark outer shadow ring
+            drawCircle(
+                color = Color(0xB3000000),
+                radius = baseRadius + 1.4.dp.toPx(),
+                center = center,
+                style = Stroke(width = 3.2.dp.toPx())
+            )
+
+            // Main sculpted metallic gold border ring
+            drawCircle(
+                brush = outerRingBrush,
+                radius = baseRadius,
+                center = center,
+                style = Stroke(width = 3.2.dp.toPx())
+            )
+
+            // Ornate side crest arcs (trophy-wing feel from 2nd image)
+            drawArc(
+                brush = innerBevelBrush,
+                startAngle = 148f,
+                sweepAngle = 64f,
+                useCenter = false,
+                topLeft = Offset(1.5.dp.toPx(), 1.5.dp.toPx()),
+                size = androidx.compose.ui.geometry.Size(
+                    this.size.width - 3.dp.toPx(),
+                    this.size.height - 3.dp.toPx()
+                ),
+                style = Stroke(width = 1.6.dp.toPx())
+            )
+            drawArc(
+                brush = innerBevelBrush,
+                startAngle = -32f,
+                sweepAngle = 64f,
+                useCenter = false,
+                topLeft = Offset(1.5.dp.toPx(), 1.5.dp.toPx()),
+                size = androidx.compose.ui.geometry.Size(
+                    this.size.width - 3.dp.toPx(),
+                    this.size.height - 3.dp.toPx()
+                ),
+                style = Stroke(width = 1.6.dp.toPx())
+            )
+
+            // Dark recessed groove + bright inner gold highlight
+            drawCircle(
+                color = Color(0xCC231204),
+                radius = baseRadius - 2.0.dp.toPx(),
+                center = center,
+                style = Stroke(width = 1.1.dp.toPx())
+            )
+            drawCircle(
+                brush = innerBevelBrush,
+                radius = baseRadius - 2.8.dp.toPx(),
+                center = center,
+                style = Stroke(width = 1.0.dp.toPx())
+            )
+
+            // Top royal diamond gem setting at 12 o'clock
+            val gemCy = center.y - baseRadius
+            val gemW = 3.8.dp.toPx()
+            val gemH = 4.6.dp.toPx()
+            val gemPath = Path().apply {
+                moveTo(center.x, gemCy - gemH)
+                lineTo(center.x + gemW, gemCy)
+                lineTo(center.x, gemCy + gemH)
+                lineTo(center.x - gemW, gemCy)
+                close()
+            }
+            drawPath(
+                path = gemPath,
+                color = gemColor
+            )
+            drawPath(
+                path = gemPath,
+                color = Color(0xFFFFF4C2),
+                style = Stroke(width = 1.1.dp.toPx())
+            )
+        }
+    }
+}
+
+@Composable
 fun SellerLeaderboard(onBack: () -> Unit = {}) {
     val context = LocalContext.current
     var period by remember { mutableStateOf("daily") }
@@ -104,6 +407,7 @@ fun SellerLeaderboard(onBack: () -> Unit = {}) {
     var error by remember { mutableStateOf("") }
     var showRules by remember { mutableStateOf(false) }
     var refreshNonce by remember { mutableIntStateOf(0) }
+    var isSoundOn by remember { mutableStateOf(true) }
 
     val player = remember(context) {
         ExoPlayer.Builder(context).build().apply {
@@ -117,6 +421,9 @@ fun SellerLeaderboard(onBack: () -> Unit = {}) {
             playWhenReady = true
             prepare()
         }
+    }
+    LaunchedEffect(player, isSoundOn) {
+        player.volume = if (isSoundOn) 1f else 0f
     }
     DisposableEffect(player) {
         onDispose {
@@ -170,13 +477,11 @@ fun SellerLeaderboard(onBack: () -> Unit = {}) {
                             )
                         )
                 )
-                Text(
-                    text = "Top Seller's",
-                    color = Color.White,
-                    fontSize = 25.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.align(Alignment.Center).padding(top = 18.dp)
+                TopSellersGoldHeading(
+                    text = "TOP SELLERS",
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(top = 18.dp)
                 )
                 Row(
                     Modifier
@@ -199,6 +504,17 @@ fun SellerLeaderboard(onBack: () -> Unit = {}) {
                         contentScale = ContentScale.Fit
                     )
                 }
+                VideoSoundToggleButton(
+                    isSoundOn = isSoundOn,
+                    onToggle = {
+                        isSoundOn = !isSoundOn
+                        player.volume = if (isSoundOn) 1f else 0f
+                    },
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .statusBarsPadding()
+                        .padding(top = 52.dp, end = 14.dp)
+                )
             }
 
             Row(
@@ -311,6 +627,11 @@ fun SellerLeaderboard(onBack: () -> Unit = {}) {
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         itemsIndexed(rows, key = { _, item -> item.userId }) { index, item ->
+                            val fallbackId = item.accountId.ifBlank { item.userId }
+                            val displayName = item.name
+                                .takeIf { it.isNotBlank() && !it.equals("Seller", ignoreCase = true) }
+                                ?: fallbackId.ifBlank { "Seller" }
+
                             Row(
                                 Modifier
                                     .fillMaxWidth()
@@ -333,41 +654,45 @@ fun SellerLeaderboard(onBack: () -> Unit = {}) {
                                     modifier = Modifier.width(30.dp),
                                     textAlign = TextAlign.Center
                                 )
-                                Box(
-                                    Modifier
-                                        .size(44.dp)
-                                        .clip(CircleShape)
-                                        .background(Color(0xFF4A354D)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    if (item.avatar.isNotBlank()) {
-                                        AsyncImage(
-                                            model = item.avatar,
-                                            contentDescription = item.name,
-                                            modifier = Modifier.fillMaxSize().clip(CircleShape),
-                                            contentScale = ContentScale.Crop
-                                        )
-                                    } else {
-                                        Text(
-                                            item.name.firstOrNull()?.uppercase() ?: "S",
-                                            color = Color.White,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    }
-                                }
+                                SellerRoyalAvatarRing(
+                                    avatarUrl = item.avatar,
+                                    displayName = displayName,
+                                    rankIndex = index,
+                                    size = 54.dp
+                                )
                                 Column(
                                     Modifier.weight(1f).padding(start = 10.dp, end = 6.dp)
                                 ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(Color.Black.copy(alpha = 0.70f))
+                                            .border(
+                                                width = 0.6.dp,
+                                                brush = Brush.horizontalGradient(
+                                                    listOf(
+                                                        Color.Transparent,
+                                                        Color(0x99D4AF37),
+                                                        Color.Transparent
+                                                    )
+                                                ),
+                                                shape = RoundedCornerShape(6.dp)
+                                            )
+                                            .padding(horizontal = 8.dp, vertical = 2.dp)
+                                    ) {
+                                        Text(
+                                            text = displayName,
+                                            color = Color(0xFFFFF8E7),
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            fontFamily = FontFamily.Serif,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Spacer(Modifier.height(3.dp))
                                     Text(
-                                        item.name,
-                                        color = Color.White,
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        "ID: " + item.accountId.ifBlank { item.userId },
+                                        "ID: " + fallbackId,
                                         color = Color(0xFFB9AEBB),
                                         fontSize = 11.sp,
                                         maxLines = 1,
