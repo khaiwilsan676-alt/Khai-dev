@@ -1030,7 +1030,7 @@ fun SellerLeaderboard(onBack: () -> Unit = {}) {
                     ) {
                         Row(
                             modifier = Modifier
-                                .width(168.dp)
+                                .width(144.dp)
                                 .height(30.dp)
                                 .clip(RoundedCornerShape(50))
                                 .background(Color.Black.copy(alpha = 0.58f))
