@@ -68,8 +68,15 @@ android {
             signingConfig = signingConfigs.getByName("debug")
         }
         getByName("release") {
-            isMinifyEnabled = false
-            // Keep R8 disabled for this testing build; no mapping.txt is expected.
+            // Enable R8 for release AAB size/code optimization. App-owned classes
+            // remain protected by proguard-rules.pro to avoid reflection/serialization regressions.
+            isMinifyEnabled = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+            // Keep resource shrinking disabled for this pass to avoid removing
+            // resources referenced dynamically by the app or native integrations.
             // Include native symbol tables so Play Console can symbolicate native crashes.
             ndk {
                 debugSymbolLevel = "SYMBOL_TABLE"
