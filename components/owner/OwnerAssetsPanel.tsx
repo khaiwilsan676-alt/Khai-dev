@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import { Search, X } from 'lucide-react';
-import { apiUrl } from '@/src/lib/api';
+import { API_URL, apiUrl } from '@/src/lib/api';
 
 type AssetType =
   | 'Chat bubble'
