@@ -790,6 +790,7 @@ fun Level(onBack: () -> Unit = {}) {
                                         maxLines = 1,
                                         modifier = Modifier
                                             .align(Alignment.CenterEnd)
+                                            .offset(x = (-1).dp)
                                             .padding(end = 6.dp)
                                     )
                                 }
