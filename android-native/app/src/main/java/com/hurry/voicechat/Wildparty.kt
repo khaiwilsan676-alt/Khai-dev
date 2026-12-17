@@ -1659,6 +1659,9 @@ fun Wildparty(onClose:()->Unit={},onMinimize:()->Unit={},modifier:Modifier=Modif
      walletAuthPrefs.getString("profilePhoto", null)
     )
     publishWinner(preferenceName, preferenceAvatar)
+    // The round-start request happens before a winner exists; refresh after publishing this win.
+    // The server waits for the queued winner write before returning the podium rows.
+    gameSocket?.emit("wildparty_top_winners_request", JSONObject().put("round", round))
     launch(Dispatchers.IO) {
      val profile = runCatching {
       ProfilePersistence.load(TargetUser(uid = walletAccountId, id = walletAccountId, accountId = walletAccountNumber))
