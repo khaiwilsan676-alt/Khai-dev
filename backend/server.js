@@ -2947,6 +2947,7 @@ app.get("/api/seller/leaderboard", async (req, res) => {
     if (!["daily", "weekly", "monthly"].includes(period)) {
       return res.status(400).json({ error: "Invalid leaderboard period" });
     }
+
     const now = new Date();
     const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
     if (period === "weekly") {
@@ -2955,11 +2956,17 @@ app.get("/api/seller/leaderboard", async (req, res) => {
     } else if (period === "monthly") {
       start.setUTCDate(1);
     }
+
+    // Rank only completed Seller Center transfers. Master Wallet credits are
+    // intentionally excluded because they never create sellerCoinTransfers.
+    // Keep the latest sender snapshot, then resolve missing profile fields from
+    // the canonical MongoDB user document so DP/name do not depend on old logs.
     const rows = await db.collection("sellerCoinTransfers").aggregate([
       {
         $match: {
           status: "completed",
           senderId: { $nin: ["", "hurry_system_official"] },
+          amount: { $gt: 0 },
           createdAt: { $gte: start.getTime(), $lt: now.getTime() }
         }
       },
@@ -2972,6 +2979,68 @@ app.get("/api/seller/leaderboard", async (req, res) => {
           avatar: { $first: "$senderAvatar" },
           coins: { $sum: "$amount" },
           transferCount: { $sum: 1 }
+        }
+      },
+      {
+        $lookup: {
+          from: "users",
+          let: { sellerId: "$_id", sellerAccountId: "$accountId" },
+          pipeline: [
+            {
+              $match: {
+                $expr: {
+                  $or: [
+                    { $eq: [{ $convert: { input: "$uid", to: "string", onError: "", onNull: "" } }, "$$sellerId"] },
+                    { $eq: [{ $convert: { input: "$id", to: "string", onError: "", onNull: "" } }, "$$sellerId"] },
+                    { $eq: [{ $convert: { input: "$appLongId", to: "string", onError: "", onNull: "" } }, "$$sellerId"] },
+                    { $eq: [{ $convert: { input: "$_id", to: "string", onError: "", onNull: "" } }, "$$sellerId"] },
+                    { $and: [
+                      { $ne: ["$$sellerAccountId", ""] },
+                      { $eq: [{ $convert: { input: "$accountId", to: "string", onError: "", onNull: "" } }, "$$sellerAccountId"] }
+                    ] }
+                  ]
+                }
+              }
+            },
+            { $project: { name: 1, displayName: 1, userName: 1, image: 1, dp: 1, photoURL: 1, photoUrl: 1, avatar: 1, avatarUrl: 1, profileImage: 1, profileImageUrl: 1 } },
+            { $limit: 1 }
+          ],
+          as: "sellerProfile"
+        }
+      },
+      {
+        $set: {
+          sellerProfile: { $arrayElemAt: ["$sellerProfile", 0] },
+          name: {
+            $cond: [
+              { $in: ["$name", ["", null, "Seller", "User"]] },
+              {
+                $ifNull: [
+                  "$sellerProfile.name",
+                  { $ifNull: ["$sellerProfile.displayName", { $ifNull: ["$sellerProfile.userName", "Zyora_Seller"] }] }
+                ]
+              },
+              "$name"
+            ]
+          },
+          avatar: {
+            $cond: [
+              { $in: ["$avatar", ["", null]] },
+              {
+                $ifNull: [
+                  "$sellerProfile.image",
+                  { $ifNull: [
+                    "$sellerProfile.dp",
+                    { $ifNull: [
+                      "$sellerProfile.photoURL",
+                      { $ifNull: ["$sellerProfile.photoUrl", { $ifNull: ["$sellerProfile.avatar", "$sellerProfile.avatarUrl"] }] }
+                    ] }
+                  ] }
+                ]
+              },
+              "$avatar"
+            ]
+          }
         }
       },
       { $sort: { coins: -1, _id: 1 } },
@@ -2988,6 +3057,7 @@ app.get("/api/seller/leaderboard", async (req, res) => {
         }
       }
     ]).toArray();
+
     res.set("Cache-Control", "no-store");
     return res.json({ period, rows, updatedAt: Date.now() });
   } catch (error) {
