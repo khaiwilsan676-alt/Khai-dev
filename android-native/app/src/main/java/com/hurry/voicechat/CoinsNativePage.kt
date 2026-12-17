@@ -817,7 +817,7 @@ private fun WalletNativePage(onBack: () -> Unit, initialTab: Int, onChat: (Strin
                 onRecharge = {
                     showPaymentSheet = false
                     val productId = when (selectedPrice) {
-                        1 -> "zyora_coins_1"
+                        4 -> "zyora_coins_4"
                         100 -> "zyora_coins_100"
                         299 -> "zyora_coins_299"
                         499 -> "zyora_coins_499"
@@ -1287,7 +1287,7 @@ private fun CoinsContent(onBuy: (Int, Long, Long) -> Unit) {
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             val cardModifier = Modifier.weight(1f)
-            Pack("500", 1, cardModifier) { onBuy(1, 500L, 0L) }
+            Pack("500", 4, cardModifier) { onBuy(4, 500L, 0L) }
             Pack("7,00,000", 100, cardModifier) { onBuy(100, 700_000L, 0L) }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
