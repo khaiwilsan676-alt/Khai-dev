@@ -378,8 +378,8 @@ private fun EmptySvipIdentityCard(modifier: Modifier = Modifier) {
                 style = Stroke(width = borderW)
             )
 
-        Text(text = "Coming Soon", color = Color.White.copy(alpha = 0.92f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.Center))
         }
+        Text(text = "Coming Soon", color = Color.White.copy(alpha = 0.92f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.Center))
     }
 }
 
