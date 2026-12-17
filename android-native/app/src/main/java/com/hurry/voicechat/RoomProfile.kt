@@ -379,7 +379,7 @@ fun RoomProfile(
                             
                             Text(" | ", color = Color.LightGray, modifier = Modifier.padding(horizontal = 4.dp))
                             
-                            Text("${if (followersCount >= 0) followersCount.toString() else "—"}", color = Color.DarkGray, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                            Text("${followersCount.coerceAtLeast(0)}", color = Color.DarkGray, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                             Text(" Fans", color = Color.Gray, fontSize = 14.sp, modifier = Modifier.padding(start = 4.dp))
                         }
 
