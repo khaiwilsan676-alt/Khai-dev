@@ -385,11 +385,12 @@ fun RoomCupSheet(roomId:String,userId:String,userName:String,userImage:String,on
                                             nested?.optInt("level", 0) ?: 0,
                                             user.level
                                         ).firstOrNull { it > 0 } ?: 0
-                                        val level = if (payloadLevel > 0) payloadLevel else runCatching {
-                                            ProfilePersistence.loadLevelProfile(
-                                                TargetUser(id=user.accountId, uid=user.accountId, accountId=user.accountId)
-                                            )?.let { it.optInt("level", it.optInt("userLevel", it.optInt("lv", 0))) }
-                                        }.getOrNull()?.coerceAtLeast(0) ?: 0
+                                        // Level 0 is a real Zyora level for new users, not a
+                                        // missing-value sentinel. Never call the legacy level fallback
+                                        // here: it can synthesize Lv.1 when MongoDB has no saved level.
+                                        // Use the live profile/presence value when positive; otherwise
+                                        // preserve the actual Lv.0 value.
+                                        val level = payloadLevel.coerceAtLeast(0)
                                         user.copy(name = name, image = image, gender = gender, level = level.coerceAtLeast(0))
                                     }
                                 }
