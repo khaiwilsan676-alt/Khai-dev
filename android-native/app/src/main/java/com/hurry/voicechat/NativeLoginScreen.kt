@@ -324,29 +324,13 @@ fun NativeLoginScreen(onLoginSuccess: () -> Unit) {
                 if (password.length < 6) {
                     throw IllegalArgumentException("Password must be at least 6 characters long.")
                 }
-                var accountCreated = false
+                // Keep signup and login as separate Firebase operations.
+                // A failed login must never be interpreted as permission to create
+                // an account (Firebase may return INVALID_CREDENTIAL for a wrong password).
+                val accountCreated = create
                 val (user, deviceLock, existingProfile) = withContext(Dispatchers.IO) {
-                    val signedInUser = try {
-                        backendEmailAuth(context, trimmedEmail, password, false)
-                    } catch (authError: Throwable) {
-                        val authMessage = authError.message.orEmpty()
-                        // Firebase email-enumeration protection can return
-                        // ERROR_INVALID_CREDENTIAL when this email has no account.
-                        val accountMayBeMissing =
-                            authError is FirebaseAuthInvalidUserException ||
-                            authMessage.contains("user-not-found", ignoreCase = true) ||
-                            authMessage.contains("no user record", ignoreCase = true) ||
-                            authMessage.contains("EMAIL_NOT_FOUND", ignoreCase = true) ||
-                            authMessage.contains("ERROR_INVALID_CREDENTIAL", ignoreCase = true) ||
-                            authMessage.contains("INVALID_CREDENTIAL", ignoreCase = true)
-                        if (!accountMayBeMissing) throw authError
-
-                        // Attempt signup. Existing emails are rejected by Firebase;
-                        // they are never silently replaced or given a new account.
-                        val createdUser = backendEmailAuth(context, trimmedEmail, password, true)
-                        accountCreated = true
-                        createdUser
-                    }
+                    FirebaseAuth.getInstance().signOut()
+                    val signedInUser = backendEmailAuth(context, trimmedEmail, password, create)
                     val (lock, profile) = coroutineScope {
                         val lockDeferred = async {
                             if (isOfficialAuthUser(signedInUser)) JSONObject().put("allowed", true)
