@@ -83,6 +83,31 @@ async function cacheImageLocally(src: string): Promise<string> {
 export default function DiscoverPostsTab() {
   const [posts, setPosts] = useState<DiscoverPost[]>([]);
   const [loading, setLoading] = useState(true);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState("");
+
+  const removePost = useCallback((postId: string) => {
+    setPosts((current) => {
+      const next = current.filter((post) => String(post.id) !== postId);
+      void saveLocalPosts(next).catch(() => undefined);
+      return next;
+    });
+  }, []);
+
+  const deletePost = useCallback((postId: string) => {
+    if (deletingId) return;
+    if (!window.confirm("Permanently delete this Discover post?")) return;
+    setDeletingId(postId);
+    setDeleteError("");
+    socket.emit("discover_post_delete", { postId }, (response: any) => {
+      setDeletingId(null);
+      if (!response?.ok) {
+        setDeleteError(response?.error || "Could not delete post. Please retry.");
+        return;
+      }
+      removePost(postId);
+    });
+  }, [deletingId, removePost]);
 
   const mergePosts = useCallback(async (incoming: any[]) => {
     const cached = new Map<string, DiscoverPost>();
@@ -142,10 +167,15 @@ export default function DiscoverPostsTab() {
     });
     const handleCreated = (post: any) => { void mergePosts([post]); };
     const handleUpdated = (post: any) => { void mergePosts([post]); };
+    const handleDeleted = (payload: any) => {
+      const id = String(payload?.id || "");
+      if (id) removePost(id);
+    };
     const handleConnect = () => requestPosts();
 
     socket.on('discover_post_created', handleCreated);
     socket.on('discover_post_updated', handleUpdated);
+    socket.on('discover_post_deleted', handleDeleted);
     socket.on('connect', handleConnect);
     if (socket.connected) requestPosts();
 
@@ -153,9 +183,10 @@ export default function DiscoverPostsTab() {
       active = false;
       socket.off('discover_post_created', handleCreated);
       socket.off('discover_post_updated', handleUpdated);
+      socket.off('discover_post_deleted', handleDeleted);
       socket.off('connect', handleConnect);
     };
-  }, [mergePosts, requestPosts]);
+  }, [mergePosts, removePost, requestPosts]);
 
   const formatTime = (value?: number) => {
     if (!value) return '—';
@@ -167,7 +198,10 @@ export default function DiscoverPostsTab() {
       <div className="mx-auto w-full max-w-6xl">
         <div className="mb-5 flex items-center justify-between">
           <h2 className="text-xl font-bold text-slate-800">Post</h2>
-          <span className="text-sm text-slate-500">{posts.length} posts</span>
+          <div className="flex items-center gap-3">
+            <span className="text-sm text-slate-500">{posts.length} posts</span>
+            {deleteError && <span role="alert" className="text-xs font-medium text-red-600">{deleteError}</span>}
+          </div>
         </div>
         <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
           <table className="w-full min-w-[680px] text-left text-sm">
@@ -177,6 +211,7 @@ export default function DiscoverPostsTab() {
                 <th className="px-4 py-3 font-semibold">Media</th>
                 <th className="px-4 py-3 font-semibold">Text</th>
                 <th className="px-4 py-3 font-semibold">Time</th>
+                <th className="px-4 py-3 text-right font-semibold">Action</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -196,11 +231,21 @@ export default function DiscoverPostsTab() {
                   </td>
                   <td className="max-w-[420px] whitespace-pre-wrap break-words px-4 py-3 text-slate-700">{post.text || '—'}</td>
                   <td className="whitespace-nowrap px-4 py-3 text-slate-500">{formatTime(post.createdAt)}</td>
+                  <td className="px-4 py-3 text-right">
+                    <button
+                      type="button"
+                      disabled={deletingId !== null}
+                      onClick={() => deletePost(post.id)}
+                      className="rounded-md bg-red-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      {deletingId === post.id ? "Deleting…" : "Delete"}
+                    </button>
+                  </td>
                 </tr>
               ))}
               {!posts.length && (
                 <tr>
-                  <td colSpan={4} className="px-4 py-10 text-center text-slate-500">
+                  <td colSpan={5} className="px-4 py-10 text-center text-slate-500">
                     {loading ? 'Loading posts…' : 'No Discover posts yet.'}
                   </td>
                 </tr>
