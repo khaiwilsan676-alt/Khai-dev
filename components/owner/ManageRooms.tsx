@@ -1,10 +1,10 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { apiUrl } from '@/src/lib/api';
+import { API_URL, apiUrl } from '@/src/lib/api';
 
-const ROOM_API_BASE = 'https://zyora-group-voice-chat.onrender.com';
-const ROOM_CUP_API_BASE = 'https://zyora-group-voice-chat.onrender.com';
+const ROOM_API_BASE = API_URL;
+const ROOM_CUP_API_BASE = API_URL;
 
 type RoomRecord = {
   id: string; name: string; dp: string; roomId: string; ownerId: string;
