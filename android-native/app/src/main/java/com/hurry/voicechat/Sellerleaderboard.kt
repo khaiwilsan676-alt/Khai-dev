@@ -1017,11 +1017,13 @@ fun SellerLeaderboard(onBack: () -> Unit = {}) {
                             modifier = Modifier.size(34.dp).clickable(onClick = onBack),
                             contentScale = ContentScale.Fit
                         )
-                        TopSellersGoldHeading(
-                            text = "TOP SELLERS",
+                        AsyncImage(
+                            model = SellerLeaderboardRaw + "IMG_20261218_002359.png",
+                            contentDescription = null,
                             modifier = Modifier
                                 .weight(1f)
-                                .padding(horizontal = 6.dp)
+                                .padding(horizontal = 6.dp),
+                            contentScale = ContentScale.Fit
                         )
                         AsyncImage(
                             model = SellerLeaderboardRaw + "IMG_20261217_144755.png",
