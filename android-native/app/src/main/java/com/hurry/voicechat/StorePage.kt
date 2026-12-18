@@ -755,9 +755,9 @@ internal fun NativeChatBubbleMessage(
     // Keep every message bubble bounded, including the plain fallback bubble.
     // The content gets its own inner width so long messages wrap inside the artwork.
     val bubbleModifier = if (activeBubble != null) {
-        modifier.widthIn(max = 260.dp)
+        modifier.widthIn(max = 240.dp)
     } else {
-        modifier.widthIn(max = 260.dp).clip(messageShape)
+        modifier.widthIn(max = 240.dp).clip(messageShape)
             .border(0.5.dp, Color.White.copy(alpha = .15f), messageShape)
     }
     Box(bubbleModifier) {
@@ -781,7 +781,7 @@ internal fun NativeChatBubbleMessage(
         // wider than the visible artwork and then cut the glyphs at the inner edge.
         // A real max-width constraint makes Compose wrap text before drawing it.
         Box(
-            Modifier.widthIn(max = 236.dp)
+            Modifier.widthIn(max = 216.dp)
         ) {
             content()
         }
