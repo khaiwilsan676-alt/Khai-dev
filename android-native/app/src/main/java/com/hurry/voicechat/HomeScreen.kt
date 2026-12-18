@@ -35,6 +35,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
+import androidx.compose.ui.window.Dialog
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -281,6 +282,7 @@ fun HomeScreen(
     val rooms = NativeRoomMemoryCache.rooms
     var selectedCountry by remember { mutableStateOf("all") }
     var showDailyCheckIn by remember { mutableStateOf(false) }
+    var showEventCarnivalPopup by remember { mutableStateOf(true) }
 
     val authPrefs = remember { context.getSharedPreferences("hurry_auth", Context.MODE_PRIVATE) }
     val checkInUserId = remember {
@@ -1152,6 +1154,57 @@ fun HomeScreen(
             },
             claimedToday = claimedToday || checkInSubmitting
         )
+        if (selectedTab == HurryTab.HOME && showEventCarnivalPopup) {
+            Dialog(
+                onDismissRequest = { showEventCarnivalPopup = false },
+                properties = androidx.compose.ui.window.DialogProperties(
+                    usePlatformDefaultWidth = false,
+                    decorFitsSystemWindows = false
+                )
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height((LocalConfiguration.current.screenHeightDp * 0.62f).dp)
+                            .clip(RoundedCornerShape(22.dp))
+                    ) {
+                        AsyncImage(
+                            model = "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/file_00000000497081f68f7c30b0cc950eed.png",
+                            contentDescription = "Event Carnival",
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop
+                        )
+                        // Soft 5% fade/mix on all four edges of the original artwork.
+                        Box(Modifier.fillMaxWidth().fillMaxHeight(0.05f).align(Alignment.TopCenter)
+                            .background(Brush.verticalGradient(listOf(Color(0xFF190223), Color.Transparent))))
+                        Box(Modifier.fillMaxWidth().fillMaxHeight(0.05f).align(Alignment.BottomCenter)
+                            .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xFF190223)))))
+                        Box(Modifier.fillMaxWidth(0.05f).fillMaxHeight().align(Alignment.CenterStart)
+                            .background(Brush.horizontalGradient(listOf(Color(0xFF190223), Color.Transparent))))
+                        Box(Modifier.fillMaxWidth(0.05f).fillMaxHeight().align(Alignment.CenterEnd)
+                            .background(Brush.horizontalGradient(listOf(Color.Transparent, Color(0xFF190223)))))
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(42.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFF2B033E))
+                            .border(1.dp, Color(0xFFC59EDB), CircleShape)
+                            .clickable { showEventCarnivalPopup = false },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("×", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
     } // 🔥 Outermost Box Ends Here
 }
 
