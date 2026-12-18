@@ -307,18 +307,69 @@ app.post("/api/owner/account-deletions/action", async (req, res) => {
     if (!user) return res.status(404).json({ error: "No account matched both this account ID and registered email. Request was left pending." });
     const mongo = mediaDb || await connectMediaMongo();
     if (!mongo) return res.status(503).json({ error: "Profile media storage is unavailable. No account data was deleted; retry after the server reconnects." });
-    const ownerIds = [...new Set([accountId, String(user.uid || ""), String(user.id || ""), String(user.appLongId || "")].filter(Boolean))];
+    const ownerIds = [...new Set([accountId, String(user.uid || ""), String(user.id || ""), String(user.appLongId || ""), String(user.accountNumber || "")].filter(Boolean))];
     const mediaResult = await mongo.collection("profileMedia").deleteMany({ ownerId: { $in: ownerIds } });
     const deletedProfileMedia = Number(mediaResult.deletedCount || 0);
+    const removeMatchingRecords = async (collectionName, clauses) => {
+      if (!clauses.length) return 0;
+      const collection = db.collection(collectionName);
+      const records = await collection.find({ $or: clauses }).toArray();
+      let removed = 0;
+      for (const record of records) {
+        const result = await collection.deleteOne({ _id: record._id });
+        removed += Number(result.deletedCount || 0);
+      }
+      return removed;
+    };
+    const ids = ownerIds;
+    const cleanup = {};
+    cleanup.authAccounts = await removeMatchingRecords("auth_accounts", [
+      { uid: { $in: ids } }, { email }, { gmail: email }
+    ]);
+    cleanup.dailyCheckIns = await removeMatchingRecords("dailyCheckIns", [
+      { userId: { $in: ids } }, { uid: { $in: ids } }
+    ]);
+    cleanup.walletTransactions = await removeMatchingRecords("walletTransactions", [
+      { userId: { $in: ids } }, { senderId: { $in: ids } }, { recipientId: { $in: ids } }
+    ]);
+    cleanup.luckyBagWallets = await removeMatchingRecords("luckyBagWallets", [
+      { userId: { $in: ids } }
+    ]);
+    cleanup.storeInventory = await removeMatchingRecords("storeInventory", [
+      { userId: { $in: ids } }, { ownerId: { $in: ids } }
+    ]);
+    cleanup.storePurchaseLocks = await removeMatchingRecords("storePurchaseLocks", [
+      { userId: { $in: ids } }, { ownerId: { $in: ids } }
+    ]);
+    cleanup.receivedGifts = await removeMatchingRecords("received_gifts", [
+      { recipientId: { $in: ids } }, { recipientIds: { $in: ids } }, { userId: { $in: ids } }
+    ]);
+    cleanup.roomGiftContributions = await removeMatchingRecords("room_gift_contributions", [
+      { senderId: { $in: ids } }, { senderAliases: { $in: ids } }, { recipientId: { $in: ids } }
+    ]);
+    cleanup.sellerTransfers = await removeMatchingRecords("sellerCoinTransfers", [
+      { senderId: { $in: ids } }, { recipientId: { $in: ids } },
+      { senderAccountId: { $in: ids } }, { recipientAccountId: { $in: ids } }
+    ]);
+    cleanup.gameAccountingEvents = await removeMatchingRecords("gameAccountingEvents", [
+      { userId: { $in: ids } }, { accountId: { $in: ids } }, { playerId: { $in: ids } }
+    ]);
+    cleanup.gameRoundStats = await removeMatchingRecords("gameRoundStats", [
+      { userId: { $in: ids } }, { accountId: { $in: ids } }, { playerId: { $in: ids } }
+    ]);
+    cleanup.bans = await removeMatchingRecords("bans", [
+      { accountId: { $in: ids } }, { userId: { $in: ids } }, { uid: { $in: ids } }
+    ]);
     const deletedUser = await db.collection("users").deleteOne({ _id: user._id });
     if (!deletedUser.deletedCount) return res.status(409).json({ error: "Account record changed before deletion. Refresh and retry." });
     await requests.updateOne({ _id: requestId }, { $set: {
       status: "deleted",
       resolvedAt: now,
       deletedAccountId: accountId,
-      deletedProfileMedia
+      deletedProfileMedia,
+      cleanup
     } });
-    return res.json({ success: true, status: "deleted", deletedUserRecord: true, deletedProfileMedia });
+    return res.json({ success: true, status: "deleted", deletedUserRecord: true, deletedProfileMedia, cleanup });
   } catch (error) {
     console.error("Owner account deletion action error:", error);
     return res.status(500).json({ error: "Could not process the account deletion request." });
