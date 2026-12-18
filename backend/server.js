@@ -1735,7 +1735,7 @@ app.get("/api/seller-center/status", async (req, res) => {
         { accountId }, { accountNumber: accountId }, { displayAccountNumber: accountId },
         { displayUserNumber: accountId }, { "Account Number": accountId }, { "Account ID": accountId }
       );
-      if (/^\\d+$/.test(accountId)) {
+      if (/^\d+$/.test(accountId)) {
         const numeric = Number(accountId);
         identifiers.push({ accountId: numeric }, { accountNumber: numeric }, { displayUserNumber: numeric });
       }
