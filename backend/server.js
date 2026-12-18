@@ -2253,9 +2253,28 @@ async function ensureWalletUser(userId) {
   }
   return user;
 }
+async function cacheWalletBalance(userId, balance, updatedAt = Date.now()) {
+  const id = String(userId || "").trim();
+  if (!id || !redis) return false;
+  try {
+    await redis.set("zyora:wallet:" + id + ":balance", {
+      userId: id,
+      balance: Math.max(0, Number(balance) || 0),
+      updatedAt: Number(updatedAt) || Date.now()
+    }, { ex: 300 });
+    return true;
+  } catch (error) {
+    console.warn("Wallet Redis cache write skipped:", error.message);
+    return false;
+  }
+}
 async function walletBalance(userId) {
+  // MongoDB/GitHub user storage remains authoritative; Redis is only a
+  // short-lived shared snapshot for the app and Owner Panel.
   const user = await ensureWalletUser(userId);
-  return Math.max(0, Number(user?.coins ?? 0));
+  const balance = Math.max(0, Number(user?.coins ?? 0));
+  await cacheWalletBalance(userId, balance, Number(user?.walletUpdatedAt) || Date.now());
+  return balance;
 }
 async function creditWallet(userId, amount) {
   const value = Number(amount);
@@ -2547,7 +2566,6 @@ app.post("/api/wallet/initialize", async (req, res) => {
     // displayed wallet and the purchase debit to disagree.
     await ensureWalletUser(userId);
     const balance = await walletBalance(userId);
-    void mirrorRedis2("zyora2:wallet:" + userId + ":balance", { userId, balance, updatedAt: Date.now() }, 60);
     return res.json({ success: true, balance });
   } catch (error) {
     console.error("POST /api/wallet/initialize error:", error.message);
@@ -2923,12 +2941,35 @@ app.post("/api/seller/transfer", async (req, res) => {
       console.error(masterWallet ? "Master Wallet notification delivery failed:" : "Seller recharge notification delivery failed:", notificationError.message);
     }
 
+    const updatedRecipient = await db.collection("users").findOne({ _id: recipient._id });
+    const recipientBalance = Math.max(0, Number(updatedRecipient?.coins ?? 0));
+    const recipientIds = [...new Set([
+      updatedRecipient?.uid, updatedRecipient?.id, updatedRecipient?.appLongId,
+      updatedRecipient?.accountId, updatedRecipient?.accountNumber,
+      updatedRecipient?.displayAccountNumber, updatedRecipient?.displayUserNumber
+    ].map(value => String(value || "").trim()).filter(Boolean))];
+    await Promise.all(recipientIds.map(id => cacheWalletBalance(id, recipientBalance, completedAt)));
+    recipientIds.forEach(userId => io.emit("wallet_balance_updated", {
+      userId, balance: recipientBalance, reason: masterWallet ? "owner_master_wallet_credit" : "seller_transfer",
+      transactionId: transferId, updatedAt: completedAt
+    }));
+
     if (masterWallet) {
-      const updatedRecipient = await db.collection("users").findOne({ _id: recipient._id }, { projection: { coins: 1 } });
-      return res.json({ success: true, balance: Number(updatedRecipient?.coins || 0), transfer: { ...record, status: "completed", completedAt } });
+      return res.json({ success: true, balance: recipientBalance, transfer: { ...record, status: "completed", completedAt } });
     }
     const updatedSender = await db.collection("users").findOne({ _id: sender._id });
-    return res.json({ success: true, balance: Math.max(0, Number(updatedSender?.coins ?? 0)), transfer: { ...record, status: "completed", completedAt } });
+    const senderBalance = Math.max(0, Number(updatedSender?.coins ?? 0));
+    const senderIds = [...new Set([
+      updatedSender?.uid, updatedSender?.id, updatedSender?.appLongId,
+      updatedSender?.accountId, updatedSender?.accountNumber,
+      updatedSender?.displayAccountNumber, updatedSender?.displayUserNumber
+    ].map(value => String(value || "").trim()).filter(Boolean))];
+    await Promise.all(senderIds.map(id => cacheWalletBalance(id, senderBalance, completedAt)));
+    senderIds.forEach(userId => io.emit("wallet_balance_updated", {
+      userId, balance: senderBalance, reason: "seller_transfer_sent",
+      transactionId: transferId, updatedAt: completedAt
+    }));
+    return res.json({ success: true, balance: senderBalance, transfer: { ...record, status: "completed", completedAt } });
   } catch (error) {
     if (debited && sender && recipient) {
       try { await db.collection("users").updateOne({ _id: sender._id }, { $inc: { coins: Number(req.body?.amount) }, $set: { walletUpdatedAt: Date.now() } }); } catch (_) {}
