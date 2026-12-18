@@ -181,10 +181,12 @@ fun SellerCenter(
         }
         walletSocket?.on(Socket.EVENT_CONNECT, onConnect)
         walletSocket?.on("seller_wallet_balance_updated", onBalanceUpdated)
+        walletSocket?.on("wallet_balance_updated", onBalanceUpdated)
         if (walletSocket?.connected() == true) registerWallet() else walletSocket?.connect()
         onDispose {
             walletSocket?.off(Socket.EVENT_CONNECT, onConnect)
             walletSocket?.off("seller_wallet_balance_updated", onBalanceUpdated)
+            walletSocket?.off("wallet_balance_updated", onBalanceUpdated)
             walletSocket?.disconnect(); walletSocket?.close()
         }
     }
