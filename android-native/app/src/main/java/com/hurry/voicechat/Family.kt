@@ -1134,9 +1134,94 @@ internal fun FamilyBlackKeyVideo(url: String, modifier: Modifier = Modifier) {
     )
 }
 
+/**
+ * SVIP green-screen video playback using the proven TextureView + ExoPlayer EGL pipeline.
+ * This replaces the per-screen GLSurfaceView/MediaPlayer implementation, which could
+ * lose its decoder surface during lifecycle changes and leave a black frame.
+ */
+@Composable
+internal fun SvipGreenKeyVideo(
+    url: String,
+    modifier: Modifier = Modifier,
+    onAspectRatioReady: (Float) -> Unit = {}
+) {
+    val context = LocalContext.current
+    val player = remember(url) {
+        ExoPlayer.Builder(context).build().apply {
+            setMediaItem(MediaItem.fromUri(url))
+            repeatMode = Player.REPEAT_MODE_ONE
+            volume = 0f
+            playWhenReady = true
+            prepare()
+        }
+    }
+    val renderer = remember(url, player) {
+        BlackKeyVideoRenderer(
+            onVideoSurfaceReady = { surface ->
+                player.setVideoSurface(surface)
+                player.play()
+            },
+            onVideoSurfaceDestroyed = {
+                runCatching { player.setVideoSurface(null) }
+            },
+            fragmentShaderSource = SVIP_GREEN_KEY_FRAGMENT_SHADER
+        )
+    }
+
+    DisposableEffect(player, renderer) {
+        val listener = object : Player.Listener {
+            override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) {
+                if (videoSize.width > 0 && videoSize.height > 0) {
+                    onAspectRatioReady(videoSize.width.toFloat() / videoSize.height.toFloat())
+                }
+            }
+        }
+        player.addListener(listener)
+        onDispose {
+            player.removeListener(listener)
+            runCatching { player.setVideoSurface(null) }
+            runCatching { player.release() }
+            renderer.release()
+        }
+    }
+
+    AndroidView(
+        modifier = modifier,
+        factory = { ctx ->
+            TextureView(ctx).apply {
+                layoutParams = FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+                isOpaque = false
+                surfaceTextureListener = renderer
+            }
+        }
+    )
+}
+
+private const val SVIP_GREEN_KEY_FRAGMENT_SHADER = """
+    #extension GL_OES_EGL_image_external : require
+    precision mediump float;
+    varying vec2 vTexCoord;
+    uniform samplerExternalOES sTexture;
+    void main() {
+        vec4 c = texture2D(sTexture, vTexCoord);
+        float maxRB = max(c.r, c.b);
+        float greenExcess = c.g - maxRB;
+        float greenMask = smoothstep(0.08, 0.16, greenExcess) * step(0.18, c.g);
+        float alpha = 1.0 - greenMask;
+        float spill = smoothstep(0.02, 0.10, greenExcess);
+        float cleanGreen = min(c.g, maxRB + 0.02);
+        vec3 cleanRgb = mix(c.rgb, vec3(c.r, cleanGreen, c.b), spill);
+        gl_FragColor = vec4(cleanRgb * alpha, alpha);
+    }
+"""
+
 private class BlackKeyVideoRenderer(
     private val onVideoSurfaceReady: (Surface) -> Unit,
-    private val onVideoSurfaceDestroyed: () -> Unit
+    private val onVideoSurfaceDestroyed: () -> Unit,
+    private val fragmentShaderSource: String = FRAGMENT_SHADER
 ) : TextureView.SurfaceTextureListener {
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -1273,7 +1358,7 @@ private class BlackKeyVideoRenderer(
 
     private fun initGl(): Boolean {
         val vertexShader = compileShader(GLES20.GL_VERTEX_SHADER, VERTEX_SHADER)
-        val fragmentShader = compileShader(GLES20.GL_FRAGMENT_SHADER, FRAGMENT_SHADER)
+        val fragmentShader = compileShader(GLES20.GL_FRAGMENT_SHADER, fragmentShaderSource)
         if (vertexShader == 0 || fragmentShader == 0) return false
 
         program = GLES20.glCreateProgram()
