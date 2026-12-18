@@ -23,9 +23,12 @@ export default function DeleteAccountPage() {
         cache: "no-store",
         body: JSON.stringify({ accountId: accountId.trim(), email: email.trim(), reason: reason.trim() }),
       });
-      const result = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(result.error || "Request could not be submitted.");
-      setMessage("Your account deletion request has been submitted. It will appear in Zyora Owner Panel → Moderation → Account Deletions. A 7-day recovery period applies before deletion.");
+      const responseText = await response.text();
+      let result: any = {};
+      try { result = responseText ? JSON.parse(responseText) : {}; } catch { /* Keep a clear fallback for non-JSON server responses. */ }
+      if (!response.ok) throw new Error(result.error || `Submission failed (HTTP ${response.status}). Please try again.`);
+      if (result.success !== true) throw new Error(result.error || "The server did not confirm your request. Please try again.");
+      setMessage("Your account deletion request has been submitted successfully. A 7-day recovery period applies before deletion.");
       setAccountId(""); setEmail(""); setReason(""); setConfirmed(false);
     } catch (error: any) {
       setFailed(true); setMessage(error?.message || "Request could not be submitted.");
@@ -58,7 +61,7 @@ export default function DeleteAccountPage() {
         <div className="mt-8 border-t border-slate-100 pt-5">
           <h2 className="font-semibold">What happens next?</h2>
           <ul className="mt-2 list-disc space-y-1 pl-5 text-sm leading-6 text-slate-600">
-            <li>Your request is sent to Zyora Owner Panel → Moderation → Account Deletions.</li>
+            <li>Your request is received by the Zyora team for review.</li>
             <li>A 7-day recovery period starts when the request is received. You may contact Zyora Support from inside the app during this period to ask to cancel it.</li>
             <li>After the recovery period, an authorized administrator reviews and processes the request.</li>
           </ul>
