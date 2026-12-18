@@ -51,6 +51,7 @@ jobs:
         run: |
           test -f out/index.html
           test -f out/owner/index.html
+          test -f out/delete-account/index.html
           cp privacy-policy.html out/privacy-policy.html
           test -f out/privacy-policy.html
           touch out/.nojekyll
