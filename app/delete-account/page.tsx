@@ -63,7 +63,7 @@ export default function DeleteAccountPage() {
             <li>After the recovery period, an authorized administrator reviews and processes the request.</li>
           </ul>
           <h2 className="mt-5 font-semibold">Data deletion and retention</h2>
-          <p className="mt-2 text-sm leading-6 text-slate-600">After the 7-day recovery period and administrator approval, Zyora deletes the matched account's main user profile record and profile media stored in the profile-media service. Messages or content already delivered to other users may remain in their copies. Separate records that must be retained for legal, security, fraud-prevention, payment-dispute, or service-integrity purposes may be kept for the period required for that purpose. The deletion-request audit record is kept for 30 days after completion and then removed.</p>
+          <p className="mt-2 text-sm leading-6 text-slate-600">After the 7-day recovery period and administrator approval, Zyora deletes the matched account profile and login record, profile media, and linked account records for wallet activity, gifts, seller transfers, game activity, check-ins, store inventory, and account bans. Messages or shared room content already delivered to other users may remain in their copies. Records required for legal, security, fraud-prevention, payment-dispute, or service-integrity purposes may be retained for the period required for that purpose. The deletion-request audit record is kept for 30 days after completion and then removed.</p>
           <p className="mt-5 text-xs text-slate-400">Zyora Group Voice Chat · Account deletion request page</p>
         </div>
       </section>
