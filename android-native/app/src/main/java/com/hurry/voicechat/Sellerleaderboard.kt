@@ -1145,11 +1145,13 @@ private fun SellerRankBannerCard(
 fun SellerLeaderboard(onBack: () -> Unit = {}) {
     val context = LocalContext.current
     var period by remember { mutableStateOf("daily") }
-    var rows by remember { mutableStateOf<List<SellerLeaderboardEntry>>(emptyList()) }
+    // Keep all three period datasets in this screen's state. Tab changes only
+    // switch the displayed list and never trigger another network request.
+    var periodRows by remember { mutableStateOf<Map<String, List<SellerLeaderboardEntry>>>(emptyMap()) }
+    val rows = periodRows[period].orEmpty()
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf("") }
     var showRules by remember { mutableStateOf(false) }
-    var refreshNonce by remember { mutableIntStateOf(0) }
     var isSoundOn by remember { mutableStateOf(true) }
     var topBgLoaded by remember { mutableStateOf(false) }
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -1214,21 +1216,20 @@ fun SellerLeaderboard(onBack: () -> Unit = {}) {
         }
     }
 
-    LaunchedEffect(period, refreshNonce) {
+    // One initial load fetches Daily, Weekly and Monthly together.
+    // Switching tabs reuses these in-memory results: no spinner and no API call.
+    LaunchedEffect(Unit) {
         loading = true
         error = ""
-        runCatching { fetchSellerLeaderboard(period) }
-            .onSuccess { rows = it }
-            .onFailure { error = it.message ?: "Could not load leaderboard" }
-        loading = false
-    }
-    LaunchedEffect(period) {
-        while (true) {
-            delay(20000L)
-            runCatching { fetchSellerLeaderboard(period) }
-                .onSuccess { rows = it }
-                .onFailure { if (rows.isEmpty()) error = it.message ?: "Could not load leaderboard" }
+        val loaded = linkedMapOf<String, List<SellerLeaderboardEntry>>()
+        listOf("daily", "weekly", "monthly").forEach { key ->
+            runCatching { fetchSellerLeaderboard(key) }
+                .onSuccess { loaded[key] = it }
+                .onFailure { if (error.isBlank()) error = it.message ?: "Could not load leaderboard" }
         }
+        periodRows = loaded
+        if (loaded.isNotEmpty()) error = ""
+        loading = false
     }
 
     // Ranks 6-7 always stay visible as the two default-capable cards.
