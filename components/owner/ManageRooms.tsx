@@ -403,13 +403,26 @@ export default function ManageRooms({ ownerSessionToken, initialOwnerIds, embedd
 
               <label className="min-w-0 block">
                 <span className="mb-1.5 block text-xs font-medium text-slate-500">Icon</span>
-                <input
-                  type="text"
-                  value={editValues.dp}
-                  onChange={(event) => setEditValues((current) => ({ ...current, dp: event.target.value }))}
-                  placeholder="Room DP image URL"
-                  className="w-full min-w-0 rounded-md border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700 outline-none focus:border-[#197477]"
-                />
+                <div className="space-y-2">
+                  <input
+                    type="text"
+                    value={editValues.dp}
+                    onChange={(event) => setEditValues((current) => ({ ...current, dp: event.target.value }))}
+                    placeholder="Room DP image URL"
+                    className="w-full min-w-0 rounded-md border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700 outline-none focus:border-[#197477]"
+                  />
+                  <label className="inline-flex cursor-pointer items-center gap-2 rounded-md border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50">
+                    Change room DP
+                    <input type="file" accept="image/*" className="hidden" onChange={(event) => {
+                      const file = event.target.files?.[0];
+                      if (!file) return;
+                      if (file.size > 5 * 1024 * 1024) { setSaveMessage('Room DP image must be 5MB or smaller'); event.target.value = ''; return; }
+                      const reader = new FileReader();
+                      reader.onload = () => setEditValues((current) => ({ ...current, dp: String(reader.result || '') }));
+                      reader.readAsDataURL(file);
+                    }} />
+                  </label>
+                </div>
               </label>
 
               <label className="min-w-0 block">
