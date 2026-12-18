@@ -4976,7 +4976,11 @@ private object NativeRoomMessageProfileRefresh {
                     .twoSecondLongPress { if (m.text.isNotBlank()) onCopyMessage(m.text) }
             ) {
                 Box(
-                    Modifier.wrapContentWidth().padding(horizontal=10.dp, vertical=8.dp),
+                    Modifier
+                        .widthIn(max = 236.dp)
+                        .wrapContentWidth(Alignment.Start, unbounded = false)
+                        .padding(horizontal = 2.dp, vertical = 8.dp)
+                        .clipToBounds(),
                     contentAlignment = Alignment.Center
                 ) {
                     if (m.mentions.isEmpty()) {
