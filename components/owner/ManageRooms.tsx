@@ -135,9 +135,8 @@ export default function ManageRooms({ ownerSessionToken, initialOwnerIds, embedd
       const admin = editValues.admin.split(',').map(value => value.trim()).filter(Boolean);
       const payload: Record<string, unknown> = {
         accountId: selectedRoom.roomId,
-        dp: selectedRoom.dp || '/default-avatar.png',
+        dp: editValues.dp.trim() || selectedRoom.dp || '/default-avatar.png',
         name: editValues.name.trim(),
-        dp: editValues.dp.trim() || selectedRoom.dp,
         image: editValues.dp.trim() || selectedRoom.dp,
         message: editValues.announcement.trim(),
         announcement: editValues.announcement.trim(),
