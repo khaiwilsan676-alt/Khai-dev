@@ -753,7 +753,25 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
     }
     val ownName = authPrefs.getString("name", authPrefs.getString("displayName", "You")).orEmpty().ifBlank { "You" }
     val ownGender = authPrefs.getString("gender", "Male").orEmpty().ifBlank { "Male" }
-    val ownAvatar = authPrefs.getString("avatar", authPrefs.getString("image", "/default-avatar.png")).orEmpty().let { if (it.startsWith("http", ignoreCase = true)) it else raw + it.removePrefix("/") }
+    // Prefer the signed-in user's current leaderboard profile image. Older
+    // sessions may have saved the DP under any of the profile image aliases.
+    val ownProfileAvatar = sequenceOf(
+        "image", "dp", "photo", "photoURL", "photoUrl", "avatar", "avatarUrl",
+        "profileImage", "profileImageUrl", "profile_image", "imageUrl", "picture"
+    ).mapNotNull { key ->
+        authPrefs.getString(key, null)?.trim()?.takeIf {
+            it.isNotBlank() && !it.equals("null", true) && !it.equals("undefined", true)
+        }
+    }.firstOrNull().orEmpty()
+    val ownLeaderboardAvatar = leaderboardRows.getOrNull(
+        leaderboardRows.indexOfFirst { !it.isRoom && (it.id in ownUserIds || (ownUserId.isNotBlank() && it.id == ownUserId)) }
+    )?.image.orEmpty()
+    val ownAvatarSource = ownLeaderboardAvatar.takeIf {
+        it.isNotBlank() && !it.equals("null", true) && !it.equals("undefined", true)
+    } ?: ownProfileAvatar
+    // Resolve relative API paths against the configured active Zyora backend,
+    // never against the raw GitHub asset directory.
+    val ownAvatar = leaderboardAvatarUrl(ownAvatarSource, raw)
 
     val savedRoomId = remember(authPrefs) {
         listOf("roomId", "myRoomId", "ownRoomId")
