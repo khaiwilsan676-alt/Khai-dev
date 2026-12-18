@@ -187,13 +187,39 @@ fun RoyalRecharge(onBack: () -> Unit) {
     val userId = authPrefs.getString("accountId", null)?.takeIf { it.isNotBlank() }
         ?: authPrefs.getString("uid", null)?.takeIf { it.isNotBlank() }
         ?: authPrefs.getString("id", "").orEmpty()
-    val avatarValue = sequenceOf("image", "avatar", "photoUrl", "profileImage", "photo")
-        .map { authPrefs.getString(it, "").orEmpty() }
-        .firstOrNull { it.isNotBlank() }.orEmpty()
+    val profileSnapshotPrefs = remember(context) {
+        context.getSharedPreferences("public_profile_snapshots", android.content.Context.MODE_PRIVATE)
+    }
+    val profileSnapshot = remember(userId) {
+        sequenceOf(userId, authPrefs.getString("uid", "").orEmpty(), authPrefs.getString("id", "").orEmpty())
+            .filter { it.isNotBlank() }
+            .mapNotNull { key ->
+                runCatching {
+                    profileSnapshotPrefs.getString("profile:$key", null)?.let { org.json.JSONObject(it) }
+                }.getOrNull()
+            }.firstOrNull()
+    }
+    val avatarValue = sequenceOf(
+        "image", "dp", "photo", "photoURL", "photoUrl", "avatar", "avatarUrl",
+        "profileImage", "profileImageUrl", "profile_image", "imageUrl", "picture"
+    ).mapNotNull { key ->
+        profileSnapshot?.optString(key)?.trim()?.takeIf {
+            it.isNotBlank() && it != "null" && it != "undefined" &&
+                !it.equals("default-avatar.png", true) && !it.equals("/default-avatar.png", true)
+        } ?: authPrefs.getString(key, null)?.trim()?.takeIf {
+            it.isNotBlank() && it != "null" && it != "undefined" &&
+                !it.equals("default-avatar.png", true) && !it.equals("/default-avatar.png", true)
+        }
+    }.firstOrNull().orEmpty()
     val userAvatarUrl = remember(avatarValue) {
         when {
-            avatarValue.startsWith("http://", true) || avatarValue.startsWith("https://", true) -> avatarValue
-            avatarValue.isNotBlank() -> "${BASE_IMAGE_URL}${avatarValue.removePrefix("/")}"
+            avatarValue.startsWith("data:", true) || avatarValue.startsWith("content:", true) ||
+                avatarValue.startsWith("file:", true) || avatarValue.startsWith("http://", true) ||
+                avatarValue.startsWith("https://", true) -> avatarValue
+            avatarValue.startsWith("/api/", true) -> "${SocketIOConfig.BASE_URL}$avatarValue"
+            avatarValue.startsWith("uploads/", true) || avatarValue.startsWith("storage/", true) ||
+                avatarValue.startsWith("user-dp/", true) -> "${SocketIOConfig.BASE_URL}/$avatarValue"
+            avatarValue.isNotBlank() -> "${BASE_IMAGE_URL}${avatarValue.trimStart('/').removePrefix("public/")}"
             else -> ""
         }
     }
