@@ -31,7 +31,7 @@ export default function AccountDeletionsTab({ ownerSessionToken }: { ownerSessio
       });
       const result = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(result.error || "Could not load deletion requests.");
-      setRows(Array.isArray(result.requests) ? result.requests : []);
+      setRows(Array.isArray(result.requests) ? result.requests.filter((row: DeletionRequest) => row.status !== "rejected") : []);
     } catch (e: any) {
       setError(e?.message || "Could not load deletion requests.");
     } finally {
