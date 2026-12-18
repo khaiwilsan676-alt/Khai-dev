@@ -4985,7 +4985,6 @@ private object NativeRoomMessageProfileRefresh {
                     if (m.mentions.isEmpty()) {
                         Text(
                             text = m.text,
-                            modifier = Modifier.fillMaxWidth(),
                             color = Color.White,
                             fontSize = 13.sp,
                             lineHeight = 18.sp,
@@ -5013,7 +5012,6 @@ private object NativeRoomMessageProfileRefresh {
                         }
                         androidx.compose.foundation.text.ClickableText(
                             text = annotated,
-                            modifier = Modifier.fillMaxWidth(),
                             style = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 13.sp, lineHeight = 18.sp, textAlign = TextAlign.Center),
                             onClick = { offset ->
                                 val account = annotated.getStringAnnotations("room-mention", offset, offset).firstOrNull()?.item
