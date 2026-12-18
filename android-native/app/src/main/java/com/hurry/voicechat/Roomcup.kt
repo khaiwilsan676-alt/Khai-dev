@@ -352,15 +352,11 @@ fun RoomCupSheet(roomId:String,userId:String,userName:String,userImage:String,on
                                             uid = user.accountId,
                                             accountId = user.accountId
                                         )
-                                        // Always resolve level from the same canonical MongoDB
-                                        // Level API used by Level.kt. Room presence may carry a
-                                        // default/stale Lv.1 even when the saved account is Lv.0.
-                                        // Resolve the non-level profile only when its fields are missing.
-                                        val canonicalLevelProfile = runCatching {
-                                            ProfilePersistence.loadLevelProfile(target)
-                                        }.getOrNull()
+                                        // Resolve only the profile fields displayed in this row.
+                                        // Level is intentionally not fetched or displayed in Online Users.
                                         val needsProfile = valid(user.name).isBlank() ||
-                                            valid(user.image).isBlank() || valid(user.gender).isBlank()
+                                            valid(user.image).isBlank() || valid(user.gender).isBlank() ||
+                                            valid(user.country).isBlank()
                                         val remote = if (needsProfile) runCatching {
                                             ProfilePersistence.load(target)
                                         }.getOrNull() else null
@@ -397,16 +393,19 @@ fun RoomCupSheet(roomId:String,userId:String,userName:String,userImage:String,on
                                             nested?.optString("sex", "").orEmpty(),
                                             user.gender
                                         ).map(::valid).firstOrNull { it.isNotBlank() }.orEmpty()
-                                        // Match Level.kt exactly: MongoDB's canonical Level API
-                                        // is authoritative, including an explicit Lv.0. Presence
-                                        // values are only a fallback when the canonical request fails;
-                                        // never let a stale/default presence Lv.1 override MongoDB.
-                                        val level = if (canonicalLevelProfile != null) {
-                                            zyoraPublicLevel(canonicalLevelProfile)
-                                        } else {
-                                            user.level.coerceIn(0, 100)
-                                        }
-                                        user.copy(name = name, image = image, gender = gender, level = level.coerceAtLeast(0))
+                                        val country = sequenceOf(
+                                            remote?.optString("country", "").orEmpty(),
+                                            remote?.optString("countryName", "").orEmpty(),
+                                            remote?.optString("nationality", "").orEmpty(),
+                                            nested?.optString("country", "").orEmpty(),
+                                            nested?.optString("countryName", "").orEmpty(),
+                                            nested?.optString("nationality", "").orEmpty(),
+                                            user.country
+                                        ).map(::valid).firstOrNull { it.isNotBlank() }
+                                            ?: runCatching {
+                                                loadRoomProfileCountry(context, user.accountId, name, image, user.country)
+                                            }.getOrDefault(user.country)
+                                        user.copy(name = name, image = image, gender = gender, country = country)
                                     }
                                 }
                             }.map { it.await() }
@@ -433,10 +432,9 @@ fun RoomCupSheet(roomId:String,userId:String,userName:String,userImage:String,on
                                             CustomGenderIcon(isFemale=isFemale,modifier=Modifier.size(8.dp))
                                         }
                                     }
-                                    Box(Modifier.height(16.dp).width(36.dp),contentAlignment=Alignment.CenterEnd) {
-                                        AsyncImage(model="https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/" + zyoraLevelBadgeAsset(u.level),contentDescription="Level",modifier=Modifier.fillMaxSize(),contentScale=ContentScale.FillBounds,colorFilter=zyoraLevelColorFilter(u.level))
-                                        // 1dp Left (x=4.dp se x=3.dp)
-                                        Text("Lv." + u.level,color=Color.White,fontSize=if(u.level >= 10) 7.sp else 8.sp,fontWeight=FontWeight.Normal,letterSpacing=if(u.level >= 10) (-0.5).sp else (-0.3).sp,modifier=Modifier.offset(x=if(u.level >= 10) 2.dp else 3.dp,y=(-3).dp).padding(end=5.dp))
+                                    val country = u.country.trim()
+                                    if(country.isNotBlank()) {
+                                        CountryFlagImage(country, Modifier.size(18.dp, 12.dp))
                                     }
                                 }
                             }
