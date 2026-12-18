@@ -1791,6 +1791,9 @@ app.post("/api/owner/seller-center", async (req, res) => {
       { $set: { coinSellerTag: active, coinSeller: active, sellerTag: active } }
     );
     if (!result.matchedCount) return res.status(404).json({ error: "User not found" });
+    // Update any currently open Me page immediately; the status endpoint remains
+    // the authoritative source on the next app/page entry.
+    io.emit("seller_center_status_updated", { uid, userId: uid, accountId, accountNumber: accountId, active });
     res.set("Cache-Control", "no-store");
     return res.json({ success: true, active, updated: result.modifiedCount, matched: result.matchedCount });
   } catch (error) {
