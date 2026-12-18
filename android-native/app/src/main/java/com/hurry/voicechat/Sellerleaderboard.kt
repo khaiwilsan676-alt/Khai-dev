@@ -1231,7 +1231,14 @@ fun SellerLeaderboard(onBack: () -> Unit = {}) {
         }
     }
 
-    val listCardCount = 2
+    // Ranks 6-7 always stay visible as the two default-capable cards.
+    // Ranks 8-15 appear only when a real seller with a usable avatar exists.
+    val extraSellerRows = (8..15).mapNotNull { rank ->
+        rows.getOrNull(rank - 1)
+            ?.takeIf { it.userId.isNotBlank() && it.avatar.isNotBlank() }
+            ?.let { rank to it }
+    }
+    val listCardCount = 2 + extraSellerRows.size
 
     Box(
         Modifier
@@ -1403,9 +1410,10 @@ fun SellerLeaderboard(onBack: () -> Unit = {}) {
                         ?: "placeholder_rank_$rank"
                 }
             ) { idx ->
-                val rank = idx + 6
+                val rank = if (idx < 2) idx + 6 else extraSellerRows[idx - 2].first
+                val seller = if (idx < 2) rows.getOrNull(rank - 1) else extraSellerRows[idx - 2].second
                 SellerRankBannerCard(
-                    item = rows.getOrNull(rank - 1),
+                    item = seller,
                     rank = rank
                 )
             }
