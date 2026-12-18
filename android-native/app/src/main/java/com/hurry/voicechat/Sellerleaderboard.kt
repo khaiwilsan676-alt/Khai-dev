@@ -541,43 +541,6 @@ private fun SellerPeriodRoyalTabs(
     }
 }
 
-@Composable
-private fun SellerLeaderboardBlueDotsLoadingCard() {
-    val transition = rememberInfiniteTransition(label = "sellerLeaderboardBlueDots")
-    val progress by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 850, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "sellerLeaderboardBlueDotsWave"
-    )
-    Box(
-        modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.30f)),
-        contentAlignment = Alignment.Center
-    ) {
-        Box(
-            modifier = Modifier.width(116.dp).height(88.dp)
-                .clip(RoundedCornerShape(16.dp)).background(Color.White),
-            contentAlignment = Alignment.Center
-        ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
-                for (index in 0..2) {
-                    val phase = ((progress - index * 0.22f) % 1f + 1f) % 1f
-                    val wave = (kotlin.math.sin(phase * 2.0 * kotlin.math.PI).toFloat() + 1f) * 0.5f
-                    val dotScale = 0.42f + 0.68f * wave
-                    Box(
-                        modifier = Modifier.size(9.dp).graphicsLayer {
-                            scaleX = dotScale
-                            scaleY = dotScale
-                        }.background(Color(0xFF2563EB), CircleShape)
-                    )
-                }
-            }
-        }
-    }
-}
 
 private suspend fun fetchSellerLeaderboard(period: String): List<SellerLeaderboardEntry> =
     withContext(Dispatchers.IO) {
@@ -1453,7 +1416,7 @@ fun SellerLeaderboard(onBack: () -> Unit = {}) {
                 )
             }
         }
-        if (loading) SellerLeaderboardBlueDotsLoadingCard()
+        if (loading) ZyoraLoadingCard(loading = loading)
     }
 
     if (showRules) {
