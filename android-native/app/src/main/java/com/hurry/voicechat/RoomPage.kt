@@ -2447,7 +2447,9 @@ fun RoomPage(
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 AsyncImage(
-                    model = onlinePillUser?.image?.takeIf { it.isNotBlank() }
+                    model = onlinePillUser?.image?.trim()?.takeIf {
+                        it.isNotBlank() && it != "null" && it != "undefined" && !it.endsWith("/default-avatar.png", true)
+                    } ?: roomDisplayImage.takeIf { it.isNotBlank() }
                         ?: "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/default-avatar.png",
                     contentDescription = "Room user",
                     modifier = Modifier.size(17.dp).clip(CircleShape),
