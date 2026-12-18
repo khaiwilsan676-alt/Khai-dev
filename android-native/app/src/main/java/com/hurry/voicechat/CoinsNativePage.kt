@@ -816,7 +816,9 @@ private fun WalletNativePage(onBack: () -> Unit, initialTab: Int, onChat: (Strin
                 onClose = { showPaymentSheet = false },
                 onRecharge = {
                     showPaymentSheet = false
-                    val productId = when (selectedPrice) {
+                    val productId = when {
+                        selectedPriceDisplay == "$0.99" -> "zyora_coins_91"
+                        else -> when (selectedPrice) {
                         4 -> "zyora_coins_1"
                         100 -> "zyora_coins_100"
                         299 -> "zyora_coins_299"
@@ -825,6 +827,7 @@ private fun WalletNativePage(onBack: () -> Unit, initialTab: Int, onChat: (Strin
                         800 -> "zyora_coins_800"
                         1000 -> "zyora_coins_1000"
                         else -> ""
+                        }
                     }
                     if (productId.isNotBlank()) playBilling.launch(productId)
                 }
