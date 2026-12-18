@@ -288,7 +288,8 @@ fun NativeLoginScreen(onLoginSuccess: () -> Unit) {
             } catch (t: Throwable) {
                 if (isCancelError(t)) {
                     triggerCancelPill()
-                } else if (t is androidx.credentials.exceptions.NoCredentialException ||
+                } else if (t is GoogleCredentialPickerException ||
+                    t is androidx.credentials.exceptions.NoCredentialException ||
                     t is androidx.credentials.exceptions.GetCredentialProviderConfigurationException) {
                     launchingLegacy = true
                     val options = GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
@@ -1753,6 +1754,9 @@ private fun rememberRegisteredGoogleAccount(user: JSONObject, context: android.c
         .apply()
 }
 
+private class GoogleCredentialPickerException(cause: Throwable) :
+    Exception("Google credential picker failed.", cause)
+
 private suspend fun googleBackendSignIn(
     context: android.content.Context,
     onAccountPicked: () -> Unit = {}
@@ -1780,8 +1784,12 @@ private suspend fun googleBackendSignIn(
         try {
             credentialManager.getCredential(activityContext, fallbackRequest).credential
         } catch (fallbackError: Exception) {
+            if (fallbackError is kotlinx.coroutines.CancellationException ||
+                fallbackError is GetCredentialCancellationException) {
+                throw fallbackError
+            }
             fallbackError.addSuppressed(firstError)
-            throw fallbackError
+            throw GoogleCredentialPickerException(fallbackError)
         }
     }
 
