@@ -72,7 +72,7 @@ class GooglePlayWalletBilling(
 
     private fun loadProducts() {
         val ids = listOf(
-            "zyora_coins_1", "zyora_coins_100", "zyora_coins_299", "zyora_coins_499",
+            "zyora_coins_1", "zyora_coins_91", "zyora_coins_100", "zyora_coins_299", "zyora_coins_499",
             "zyora_coins_600", "zyora_coins_800", "zyora_coins_1000"
         )
         val products = ids.map {
@@ -158,7 +158,7 @@ class GooglePlayWalletBilling(
             try {
                 val idToken = runBlocking { SocketIOConfig.getFirebaseIdToken() }
                     ?: throw IllegalStateException("Please sign in again to verify this purchase.")
-                val connection = (URL("https://zyora-group-voice-chat.onrender.com/api/wallet/google-play/verify")
+                val connection = (URL("https://zyora-server-emo9.onrender.com/api/wallet/google-play/verify")
                     .openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"
                     connectTimeout = 20000
