@@ -764,7 +764,13 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
         }
     }.firstOrNull().orEmpty()
     val ownLeaderboardAvatar = leaderboardRows.getOrNull(
-        leaderboardRows.indexOfFirst { !it.isRoom && (it.id in ownUserIds || (ownUserId.isNotBlank() && it.id == ownUserId)) }
+        leaderboardRows.indexOfFirst {
+            !it.isRoom && (
+                (ownUserId.isNotBlank() && it.id == ownUserId) ||
+                it.id in ownUserIds ||
+                (ownName.isNotBlank() && it.name.equals(ownName, ignoreCase = true))
+            )
+        }
     )?.image.orEmpty()
     val ownAvatarSource = ownLeaderboardAvatar.takeIf {
         it.isNotBlank() && !it.equals("null", true) && !it.equals("undefined", true)
