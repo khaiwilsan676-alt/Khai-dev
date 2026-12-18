@@ -576,7 +576,6 @@ private fun SellerLeaderboardBlueDotsLoadingCard() {
                 }
             }
         }
-        if (loading) SellerLeaderboardBlueDotsLoadingCard()
     }
 }
 
@@ -1454,6 +1453,7 @@ fun SellerLeaderboard(onBack: () -> Unit = {}) {
                 )
             }
         }
+        if (loading) SellerLeaderboardBlueDotsLoadingCard()
     }
 
     if (showRules) {
