@@ -1,5 +1,7 @@
 package com.hurry.voicechat
 
+import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -17,6 +19,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -25,6 +28,8 @@ import coil3.compose.AsyncImage
 
 private const val EVENT_CARNIVAL_RAW =
     "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/"
+private const val EVENT_CARNIVAL_APPLY_URL =
+    "https://gjpug8cim254.jp.larksuite.com/share/base/form/shrjpaj9hgmzU05OQYQuINfDk9d"
 
 private val EventCarnivalBackground = Color(0xFF190223)
 private val EventCarnivalCardTop = Color(0xFF43085D)
@@ -38,7 +43,8 @@ private val EventCarnivalBorderBottom = Color(0xFFA778C2)
 fun EventCarnival(
     onBack: () -> Unit = {},
     onApply: () -> Unit = {}
-) {
+ ) {
+    val context = LocalContext.current
     BackHandler(onBack = onBack)
 
     Column(
@@ -204,7 +210,12 @@ fun EventCarnival(
 
         // Scroll ke sabse last mein clean 3D Apply Button (floating nahi)
         Apply3DButton(
-            onClick = onApply,
+            onClick = {
+                context.startActivity(
+                    Intent(Intent.ACTION_VIEW, Uri.parse(EVENT_CARNIVAL_APPLY_URL))
+                )
+                onApply()
+            },
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 22.dp)
