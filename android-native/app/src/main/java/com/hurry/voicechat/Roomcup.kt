@@ -339,7 +339,11 @@ fun RoomCupSheet(roomId:String,userId:String,userName:String,userImage:String,on
                 // The roster emits every 2.5s; do not repeat profile requests for existing users.
                 val resolvedById = remember(roomId) { mutableStateMapOf<String, ActiveUserNative>() }
                 var lookupStarted by remember(roomId) { mutableStateOf<Set<String>>(emptySet()) }
-                LaunchedEffect(roomId, visibleUsers) {
+                // Key by membership only. The live roster refreshes every 2.5s
+                // with new objects; keying by the full list cancelled profile
+                // requests mid-flight and left gender/country fields unresolved.
+                val visibleAccountIds = remember(visibleUsers) { visibleUsers.map { it.accountId } }
+                LaunchedEffect(roomId, visibleAccountIds) {
                     val pendingUsers = visibleUsers.filter { it.accountId !in lookupStarted }
                     if (pendingUsers.isEmpty()) return@LaunchedEffect
                     lookupStarted = lookupStarted + pendingUsers.map { it.accountId }
@@ -399,6 +403,8 @@ fun RoomCupSheet(roomId:String,userId:String,userName:String,userImage:String,on
                                             nested?.optString("sex", "").orEmpty(),
                                             user.gender
                                         ).map(::valid).firstOrNull { it.isNotBlank() }.orEmpty()
+                                        // Resolve country from the same single profile
+                                        // response; never issue a second country-only lookup.
                                         val country = sequenceOf(
                                             remote?.optString("country", "").orEmpty(),
                                             remote?.optString("countryName", "").orEmpty(),
@@ -407,10 +413,7 @@ fun RoomCupSheet(roomId:String,userId:String,userName:String,userImage:String,on
                                             nested?.optString("countryName", "").orEmpty(),
                                             nested?.optString("nationality", "").orEmpty(),
                                             user.country
-                                        ).map(::valid).firstOrNull { it.isNotBlank() }
-                                            ?: runCatching {
-                                                loadRoomProfileCountry(context, user.accountId, name, image, user.country)
-                                            }.getOrDefault(user.country)
+                                        ).map(::valid).firstOrNull { it.isNotBlank() }.orEmpty()
                                         user.copy(name = name, image = image, gender = gender, country = country)
                                     }
                                 }
