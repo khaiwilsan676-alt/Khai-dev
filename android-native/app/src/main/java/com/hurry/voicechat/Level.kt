@@ -530,7 +530,9 @@ fun Level(onBack: () -> Unit = {}) {
         mutableLongStateOf(
             maxOf(
                 authPrefs.getLong("levelExp", 0L).coerceAtLeast(0L),
-                zyoraLevelExpAtStart(authPrefs.getInt("level", 0).coerceIn(0, 100))
+                // Ignore the old fallback level=1 placeholder; only preserve a
+                // cached level above 1, or confirmed EXP, while MongoDB loads.
+                zyoraLevelExpAtStart(authPrefs.getInt("level", 0).coerceIn(0, 100).takeIf { it > 1 } ?: 0)
             )
         )
     }

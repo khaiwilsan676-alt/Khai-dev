@@ -2,10 +2,14 @@ package com.hurry.voicechat
 
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import coil3.request.CachePolicy
+import coil3.request.ImageRequest
 
 private const val COUNTRY_FLAG_ASSET_BASE =
     "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/"
@@ -85,9 +89,20 @@ fun CountryFlagImage(
     modifier: Modifier = Modifier.size(width = 20.dp, height = 14.dp)
 ) {
     val imageUrl = countryFlagImageUrl(country)
-    if (imageUrl != null) {
+    val context = LocalContext.current
+    val imageRequest = remember(imageUrl, context) {
+        imageUrl?.let {
+            ImageRequest.Builder(context)
+                .data(it)
+                .memoryCachePolicy(CachePolicy.ENABLED)
+                .diskCachePolicy(CachePolicy.ENABLED)
+                .networkCachePolicy(CachePolicy.ENABLED)
+                .build()
+        }
+    }
+    if (imageRequest != null) {
         AsyncImage(
-            model = imageUrl,
+            model = imageRequest,
             contentDescription = "$country country flag",
             modifier = modifier,
             contentScale = ContentScale.Fit

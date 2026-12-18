@@ -6060,9 +6060,22 @@ io.on("connection", (socket) => {
       timestamp: Number(message.timestamp || Date.now()),
     };
 
-    // Native clients persist private chat history in their own index.db.
-    // Owner Panel stores its live monitor stream in browser IndexedDB.
-    // Redis 2 is a bounded transport mirror, not chat-history authority.
+    // Redis is the cross-device chat-history mirror; index.db remains the
+    // fast local cache. Stable account IDs unify UID/account aliases.
+    const conversationIds = [senderAccountId, receiverAccountId].filter(Boolean).sort();
+    const conversationId = conversationIds.join("_");
+    normalizedMessage.chatId = conversationId;
+    if (redis && conversationId) {
+      try {
+        const historyKey = "private_messages:history:" + conversationId;
+        await redis.rpush(historyKey, JSON.stringify(normalizedMessage));
+        await redis.ltrim(historyKey, -300, -1);
+        await redis.expire(historyKey, 60 * 60 * 24 * 30);
+      } catch (error) {
+        console.error("Could not persist private chat history in Redis:", error.message);
+      }
+    }
+    // Keep the existing Redis-2 transport mirror and offline queue unchanged.
     void appendRedis2("zyora2:chat:private:" + (receiverAccountId || receiverId), normalizedMessage, 604800, 300);
 
     const targetIds = [...new Set([receiverId, receiverAccountId].filter(Boolean))];
@@ -6104,13 +6117,35 @@ io.on("connection", (socket) => {
     const peerIds = [...new Set([
       String(data.otherUserId || ""), String(data.otherAccountId || "")
     ].filter(Boolean))];
-    if (!currentIds.length || !peerIds.length || !socket.isPresenceRegistered) {
+    const requestedUserId = String(data.userId || data.accountId || "");
+    if (!currentIds.length || !peerIds.length || !socket.isPresenceRegistered ||
+        !requestedUserId || !socketOwnsIdentity(socket, requestedUserId)) {
       socket.emit("private_message_history", { chatId: data.chatId || "", messages: [] });
       return;
     }
-    // Durable chat history is read locally from each native client's index.db.
-    // The backend only relays messages and does not store private chat history.
-    socket.emit("private_message_history", { chatId: data.chatId || "", messages: [] });
+    const stableIds = [...new Set([
+      String(socket.accountId || data.accountId || ""),
+      String(data.otherAccountId || data.otherUserId || "")
+    ].filter(Boolean))].sort();
+    const conversationId = stableIds.join("_");
+    if (!redis || stableIds.length !== 2 || !conversationId) {
+      socket.emit("private_message_history", { chatId: data.chatId || conversationId, messages: [] });
+      return;
+    }
+    try {
+      const stored = await redis.lrange("private_messages:history:" + conversationId, -300, -1);
+      const messages = (Array.isArray(stored) ? stored : [])
+        .map((entry) => {
+          try { return typeof entry === "string" ? JSON.parse(entry) : entry; }
+          catch (_) { return null; }
+        })
+        .filter((entry) => entry && typeof entry === "object")
+        .sort((a, b) => Number(a.timestamp || 0) - Number(b.timestamp || 0));
+      socket.emit("private_message_history", { chatId: conversationId, messages });
+    } catch (error) {
+      console.error("Could not load private chat history from Redis:", error.message);
+      socket.emit("private_message_history", { chatId: conversationId, messages: [] });
+    }
   });
 
   socket.on("private_message_clear", (data = {}) => {
