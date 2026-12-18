@@ -340,6 +340,14 @@ export default function StaffPanel() {
         if (active) setAuthChecked(true);
         return;
       }
+      // Restore the dashboard immediately from the saved owner session.
+      // Verify the token in the background so reopening the panel does not
+      // replace the entire dashboard with a blocking spinner.
+      if (active) {
+        setOwnerSessionToken(saved);
+        setIsLoggedIn(true);
+        setAuthChecked(true);
+      }
       try {
         const response = await fetch(apiUrl('/api/owner/verify'), {
           method: 'POST',
@@ -355,6 +363,12 @@ export default function StaffPanel() {
       } catch (error) {
         if (error instanceof Error && error.message === 'Owner session expired') {
           localStorage.removeItem('zyora_owner_panel_session_v2');
+          if (active) {
+            setOwnerSessionToken('');
+            setIsLoggedIn(false);
+          }
+        } else {
+          console.warn('Owner session verification temporarily failed; keeping the saved session active.', error);
         }
       } finally {
         if (active) setAuthChecked(true);
@@ -384,8 +398,25 @@ export default function StaffPanel() {
   const [activeTab, setActiveTab] = useState('dashboard');
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
 
-  const [users, setUsers] = useState<UserRecord[]>([]);
-  const [loadingUsers, setLoadingUsers] = useState(true);
+  const [users, setUsers] = useState<UserRecord[]>(() => {
+    if (typeof window === 'undefined') return [];
+    try {
+      const cached = sessionStorage.getItem('zyora_owner_users_cache_v1');
+      const parsed = cached ? JSON.parse(cached) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
+  const [loadingUsers, setLoadingUsers] = useState(() => {
+    if (typeof window === 'undefined') return true;
+    try {
+      const cached = sessionStorage.getItem('zyora_owner_users_cache_v1');
+      return !cached || !Array.isArray(JSON.parse(cached)) || JSON.parse(cached).length === 0;
+    } catch {
+      return true;
+    }
+  });
   const [searchQuery, setSearchQuery] = useState('');
   const [usersPage, setUsersPage] = useState(1);
   const [selectedRoleFilter, setSelectedRoleFilter] = useState('All Roles');
@@ -812,7 +843,8 @@ export default function StaffPanel() {
     const loadRealUsers = async () => {
       if (!ownerSessionToken) { setUsers([]); setLoadingUsers(false); return; }
       try {
-        setLoadingUsers(true);
+        // Keep the last rendered dashboard visible while fresh MongoDB data loads.
+        if (users.length === 0) setLoadingUsers(true);
         let fetchedList: UserRecord[] = [];
         let rawUsers: any[] = [];
         let createdRoomAccountIds = new Set<string>();
@@ -1123,24 +1155,18 @@ export default function StaffPanel() {
         }
 
         if (isMounted) {
-          setUsers([]);
-          if (fetchedList.length) {
-            const firstBatch = fetchedList.slice(0, 2);
-            setUsers(firstBatch);
-            setLoadingUsers(false);
-            for (let offset = 2; offset < fetchedList.length; offset += 2) {
-              await new Promise((resolve) => window.setTimeout(resolve, 120));
-              if (!isMounted) return;
-              const nextBatch = fetchedList.slice(offset, offset + 2);
-              setUsers((prev) => [...prev, ...nextBatch]);
-            }
+          // Render the complete list in one update; never clear the dashboard
+          // or reveal users in artificial delayed batches.
+          setUsers(fetchedList);
+          try {
+            sessionStorage.setItem('zyora_owner_users_cache_v1', JSON.stringify(fetchedList));
+          } catch (cacheError) {
+            console.warn('Owner users session cache could not be saved:', cacheError);
           }
         }
       } catch (error) {
         console.error('Error loading users:', error);
-        if (isMounted) {
-          setUsers([]);
-        }
+        // Keep cached/previously rendered users on transient API failures.
       } finally {
         if (isMounted) {
           setLoadingUsers(false);
