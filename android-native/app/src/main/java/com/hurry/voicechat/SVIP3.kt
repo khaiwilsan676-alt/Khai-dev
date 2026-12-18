@@ -173,8 +173,8 @@ fun SVIP3Page(
                             .width(168.dp)
                             .aspectRatio(videoAspectRatio.coerceIn(0.65f, 1.5f))
                     ) {
-                        Svip3ChromaKeySvipVideoPlayer(
-                            videoUrl = rememberSvipCachedMedia(SVIP3_RAW_BASE + "VID_20261210_090145_743_bsl.mp4", "svip3_VID_20261210_090145_743_bsl.mp4"),
+                        SvipGreenKeyVideo(
+                            url = rememberSvipCachedMedia(SVIP3_RAW_BASE + "VID_20261210_090145_743_bsl.mp4", "svip3_VID_20261210_090145_743_bsl.mp4"),
                             modifier = Modifier.fillMaxSize(),
                             onAspectRatioReady = { videoAspectRatio = it }
                         )
