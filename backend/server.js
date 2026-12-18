@@ -389,7 +389,7 @@ async function verifyFirebaseIdToken(idToken) {
   const header = JSON.parse(Buffer.from(parts[0], "base64url").toString("utf8"));
   const payload = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8"));
   if (header.alg !== "RS256" || !header.kid) throw new Error("Invalid Firebase token header.");
-  const allowedProjects = String(process.env.FIREBASE_PROJECT_IDS || "zyora-group-voice-chat,hawa-a74a6")
+  const allowedProjects = String(process.env.FIREBASE_PROJECT_IDS || "zyora-group-voice-chat,hawa-a74a")
     .split(",").map((value) => value.trim()).filter(Boolean);
   const projectId = String(payload.aud || "");
   const now = Math.floor(Date.now() / 1000);
