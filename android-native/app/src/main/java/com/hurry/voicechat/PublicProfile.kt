@@ -627,6 +627,7 @@ fun PublicProfileScreen(
     var isFollowing by remember { mutableStateOf(false) }
     var followersCount by remember(targetUser?.uid, targetUser?.id, targetUser?.accountId) { mutableIntStateOf(targetUser?.followers?.takeIf { it > 0 } ?: -1) }
     var followBusy by remember { mutableStateOf(false) }
+    var followStateVersion by remember(targetUser?.uid, targetUser?.id, targetUser?.accountId) { mutableIntStateOf(0) }
     
     var uriToCrop by remember { mutableStateOf<String?>(null) }
     var avatarSaving by remember { mutableStateOf(false) }
@@ -706,11 +707,16 @@ fun PublicProfileScreen(
     val myFollowIdentity = followPrefs.getString("accountId", "").orEmpty().ifBlank { followPrefs.getString("uid", "").orEmpty() }
     val targetFollowIdentity = targetUser?.accountId?.takeIf { it.isNotBlank() } ?: targetUser?.uid?.takeIf { it.isNotBlank() } ?: targetUser?.id.orEmpty()
     LaunchedEffect(myFollowIdentity, targetFollowIdentity, followRefreshTick) {
-        if (myFollowIdentity.isNotBlank() && targetFollowIdentity.isNotBlank()) {
+        if (myFollowIdentity.isNotBlank() && targetFollowIdentity.isNotBlank() && !followBusy) {
+            val requestVersion = followStateVersion
             val isOwnProfile = myFollowIdentity == targetFollowIdentity
             SocialFollowApi.snapshot(context, myFollowIdentity, targetFollowIdentity)?.let {
-                isFollowing = if (isOwnProfile) false else it.isFollowing
-                followersCount = it.followers
+                // A slow GET started before/during a tap must never overwrite the
+                // newer committed POST result and make Following flip back to Follow.
+                if (requestVersion == followStateVersion && !followBusy) {
+                    isFollowing = if (isOwnProfile) false else it.isFollowing
+                    followersCount = it.followers
+                }
             }
         }
     }
@@ -1776,6 +1782,7 @@ fun PublicProfileScreen(
                         if (!followBusy && myFollowIdentity.isNotBlank() && targetFollowIdentity.isNotBlank() && myFollowIdentity != targetFollowIdentity) {
                             val previousFollowing = isFollowing
                             val previousCount = followersCount
+                            followStateVersion++
                             val next = !previousFollowing
                             val optimisticCount = if (previousCount >= 0) (previousCount + if (next) 1 else -1).coerceAtLeast(0) else previousCount
                             isFollowing = next
@@ -1799,9 +1806,11 @@ fun PublicProfileScreen(
                                     }
                                     val result = SocialFollowApi.toggle(context, myFollowIdentity, targetFollowIdentity, next)
                                     if (result != null) {
+                                        followStateVersion++
                                         isFollowing = result.isFollowing
                                         followersCount = result.followers
                                     } else {
+                                        followStateVersion++
                                         isFollowing = previousFollowing
                                         followersCount = previousCount
                                         withContext(Dispatchers.IO) {
