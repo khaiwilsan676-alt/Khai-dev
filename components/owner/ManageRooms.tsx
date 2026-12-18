@@ -155,7 +155,7 @@ export default function ManageRooms({ ownerSessionToken, initialOwnerIds, embedd
       const data = await response.json().catch(() => ({}));
       if (!response.ok || !data.success) throw new Error(data.error || 'Could not save room settings');
       const savedRoom = data.room && typeof data.room === 'object' ? data.room : payload;
-      const updated = { ...selectedRoom, name: editValues.name.trim(), raw: { ...selectedRoom.raw, ...savedRoom, ...payload } };
+      const updated = { ...selectedRoom, name: editValues.name.trim(), dp: editValues.dp.trim() || selectedRoom.dp, raw: { ...selectedRoom.raw, ...savedRoom, ...payload } };
       setSelectedRoom(updated);
       setRooms(current => {
         const next = current.map(room => room.roomId === updated.roomId ? updated : room);
