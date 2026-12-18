@@ -173,8 +173,8 @@ fun SVIP5Page(
                             .width(168.dp)
                             .aspectRatio(videoAspectRatio.coerceIn(0.65f, 1.5f))
                     ) {
-                        Svip5ChromaKeySvipVideoPlayer(
-                            videoUrl = rememberSvipCachedMedia(SVIP5_RAW_BASE + "gemini_generated_video_bf90b5ec~2.mp4", "svip5_gemini_generated_video_bf90b5ec_2.mp4"),
+                        SvipGreenKeyVideo(
+                            url = rememberSvipCachedMedia(SVIP5_RAW_BASE + "gemini_generated_video_bf90b5ec~2.mp4", "svip5_gemini_generated_video_bf90b5ec_2.mp4"),
                             modifier = Modifier.fillMaxSize(),
                             onAspectRatioReady = { videoAspectRatio = it }
                         )
