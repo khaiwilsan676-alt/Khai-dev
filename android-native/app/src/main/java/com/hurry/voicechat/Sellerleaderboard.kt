@@ -2,6 +2,12 @@ package com.hurry.voicechat
 
 import android.media.audiofx.LoudnessEnhancer
 import androidx.annotation.OptIn
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -20,6 +26,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -63,7 +70,7 @@ import java.util.concurrent.TimeUnit
 
 private const val SellerLeaderboardRaw =
     "https://raw.githubusercontent.com/khaiwilsan676-alt/khai_dev2/main/public/"
-private const val SellerLeaderboardApi = "https://zyora-group-voice-chat.onrender.com"
+private const val SellerLeaderboardApi = "https://zyora-server-emo9.onrender.com"
 private const val SellerPodiumCoinIconUrl =
     "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/file_00000000b2d481fd8cd233482dbeb9ef.png"
 
@@ -531,6 +538,45 @@ private fun SellerPeriodRoyalTabs(
                     }
                 }
         }
+    }
+}
+
+@Composable
+private fun SellerLeaderboardBlueDotsLoadingCard() {
+    val transition = rememberInfiniteTransition(label = "sellerLeaderboardBlueDots")
+    val progress by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 850, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "sellerLeaderboardBlueDotsWave"
+    )
+    Box(
+        modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.30f)),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier.width(116.dp).height(88.dp)
+                .clip(RoundedCornerShape(16.dp)).background(Color.White),
+            contentAlignment = Alignment.Center
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
+                for (index in 0..2) {
+                    val phase = ((progress - index * 0.22f) % 1f + 1f) % 1f
+                    val wave = (kotlin.math.sin(phase * 2.0 * kotlin.math.PI).toFloat() + 1f) * 0.5f
+                    val dotScale = 0.42f + 0.68f * wave
+                    Box(
+                        modifier = Modifier.size(9.dp).graphicsLayer {
+                            scaleX = dotScale
+                            scaleY = dotScale
+                        }.background(Color(0xFF2563EB), CircleShape)
+                    )
+                }
+            }
+        }
+        if (loading) SellerLeaderboardBlueDotsLoadingCard()
     }
 }
 
