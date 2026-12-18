@@ -242,6 +242,78 @@ private fun SellerCountdownDropdownBadge(
 }
 
 @Composable
+private fun SellerCountdownBannerStrip(
+    selectedPeriod: String,
+    nowMillis: Long,
+    modifier: Modifier = Modifier
+) {
+    val periodLabel = when (selectedPeriod) {
+        "weekly" -> "Weekly"
+        "monthly" -> "Monthly"
+        else -> "Daily"
+    }
+    val remainingTime = remember(selectedPeriod, nowMillis) {
+        formatPeriodRemainingTime(selectedPeriod, nowMillis)
+    }
+
+    val blackFadeBrush = Brush.horizontalGradient(
+        colorStops = arrayOf(
+            0.00f to Color.Transparent,
+            0.12f to Color.Black.copy(alpha = 0.70f),
+            0.50f to Color.Black.copy(alpha = 0.70f),
+            0.88f to Color.Black.copy(alpha = 0.70f),
+            1.00f to Color.Transparent
+        )
+    )
+
+    val goldenFadeBorderBrush = Brush.horizontalGradient(
+        colorStops = arrayOf(
+            0.00f to Color.Transparent,
+            0.12f to Color(0xFFB88E44),
+            0.50f to Color(0xFFFFE7B3),
+            0.88f to Color(0xFFB88E44),
+            1.00f to Color.Transparent
+        )
+    )
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp)
+            .background(blackFadeBrush),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .align(Alignment.TopCenter)
+                .background(goldenFadeBorderBrush)
+        )
+
+        Text(
+            text = "Countdown: $remainingTime ($periodLabel)",
+            color = Color(0xFFFFF3DF),
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            letterSpacing = 0.4.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 7.dp)
+        )
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .align(Alignment.BottomCenter)
+                .background(goldenFadeBorderBrush)
+        )
+    }
+}
+
+@Composable
 private fun SellerPeriodRoyalTabs(
     selectedPeriod: String,
     onSelectPeriod: (String) -> Unit,
@@ -1302,7 +1374,15 @@ fun SellerLeaderboard(onBack: () -> Unit = {}) {
                 }
             }
 
-            // Red Rank Banner Cards directly below Top Background Image (TOP 6 onwards)
+            // Countdown Strip directly above TOP 6 card (Black/70 with faded golden borders)
+            item(key = "countdown_strip") {
+                SellerCountdownBannerStrip(
+                    selectedPeriod = period,
+                    nowMillis = nowMillis
+                )
+            }
+
+            // Red Rank Banner Cards directly below Countdown Strip (TOP 6 onwards)
             items(
                 count = listCardCount,
                 key = { idx ->
