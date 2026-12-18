@@ -264,7 +264,15 @@ app.post("/api/owner/account-deletions/list", async (req, res) => {
   try {
     if (!verifyOwnerPanelToken(req.body?.token)) return res.status(401).json({ error: "Owner session expired." });
     if (!db) return res.status(503).json({ error: "Database is unavailable." });
-    const requests = await db.collection("accountDeletionRequests").find({}).sort({ createdAt: -1 }).limit(500).toArray();
+    const requestCollection = db.collection("accountDeletionRequests");
+    const allRequests = await requestCollection.find({}).sort({ createdAt: -1 }).limit(1000).toArray();
+    const auditCutoff = Date.now() - 30 * 24 * 60 * 60 * 1000;
+    for (const item of allRequests) {
+      if (item.status !== "pending" && Number(item.resolvedAt || 0) < auditCutoff) {
+        await requestCollection.deleteOne({ _id: item._id });
+      }
+    }
+    const requests = allRequests.filter((item) => item.status === "pending" || Number(item.resolvedAt || 0) >= auditCutoff).slice(0, 500);
     return res.json({ success: true, requests });
   } catch (error) {
     console.error("Owner account deletion list error:", error);
@@ -297,19 +305,13 @@ app.post("/api/owner/account-deletions/action", async (req, res) => {
     const emailMatches = [{ email }, { gmail: email }, { emailAddress: email }, { Email: email }];
     const user = await db.collection("users").findOne({ $and: [{ $or: idMatches }, { $or: emailMatches }] });
     if (!user) return res.status(404).json({ error: "No account matched both this account ID and registered email. Request was left pending." });
+    const mongo = mediaDb || await connectMediaMongo();
+    if (!mongo) return res.status(503).json({ error: "Profile media storage is unavailable. No account data was deleted; retry after the server reconnects." });
+    const ownerIds = [...new Set([accountId, String(user.uid || ""), String(user.id || ""), String(user.appLongId || "")].filter(Boolean))];
+    const mediaResult = await mongo.collection("profileMedia").deleteMany({ ownerId: { $in: ownerIds } });
+    const deletedProfileMedia = Number(mediaResult.deletedCount || 0);
     const deletedUser = await db.collection("users").deleteOne({ _id: user._id });
     if (!deletedUser.deletedCount) return res.status(409).json({ error: "Account record changed before deletion. Refresh and retry." });
-    let deletedProfileMedia = 0;
-    try {
-      const mongo = mediaDb || await connectMediaMongo();
-      if (mongo) {
-        const ownerIds = [...new Set([accountId, String(user.uid || ""), String(user.id || ""), String(user.appLongId || "")].filter(Boolean))];
-        const mediaResult = await mongo.collection("profileMedia").deleteMany({ ownerId: { $in: ownerIds } });
-        deletedProfileMedia = Number(mediaResult.deletedCount || 0);
-      }
-    } catch (mediaError) {
-      console.error("Account deletion profile media cleanup error:", mediaError);
-    }
     await requests.updateOne({ _id: requestId }, { $set: {
       status: "deleted",
       resolvedAt: now,
