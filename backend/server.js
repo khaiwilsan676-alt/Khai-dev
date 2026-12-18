@@ -2949,10 +2949,14 @@ app.post("/api/seller/transfer", async (req, res) => {
       updatedRecipient?.displayAccountNumber, updatedRecipient?.displayUserNumber
     ].map(value => String(value || "").trim()).filter(Boolean))];
     await Promise.all(recipientIds.map(id => cacheWalletBalance(id, recipientBalance, completedAt)));
-    recipientIds.forEach(userId => io.emit("wallet_balance_updated", {
-      userId, balance: recipientBalance, reason: masterWallet ? "owner_master_wallet_credit" : "seller_transfer",
-      transactionId: transferId, updatedAt: completedAt
-    }));
+    recipientIds.forEach(userId => {
+      const update = {
+        userId, balance: recipientBalance, reason: masterWallet ? "owner_master_wallet_credit" : "seller_transfer",
+        transactionId: transferId, updatedAt: completedAt
+      };
+      io.emit("wallet_balance_updated", update);
+      io.emit("seller_wallet_balance_updated", update);
+    });
 
     if (masterWallet) {
       return res.json({ success: true, balance: recipientBalance, transfer: { ...record, status: "completed", completedAt } });
@@ -2965,10 +2969,14 @@ app.post("/api/seller/transfer", async (req, res) => {
       updatedSender?.displayAccountNumber, updatedSender?.displayUserNumber
     ].map(value => String(value || "").trim()).filter(Boolean))];
     await Promise.all(senderIds.map(id => cacheWalletBalance(id, senderBalance, completedAt)));
-    senderIds.forEach(userId => io.emit("wallet_balance_updated", {
-      userId, balance: senderBalance, reason: "seller_transfer_sent",
-      transactionId: transferId, updatedAt: completedAt
-    }));
+    senderIds.forEach(userId => {
+      const update = {
+        userId, balance: senderBalance, reason: "seller_transfer_sent",
+        transactionId: transferId, updatedAt: completedAt
+      };
+      io.emit("wallet_balance_updated", update);
+      io.emit("seller_wallet_balance_updated", update);
+    });
     return res.json({ success: true, balance: senderBalance, transfer: { ...record, status: "completed", completedAt } });
   } catch (error) {
     if (debited && sender && recipient) {
