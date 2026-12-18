@@ -2326,6 +2326,36 @@ async function debitWallet(userId, amount) {
   return Boolean(result.modifiedCount);
 }
 
+// Owner-only wallet editor. MongoDB remains authoritative; refresh Redis and notify app clients.
+app.put("/api/owner/users/wallet", async (req, res) => {
+  if (!verifyOwnerPanelToken(ownerTokenFromRequest(req))) return res.status(401).json({ error: "Owner session expired" });
+  try {
+    if (!db) return res.status(503).json({ error: "User storage is not connected" });
+    const uid = String(req.body?.uid || req.body?.id || "").trim();
+    const coins = Number(req.body?.coins);
+    const diamonds = Number(req.body?.diamonds);
+    if (!uid) return res.status(400).json({ error: "Missing user UID" });
+    if (!Number.isSafeInteger(coins) || coins < 0 || !Number.isSafeInteger(diamonds) || diamonds < 0) {
+      return res.status(400).json({ error: "Coins and Diamonds must be non-negative whole numbers" });
+    }
+    const user = await ensureWalletUser(uid);
+    const updatedAt = Date.now();
+    const result = await db.collection("users").updateOne(
+      { _id: user._id }, { $set: { coins, diamonds, walletUpdatedAt: updatedAt, updatedAt } }
+    );
+    if (!result.matchedCount) return res.status(404).json({ error: "User not found" });
+    await cacheWalletBalance(uid, coins, updatedAt);
+    const updated = await db.collection("users").findOne({ _id: user._id });
+    const aliases = [...new Set([uid, updated?.uid, updated?.id, updated?.appLongId, updated?.accountId, updated?.accountNumber]
+      .map(value => String(value || "").trim()).filter(Boolean))];
+    io.emit("wallet_updated", { userId: uid, aliases, coins, diamonds, balance: coins, walletUpdatedAt: updatedAt });
+    return res.json({ success: true, user: { uid: String(updated?.uid || uid), coins, diamonds, walletUpdatedAt: updatedAt } });
+  } catch (error) {
+    console.error("PUT /api/owner/users/wallet error:", error);
+    return res.status(500).json({ error: "Could not update user wallet" });
+  }
+});
+
 // Lucky/room coin transfers use MongoDB-side idempotency markers so a socket
 // retry or server restart cannot debit/credit the same transfer twice.
 async function applyGiftSpendLevelExp(userId, coinAmount, transferId) {
