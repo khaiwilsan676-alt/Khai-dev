@@ -68,7 +68,7 @@ export default function ManageRooms({ ownerSessionToken, initialOwnerIds, embedd
   const [currentPage, setCurrentPage] = useState(1);
   const [loading, setLoading] = useState(() => !roomsCache || roomsCache.expiresAt <= Date.now());
   const [selectedRoom, setSelectedRoom] = useState<RoomRecord | null>(null);
-  const [editValues, setEditValues] = useState({ name: '', admin: '', micMode: '15', theme: '', password: '' });
+  const [editValues, setEditValues] = useState({ name: '', dp: '', admin: '', micMode: '15', theme: '', password: '', announcement: '' });
   const [allowMessages, setAllowMessages] = useState(true);
   const [allowMic, setAllowMic] = useState(true);
   const [roomLive, setRoomLive] = useState(true);
@@ -96,10 +96,12 @@ export default function ManageRooms({ ownerSessionToken, initialOwnerIds, embedd
     if (!selectedRoom) return;
     setEditValues({
       name: selectedRoom.name,
+      dp: selectedRoom.dp,
       admin: (Array.isArray(selectedRoom.raw.admin) ? selectedRoom.raw.admin : Array.isArray(selectedRoom.raw.admins) ? selectedRoom.raw.admins : []).join(', '),
       micMode: String(selectedRoom.raw.micMode ?? 15),
       theme: firstValue(selectedRoom.raw, ['theme', 'roomTheme', 'themeName', 'room_theme']) || 'default',
-      password: firstValue(selectedRoom.raw, ['roomPassword', 'password', 'room_password', 'roomPass', 'passcode'])
+      password: firstValue(selectedRoom.raw, ['roomPassword', 'password', 'room_password', 'roomPass', 'passcode']),
+      announcement: firstValue(selectedRoom.raw, ['message', 'announcement'])
     });
     setAllowMessages(selectedRoom.raw?.allowMessages ?? selectedRoom.raw?.allow_messages ?? true);
     setAllowMic(selectedRoom.raw?.allowMic ?? selectedRoom.raw?.allow_mic ?? true);
@@ -135,6 +137,10 @@ export default function ManageRooms({ ownerSessionToken, initialOwnerIds, embedd
         accountId: selectedRoom.roomId,
         dp: selectedRoom.dp || '/default-avatar.png',
         name: editValues.name.trim(),
+        dp: editValues.dp.trim() || selectedRoom.dp,
+        image: editValues.dp.trim() || selectedRoom.dp,
+        message: editValues.announcement.trim(),
+        announcement: editValues.announcement.trim(),
         admin,
         micMode: Number(editValues.micMode) || 15,
         theme: editValues.theme.trim() || 'default',
@@ -377,6 +383,14 @@ export default function ManageRooms({ ownerSessionToken, initialOwnerIds, embedd
                 />
               </label>
 
+              <label className="col-span-2 min-w-0 block md:col-span-4">
+                <span className="mb-1.5 block text-xs font-medium text-slate-500">Room Announcement</span>
+                <textarea rows={2} value={editValues.announcement}
+                  onChange={(event) => setEditValues((current) => ({ ...current, announcement: event.target.value }))}
+                  placeholder="Set or update this room's announcement"
+                  className="w-full min-w-0 rounded-md border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700 outline-none focus:border-[#197477]" />
+              </label>
+
               <label className="min-w-0 block">
                 <span className="mb-1.5 block text-xs font-medium text-slate-500">Type</span>
                 <input
@@ -391,9 +405,10 @@ export default function ManageRooms({ ownerSessionToken, initialOwnerIds, embedd
                 <span className="mb-1.5 block text-xs font-medium text-slate-500">Icon</span>
                 <input
                   type="text"
-                  value={selectedRoom.dp || ''}
-                  readOnly
-                  className="w-full min-w-0 rounded-md border border-slate-200 bg-white px-3 py-2 text-xs text-slate-600 outline-none"
+                  value={editValues.dp}
+                  onChange={(event) => setEditValues((current) => ({ ...current, dp: event.target.value }))}
+                  placeholder="Room DP image URL"
+                  className="w-full min-w-0 rounded-md border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700 outline-none focus:border-[#197477]"
                 />
               </label>
 
