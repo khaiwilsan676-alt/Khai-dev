@@ -347,15 +347,22 @@ fun RoomCupSheet(roomId:String,userId:String,userName:String,userImage:String,on
                                             it.isNotBlank() && it != "null" && !it.equals("undefined", true) &&
                                                 !it.equals("default-avatar.png", true) && !it.endsWith("/default-avatar.png", true)
                                         }.orEmpty()
+                                        val target = TargetUser(
+                                            id = user.accountId,
+                                            uid = user.accountId,
+                                            accountId = user.accountId
+                                        )
+                                        // Always resolve level from the same canonical MongoDB
+                                        // Level API used by Level.kt. Room presence may carry a
+                                        // default/stale Lv.1 even when the saved account is Lv.0.
+                                        // Resolve the non-level profile only when its fields are missing.
+                                        val canonicalLevelProfile = runCatching {
+                                            ProfilePersistence.loadLevelProfile(target)
+                                        }.getOrNull()
                                         val needsProfile = valid(user.name).isBlank() ||
-                                            valid(user.image).isBlank() || valid(user.gender).isBlank() || user.level <= 0
-                                        // Room presence already carries most profile fields. Avoid a
-                                        // network profile lookup for every online member on every
-                                        // sheet open when the socket snapshot is complete.
+                                            valid(user.image).isBlank() || valid(user.gender).isBlank()
                                         val remote = if (needsProfile) runCatching {
-                                            ProfilePersistence.load(
-                                                TargetUser(id = user.accountId, uid = user.accountId, accountId = user.accountId)
-                                            )
+                                            ProfilePersistence.load(target)
                                         }.getOrNull() else null
                                         val nested = remote?.optJSONObject("profile")
                                             ?: remote?.optJSONObject("userData")
@@ -390,21 +397,15 @@ fun RoomCupSheet(roomId:String,userId:String,userName:String,userImage:String,on
                                             nested?.optString("sex", "").orEmpty(),
                                             user.gender
                                         ).map(::valid).firstOrNull { it.isNotBlank() }.orEmpty()
-                                        // Prefer the live presence/profile payload. Resolve MongoDB level
-                                        // only when both sources genuinely omit it.
-                                        val payloadLevel = sequenceOf(
-                                            remote?.optInt("level", 0) ?: 0,
-                                            remote?.optInt("userLevel", 0) ?: 0,
-                                            remote?.optInt("lv", 0) ?: 0,
-                                            nested?.optInt("level", 0) ?: 0,
-                                            user.level
-                                        ).firstOrNull { it > 0 } ?: 0
-                                        // Level 0 is a real Zyora level for new users, not a
-                                        // missing-value sentinel. Never call the legacy level fallback
-                                        // here: it can synthesize Lv.1 when MongoDB has no saved level.
-                                        // Use the live profile/presence value when positive; otherwise
-                                        // preserve the actual Lv.0 value.
-                                        val level = payloadLevel.coerceAtLeast(0)
+                                        // Match Level.kt exactly: MongoDB's canonical Level API
+                                        // is authoritative, including an explicit Lv.0. Presence
+                                        // values are only a fallback when the canonical request fails;
+                                        // never let a stale/default presence Lv.1 override MongoDB.
+                                        val level = if (canonicalLevelProfile != null) {
+                                            zyoraPublicLevel(canonicalLevelProfile)
+                                        } else {
+                                            user.level.coerceIn(0, 100)
+                                        }
                                         user.copy(name = name, image = image, gender = gender, level = level.coerceAtLeast(0))
                                     }
                                 }
