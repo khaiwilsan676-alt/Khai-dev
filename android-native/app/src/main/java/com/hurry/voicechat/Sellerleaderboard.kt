@@ -70,7 +70,7 @@ import java.util.concurrent.TimeUnit
 
 private const val SellerLeaderboardRaw =
     "https://raw.githubusercontent.com/khaiwilsan676-alt/khai_dev2/main/public/"
-private const val SellerLeaderboardApi = "https://zyora-server-emo9.onrender.com"
+private const val SellerLeaderboardApi = "https://zyora-group-voice-chat.onrender.com"
 private const val SellerPodiumCoinIconUrl =
     "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/file_00000000b2d481fd8cd233482dbeb9ef.png"
 
