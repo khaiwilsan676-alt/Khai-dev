@@ -173,10 +173,12 @@ fun SVIP1Page(
                             .width(168.dp)
                             .aspectRatio(videoAspectRatio.coerceIn(0.65f, 1.5f))
                     ) {
-                        SvipGreenKeyVideo(
-                            url = rememberSvipCachedMedia(SVIP1_RAW_BASE + "gemini_generated_video_05474da8~2.mp4", "svip1_gemini_generated_video_05474da8_2.mp4"),
+                        ChromaKeySvipVideoPlayer(
+                            videoUrl = rememberSvipCachedMedia(SVIP1_RAW_BASE + "gemini_generated_video_05474da8~2.mp4", "svip1_gemini_generated_video_05474da8_2.mp4"),
                             modifier = Modifier.fillMaxSize(),
-                            onAspectRatioReady = { ratio -> videoAspectRatio = ratio }
+                            onAspectRatioReady = { ratio ->
+                                videoAspectRatio = ratio
+                            }
                         )
                     }
                 }
@@ -847,7 +849,7 @@ private fun ChromaKeySvipVideoPlayer(
                 setEGLContextClientVersion(2)
                 setEGLConfigChooser(8, 8, 8, 8, 16, 0)
                 holder.setFormat(PixelFormat.TRANSLUCENT)
-                setZOrderOnTop(false)
+                setZOrderOnTop(true)
 
                 val renderer = SvipChromaKeyGlRenderer(
                     videoUrl = videoUrl,
