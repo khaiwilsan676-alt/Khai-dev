@@ -1268,7 +1268,7 @@ fun SellerLeaderboard(onBack: () -> Unit = {}) {
         }
     }
 
-    val listCardCount = maxOf(rows.size - 5, 10)
+    val listCardCount = (rows.size - 5).coerceAtLeast(0)
 
     Box(
         Modifier
@@ -1298,10 +1298,19 @@ fun SellerLeaderboard(onBack: () -> Unit = {}) {
                         onSuccess = { topBgLoaded = true }
                     )
 
-                    // Top 5 sellers (with fallback avatar) positioned directly over their respective trophies
+                    // Show one clean default seller state when no seller has transferred coins.
                     BoxWithConstraints(
                         modifier = Modifier.matchParentSize()
                     ) {
+                        if (rows.isEmpty()) {
+                            SellerPodiumSlot(
+                                entry = null,
+                                ringSize = 68.dp,
+                                modifier = Modifier.align(Alignment.TopCenter)
+                                    .offset(y = maxHeight * 0.295f + 8.dp)
+                            )
+                        } else {
+                        // Top 5 sellers positioned directly over their respective trophies.
                         // TOP 1 (Center Trophy) - 4dp extra niche
                         SellerPodiumSlot(
                             entry = rows.getOrNull(0),
@@ -1361,6 +1370,7 @@ fun SellerLeaderboard(onBack: () -> Unit = {}) {
                                     y = maxHeight * 0.650f + 34.dp
                                 )
                         )
+                        }
                     }
 
                     Row(
