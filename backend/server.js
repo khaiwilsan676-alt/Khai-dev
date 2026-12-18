@@ -150,6 +150,22 @@ const io = new Server(server, {
   maxHttpBufferSize: 1024 * 1024,
 });
 
+async function cacheRealtimeEvent(stream, event, ttlSeconds = 172800, maxItems = 500) {
+  if (!redis || !stream || !event) return false;
+  const key = String(stream).replace(/[^a-zA-Z0-9:_-]/g, "_");
+  const payload = JSON.stringify(event);
+  try {
+    await redis.set(`zyora:realtime:${key}:latest`, payload, { ex: ttlSeconds });
+    await redis.rpush(`zyora:realtime:${key}:events`, payload);
+    await redis.ltrim(`zyora:realtime:${key}:events`, -maxItems, -1);
+    await redis.expire(`zyora:realtime:${key}:events`, ttlSeconds);
+    return true;
+  } catch (error) {
+    console.warn(`Redis realtime cache skipped for ${key}:`, error.message);
+    return false;
+  }
+}
+
 function publishLuckyBagTransaction(transaction) {
   if (!transaction?.id || !transaction?.userId || !transaction?.type) return;
   const payload = { id: String(transaction.id), userId: String(transaction.userId), type: String(transaction.type), amount: Number(transaction.amount || 0), bagId: String(transaction.bagId || ""), createdAt: Number(transaction.createdAt || Date.now()) };
@@ -4283,12 +4299,14 @@ io.on("connection", (socket) => {
         if (!sentBigWinNotifications.has(notificationKey)) {
           sentBigWinNotifications.set(notificationKey, Date.now());
           while (sentBigWinNotifications.size > 5000) sentBigWinNotifications.delete(sentBigWinNotifications.keys().next().value);
-          io.emit("zyora_game_big_win_notification", {
+          const gameBanner = {
             id: notificationKey, game: gameName,
             name: topWinner.name || name, avatar: topWinner.avatar || avatar,
             win: Number(topWinner.win) || 0,
             video: "gemini_generated_video_87dc00f7~2.mp4", timestamp: Date.now()
-          });
+          };
+          await cacheRealtimeEvent("game-winning-banners", gameBanner);
+          io.emit("zyora_game_big_win_notification", gameBanner);
         }
       }
 
@@ -5129,6 +5147,26 @@ io.on("connection", (socket) => {
         console.error("Room Cup contribution persistence failed:", cupError.message);
       }
 
+      // Redis is a short-lived realtime cache only; MongoDB remains the source of truth.
+      await cacheRealtimeEvent("gift-transfers", {
+        id: eventId, roomId: room, senderId: sender,
+        recipientIds: validRecipients, amount: value, diamondAmount,
+        giftName: transferPayload.giftName, giftImage: transferPayload.giftImage,
+        giftType: transferPayload.giftType, luckyGift: isLucky,
+        luckyReturnMultiplier, luckyReturnAmount,
+        senderName: transferPayload.senderName, senderImage: transferPayload.senderImage,
+        recipientName: transferPayload.recipientName, recipientImage: transferPayload.recipientImage,
+        quantity: transferPayload.quantity, timestamp: transferPayload.timestamp
+      });
+      if (isLucky) {
+        await cacheRealtimeEvent("lucky-gift-results", {
+          id: eventId, roomId: room, senderId: sender,
+          giftName: transferPayload.giftName, amount: value,
+          returnMultiplier: luckyReturnMultiplier, returnAmount: luckyReturnAmount,
+          timestamp: transferPayload.timestamp
+        });
+      }
+
       // Publish the confirmed transfer immediately after durable wallet deltas.
       // Recipient profile lookups and received-gift history are non-critical UI
       // bookkeeping; keep them off the latency-sensitive Combo acknowledgement.
@@ -5206,7 +5244,7 @@ io.on("connection", (socket) => {
           normalizedGiftName === "mysalo princess" ||
           normalizedGiftName === "dragon flames" ||
           normalizedGiftName === "dragon flame") {
-        io.emit("zyora_luxury_gift_notification", {
+        const luxuryBanner = {
           id: String(eventId || "gift") + ":luxury",
           senderName: transferPayload.senderName,
           senderImage: transferPayload.senderImage,
@@ -5215,7 +5253,9 @@ io.on("connection", (socket) => {
           giftImage: transferPayload.giftImage,
           video: "gemini_generated_video_9da434d9~2.mp4",
           timestamp: transferPayload.timestamp
-        });
+        };
+        await cacheRealtimeEvent("gift-notification-banners", luxuryBanner);
+        io.emit("zyora_luxury_gift_notification", luxuryBanner);
       }
       // Broadcast confirmed balances to every connected device for the sender and
       // every gift recipient. The previous sender-socket-only event left wallet
