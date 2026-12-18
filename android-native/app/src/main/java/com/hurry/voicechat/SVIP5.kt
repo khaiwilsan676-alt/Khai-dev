@@ -848,7 +848,7 @@ private fun Svip5ChromaKeySvipVideoPlayer(
                 setEGLContextClientVersion(2)
                 setEGLConfigChooser(8, 8, 8, 8, 16, 0)
                 holder.setFormat(PixelFormat.TRANSLUCENT)
-                setZOrderOnTop(true)
+                setZOrderOnTop(false)
 
                 val renderer = Svip5ChromaKeyGlRenderer(
                     videoUrl = videoUrl,
