@@ -36,6 +36,7 @@ import GameManagementTab from '@/components/owner/GameManagementTab';
 import ThemesTab from '@/components/owner/ThemesTab';
 import MasterWalletTab from '@/components/owner/MasterWalletTab';
 import FeedbackTab from '@/components/owner/FeedbackTab';
+import AccountDeletionsTab from '@/components/owner/AccountDeletionsTab';
 import OfficialMsgTab from '@/components/owner/OfficialMsgTab';
 import DiscoverPostsTab from '@/components/owner/DiscoverPostsTab';
 import BannerTab from '@/components/owner/BannerTab';
@@ -1305,6 +1306,7 @@ export default function StaffPanel() {
             setIsSidebarOpen={setIsSidebarOpen}
             items={[
               { id: 'feedback', label: 'User Feedback', icon: '💬' },
+              { id: 'account_deletions', label: 'Account Deletions', icon: '🗑️' },
               { id: 'reports', label: 'Reports', icon: '🚫' },
               { id: 'bans', label: 'ID Ban', icon: '⛔' },
               { id: 'official_msg', label: 'Official Msg', icon: '📢' },
@@ -1454,6 +1456,8 @@ export default function StaffPanel() {
 
         {activeTab === 'feedback' && <FeedbackTab feedbacks={feedbacks} />}
 
+        {activeTab === 'account_deletions' && <AccountDeletionsTab ownerSessionToken={ownerSessionToken} />}
+
         {activeTab === 'official_msg' && <OfficialMsgTab officialHistory={officialHistory} />}
 
         {activeTab === 'posts' && <DiscoverPostsTab />}
@@ -1485,6 +1489,7 @@ export default function StaffPanel() {
           activeTab !== 'themes' &&
           activeTab !== 'gift_catalog' &&
           activeTab !== 'feedback' &&
+          activeTab !== 'account_deletions' &&
           activeTab !== 'official_msg' &&
           activeTab !== 'posts' &&
           activeTab !== 'banners' &&
