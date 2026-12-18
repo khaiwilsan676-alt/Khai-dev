@@ -955,7 +955,6 @@ private fun SellerRankBannerCard(
     var imageFailed by remember(avatarUrl) { mutableStateOf(false) }
 
     val fallbackId = item?.accountId?.ifBlank { item.userId }.orEmpty()
-        .ifBlank { "100000${rank.toString().padStart(2, '0')}" }
     val displayName = item?.name
         ?.takeIf { it.isNotBlank() && !it.equals("Seller", ignoreCase = true) }
         ?: item?.accountId?.takeIf { it.isNotBlank() }
@@ -1101,14 +1100,16 @@ private fun SellerRankBannerCard(
                     overflow = TextOverflow.Ellipsis
                 )
                 Spacer(Modifier.height(4.dp))
-                Text(
-                    text = "ID: $fallbackId",
-                    color = Color(0xFFE0CFAF),
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Normal,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                if (fallbackId.isNotBlank()) {
+                    Text(
+                        text = "ID: $fallbackId",
+                        color = Color(0xFFE0CFAF),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Normal,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
 
             Row(verticalAlignment = Alignment.CenterVertically) {
