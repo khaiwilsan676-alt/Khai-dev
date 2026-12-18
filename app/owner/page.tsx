@@ -371,6 +371,15 @@ export default function StaffPanel() {
     setIsLoggedIn(true);
   };
 
+  const [systemExpanded, setSystemExpanded] = useState(false);
+  const handleLogout = () => {
+    localStorage.removeItem('zyora_owner_panel_session_v2');
+    setOwnerSessionToken('');
+    setIsLoggedIn(false);
+    setSystemExpanded(false);
+    setActiveTab('dashboard');
+  };
+
   const [activeTab, setActiveTab] = useState('dashboard');
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
 
@@ -1327,12 +1336,14 @@ export default function StaffPanel() {
             ]}
           />
 
-          <div
-            className="flex items-center gap-3 px-6 py-3 text-[14px] font-bold text-white hover:bg-white/5 cursor-pointer transition-colors mt-2"
-            onClick={() => setActiveTab('system')}
-          >
-            <span className="text-[16px] drop-shadow-md">🛠️</span>
-            <span>System</span>
+          <div className="mt-2">
+            <button type="button" onClick={() => setSystemExpanded((value) => !value)} aria-expanded={systemExpanded}
+              className="flex w-full items-center gap-3 px-6 py-3 text-left text-[14px] font-bold text-white hover:bg-white/5 transition-colors">
+              <span className="text-[16px] drop-shadow-md">🛠️</span><span>System</span>
+              <ChevronDown className={`ml-auto h-4 w-4 opacity-70 transition-transform ${systemExpanded ? 'rotate-180' : ''}`} />
+            </button>
+            {systemExpanded && <button type="button" onClick={handleLogout}
+              className="w-full border-l-[3px] border-transparent py-2.5 pl-[52px] text-left text-[13px] font-bold text-gray-300 transition-colors hover:bg-white/5 hover:text-white">Logout</button>}
           </div>
         </nav>
       </aside>
