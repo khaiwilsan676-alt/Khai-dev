@@ -90,8 +90,8 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 
-private const val HURRY_API_BASE = "https://zyora-group-voice-chat.onrender.com"
-private const val AUTH_API_BASE = "https://zyora-group-voice-chat.onrender.com"
+private const val HURRY_API_BASE = "https://zyora-server-emo9.onrender.com"
+private const val AUTH_API_BASE = "https://zyora-server-emo9.onrender.com"
 private const val BAN_PILL_MESSAGE = "You Account have been banned for Breaking App rules and Policy Any Issue contact With App official"
 private const val CANCEL_PILL_MESSAGE = "Login Cancel by user"
 
