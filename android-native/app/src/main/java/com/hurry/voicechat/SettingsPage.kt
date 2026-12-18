@@ -41,6 +41,7 @@ fun SettingsPage(
     val settingsContext = LocalContext.current
     var showAbout by remember { mutableStateOf(false) }
     var showPrivacyPolicy by remember { mutableStateOf(false) }
+    var showUserAgreement by remember { mutableStateOf(false) }
     var showDeleteAccount by remember { mutableStateOf(false) }
     var showDeleteConfirmDialog by remember { mutableStateOf(false) }
     var showLogoutConfirmDialog by remember { mutableStateOf(false) }
@@ -219,6 +220,53 @@ fun SettingsPage(
         return
     }
 
+
+    // User Agreement
+    if (showUserAgreement) {
+        Column(
+            Modifier.fillMaxSize().background(Color.White)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 22.dp),
+            horizontalAlignment = Alignment.Start
+        ) {
+            Row(
+                Modifier.fillMaxWidth().statusBarsPadding().padding(top = 12.dp, bottom = 18.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(Modifier.size(32.dp).clickable { showUserAgreement = false }, contentAlignment = Alignment.Center) {
+                    androidx.compose.foundation.Canvas(Modifier.size(24.dp)) {
+                        val stroke = 2.4.dp.toPx()
+                        drawLine(SettingsInk, androidx.compose.ui.geometry.Offset(size.width * 0.86f, size.height / 2), androidx.compose.ui.geometry.Offset(size.width * 0.16f, size.height / 2), strokeWidth = stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                        drawLine(SettingsInk, androidx.compose.ui.geometry.Offset(size.width * 0.16f, size.height / 2), androidx.compose.ui.geometry.Offset(size.width * 0.45f, size.height * 0.20f), strokeWidth = stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                        drawLine(SettingsInk, androidx.compose.ui.geometry.Offset(size.width * 0.16f, size.height / 2), androidx.compose.ui.geometry.Offset(size.width * 0.45f, size.height * 0.80f), strokeWidth = stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                    }
+                }
+                Text("User Agreement", color = Color(0xFF111827), fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 12.dp))
+            }
+            Text("User Agreement – Zyora Group Voice Chat", color = Color(0xFF111827), fontSize = 25.sp, fontWeight = FontWeight.Bold)
+            Text("Effective Date: December 18, 2026 · Last Updated: December 18, 2026", color = Color(0xFF6B7280), fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp, bottom = 22.dp))
+            SettingsPrivacySection("1. Welcome to Zyora", "This User Agreement (\u0022Agreement\u0022) governs your access to and use of Zyora Group Voice Chat (\u0022Zyora\u0022, \u0022we\u0022, \u0022our\u0022, or \u0022us\u0022), a social entertainment application where adults can create profiles, discover and join group voice rooms, communicate, make friends, share content, and use supported interactive features. By registering, accessing, or using Zyora, you agree to this Agreement and our Privacy Policy. If you do not agree, do not use the service.")
+            SettingsPrivacySection("2. Eligibility and Age Requirement", "Zyora is intended only for people aged 18 or older. You must be at least 18 years old to create an account or use any feature. By using Zyora, you confirm that you meet this requirement and have the legal capacity to accept this Agreement. Do not create an account on behalf of a person under 18.")
+            SettingsPrivacySection("3. Your Account and Security", "You are responsible for providing accurate account information, keeping your login credentials secure, and all activity carried out through your account. Do not impersonate another person, sell or share access to your account, or create accounts to evade restrictions. Tell us promptly through in-app support if you believe your account has been accessed without permission. We may ask for information reasonably needed to verify account ownership.")
+            SettingsPrivacySection("4. Profiles and Social Features", "You may create and update a profile, follow or interact with other users, discover people, and participate in communities. You are responsible for the information and content you choose to make public. Other users may be able to view your public nickname, profile picture, account identifier, and other profile details according to the app's features and settings. Do not post another person's private information without permission.")
+            SettingsPrivacySection("5. Voice Rooms, Messages and User Content", "Zyora provides group voice rooms, text messaging, room participation, and other social communication features. You are responsible for what you say, send, upload, stream, or otherwise make available (\u0022User Content\u0022). You must have the rights and permissions needed to share User Content. Do not use the service to threaten, harass, bully, exploit, defraud, sexually exploit, or unlawfully target anyone; share illegal, abusive, hateful, or deceptive content; violate another person's privacy or intellectual-property rights; or disrupt rooms and conversations.")
+            SettingsPrivacySection("6. Community Rules and Safety", "Treat other users respectfully. Do not engage in harassment, hate speech, threats, stalking, scams, spam, manipulation, unauthorized promotion, account trading, or attempts to interfere with the app or its users. Do not misuse reporting, moderation, room-host, or administrative features. Use the in-app report or support options to raise safety concerns. We may review reported activity and take action to protect the community.")
+            SettingsPrivacySection("7. Virtual Coins, Diamonds and Gifts", "Coins, diamonds, gifts, levels, badges, frames, and similar items are virtual features for use within Zyora. They are not bank deposits, legal tender, securities, or real-world money. Unless a feature expressly states otherwise in writing, virtual items have no cash value, cannot be withdrawn or redeemed for money, cannot be transferred outside Zyora, and may not be sold or exchanged privately. Virtual gifts are intended for in-app social entertainment. Displayed balances and item availability are subject to the app's records and applicable purchase rules.")
+            SettingsPrivacySection("8. Purchases, Payments and Refunds", "Where purchases are offered, payments are processed through the payment provider presented at checkout, such as Google Play. Prices, taxes, payment terms, cancellations, and refund eligibility are governed by the checkout information and the applicable payment provider's rules and applicable law. Do not make unauthorized or fraudulent payment claims or attempt chargeback abuse. Contact the payment provider for store-billed purchase questions and Zyora support for in-app delivery issues.")
+            SettingsPrivacySection("9. Games and Entertainment Features", "Any games, rankings, events, rewards, or interactive entertainment features made available in Zyora are provided for in-app entertainment and are subject to their displayed rules. Do not exploit bugs, manipulate results, use bots or unauthorized tools, or interfere with fair operation. Zyora does not offer real-money gambling or betting, and virtual items must not be treated as a promise of financial return.")
+            SettingsPrivacySection("10. Intellectual Property and Permission to Use Content", "Zyora and its software, design, branding, graphics, and service materials are owned by or licensed to us and are protected by applicable intellectual-property laws. We grant you a limited, personal, non-exclusive, revocable, non-transferable permission to use the app for its intended purposes while you comply with this Agreement. You retain rights you hold in your User Content. You allow us to host, store, display, transmit, and process that content as reasonably necessary to operate, secure, and provide the features you choose to use.")
+            SettingsPrivacySection("11. Prohibited Technical Activity", "You must not reverse engineer, decompile, modify, or interfere with Zyora except where applicable law permits; bypass security or access controls; scrape or harvest user information; introduce malware; overload or disrupt servers; use automated access without permission; or exploit vulnerabilities. You must not use Zyora for unlawful purposes.")
+            SettingsPrivacySection("12. Moderation, Suspension and Account Closure", "To protect users and the service, we may remove or restrict content, limit feature access, suspend room privileges, or suspend or terminate accounts when we reasonably believe this Agreement, community rules, or applicable law has been violated, or where action is needed for safety, security, or service integrity. Where appropriate, you may contact support to ask about an action. You may stop using Zyora at any time and request account deletion through the in-app account-deletion feature, subject to the process and applicable legal retention requirements.")
+            SettingsPrivacySection("13. Service Changes and Availability", "We may add, change, pause, or discontinue features to maintain or improve Zyora, address security issues, or meet legal requirements. We aim to keep the service available and reliable, but uninterrupted or error-free operation cannot be guaranteed. Features may depend on your device, network connection, permissions, and third-party services.")
+            SettingsPrivacySection("14. Privacy and Personal Information", "Our Privacy Policy explains what information Zyora processes, why it is used, how it may be shared, and the choices available to you. By using Zyora, you acknowledge that your information will be handled as described in that policy. Please review the Privacy Policy from Settings before using the service.")
+            SettingsPrivacySection("15. Disclaimers and Limitation", "Zyora is provided on an \u0022as available\u0022 basis to the extent permitted by law. We do not guarantee that user statements, profiles, content, or interactions are accurate, safe, or suitable. You are responsible for your interactions with other users and should use caution when sharing information or communicating with people you do not know. Nothing in this Agreement excludes rights or remedies that cannot legally be excluded. To the extent permitted by applicable law, we are not responsible for indirect or consequential losses arising from use of the service.")
+            SettingsPrivacySection("16. Updates to This Agreement", "We may update this Agreement when Zyora's features, operations, or legal requirements change. The updated version will be made available in the app with a revised Last Updated date. Your continued use after an updated Agreement becomes effective means you accept the revised terms, to the extent permitted by applicable law. If you do not agree, stop using Zyora.")
+            SettingsPrivacySection("17. Applicable Law and Contact", "This Agreement is subject to applicable laws. Any mandatory consumer or other legal rights available to you remain unaffected. For questions, complaints, or support relating to this Agreement, contact zyoralive90@gmail.com. Application: Zyora Group Voice Chat. Minimum age: 18+.")
+            Spacer(Modifier.height(30.dp))
+        }
+        return
+    }
+
     // Delete Account Page Logic
     if (showDeleteAccount) {
         Box(
@@ -383,6 +431,8 @@ fun SettingsPage(
             
             // Options - Underscores removed, direct string used
             SettingsNavigationRow("Privacy Policy") { showPrivacyPolicy = true }
+            SettingsDividerLine()
+            SettingsNavigationRow("User Agreement") { showUserAgreement = true }
             SettingsDividerLine()
             SettingsNavigationRow("About Us") { showAbout = true }
             SettingsDividerLine()
