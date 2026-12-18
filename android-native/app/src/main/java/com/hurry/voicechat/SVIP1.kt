@@ -847,7 +847,7 @@ private fun ChromaKeySvipVideoPlayer(
                 setEGLContextClientVersion(2)
                 setEGLConfigChooser(8, 8, 8, 8, 16, 0)
                 holder.setFormat(PixelFormat.TRANSLUCENT)
-                setZOrderMediaOverlay(true)
+                setZOrderOnTop(false)
 
                 val renderer = SvipChromaKeyGlRenderer(
                     videoUrl = videoUrl,
