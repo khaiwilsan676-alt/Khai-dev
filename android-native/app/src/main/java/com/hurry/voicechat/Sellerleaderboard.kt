@@ -31,10 +31,12 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -787,7 +789,6 @@ private fun SellerPodiumSlot(
             modifier = Modifier
                 .width(IntrinsicSize.Max)
                 .widthIn(min = 88.dp)
-                
                 .background(blackFadeBrush),
             contentAlignment = Alignment.Center
         ) {
@@ -799,20 +800,28 @@ private fun SellerPodiumSlot(
                     .background(goldenFadeBorderBrush)
             )
             Column(
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 0.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 1.5.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(0.dp)
             ) {
                 Text(
                     text = displayName,
-                    color = Color(0xFFFFF8E7),
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Serif,
+                    style = TextStyle(
+                        color = Color(0xFFFFF8E7),
+                        fontSize = 11.sp,
+                        lineHeight = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Serif,
+                        platformStyle = PlatformTextStyle(includeFontPadding = false),
+                        lineHeightStyle = LineHeightStyle(
+                            alignment = LineHeightStyle.Alignment.Center,
+                            trim = LineHeightStyle.Trim.Both
+                        )
+                    ),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Center
                 )
-                Spacer(Modifier.height(0.dp))
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center
@@ -829,7 +838,13 @@ private fun SellerPodiumSlot(
                         style = TextStyle(
                             color = Color(0xFFFFE596),
                             fontSize = 12.sp,
+                            lineHeight = 13.sp,
                             fontWeight = FontWeight.Bold,
+                            platformStyle = PlatformTextStyle(includeFontPadding = false),
+                            lineHeightStyle = LineHeightStyle(
+                                alignment = LineHeightStyle.Alignment.Center,
+                                trim = LineHeightStyle.Trim.Both
+                            ),
                             shadow = Shadow(
                                 color = Color(0xE6000000),
                                 offset = Offset(0f, 1.5f),
@@ -1169,7 +1184,7 @@ fun SellerLeaderboard(onBack: () -> Unit = {}) {
                     BoxWithConstraints(
                         modifier = Modifier.matchParentSize()
                     ) {
-                        // TOP 1 (Center Trophy) - 10dp niche
+                        // TOP 1 (Center Trophy) - 4dp extra niche
                         SellerPodiumSlot(
                             entry = rows.getOrNull(0),
                             ringSize = 68.dp,
@@ -1177,11 +1192,11 @@ fun SellerLeaderboard(onBack: () -> Unit = {}) {
                                 .align(Alignment.TopCenter)
                                 .offset(
                                     x = 0.dp,
-                                    y = maxHeight * 0.295f + 4.dp
+                                    y = maxHeight * 0.295f + 8.dp
                                 )
                         )
 
-                        // TOP 2 (Mid-Left Trophy) - 15dp niche
+                        // TOP 2 (Mid-Left Trophy) - 8dp extra niche
                         SellerPodiumSlot(
                             entry = rows.getOrNull(1),
                             ringSize = 58.dp,
@@ -1189,11 +1204,11 @@ fun SellerLeaderboard(onBack: () -> Unit = {}) {
                                 .align(Alignment.TopCenter)
                                 .offset(
                                     x = maxWidth * (-0.325f),
-                                    y = maxHeight * 0.385f + 8.dp
+                                    y = maxHeight * 0.385f + 16.dp
                                 )
                         )
 
-                        // TOP 3 (Mid-Right Trophy) - 15dp niche
+                        // TOP 3 (Mid-Right Trophy) - 10dp extra niche
                         SellerPodiumSlot(
                             entry = rows.getOrNull(2),
                             ringSize = 58.dp,
@@ -1201,11 +1216,11 @@ fun SellerLeaderboard(onBack: () -> Unit = {}) {
                                 .align(Alignment.TopCenter)
                                 .offset(
                                     x = maxWidth * 0.335f,
-                                    y = maxHeight * 0.405f + 10.dp
+                                    y = maxHeight * 0.405f + 20.dp
                                 )
                         )
 
-                        // TOP 4 (Bottom-Left Trophy) - 15dp niche
+                        // TOP 4 (Bottom-Left Trophy) - 15dp extra niche
                         SellerPodiumSlot(
                             entry = rows.getOrNull(3),
                             ringSize = 54.dp,
@@ -1213,19 +1228,19 @@ fun SellerLeaderboard(onBack: () -> Unit = {}) {
                                 .align(Alignment.TopCenter)
                                 .offset(
                                     x = maxWidth * (-0.255f),
-                                    y = maxHeight * 0.625f + 15.dp
+                                    y = maxHeight * 0.625f + 30.dp
                                 )
                         )
 
-                        // TOP 5 (Bottom-Right Trophy) - 15dp niche
+                        // TOP 5 (Bottom-Right Trophy) - 2dp extra left + 17dp extra niche
                         SellerPodiumSlot(
                             entry = rows.getOrNull(4),
                             ringSize = 54.dp,
                             modifier = Modifier
                                 .align(Alignment.TopCenter)
                                 .offset(
-                                    x = maxWidth * 0.245f - 2.dp,
-                                    y = maxHeight * 0.650f + 17.dp
+                                    x = maxWidth * 0.245f - 4.dp,
+                                    y = maxHeight * 0.650f + 34.dp
                                 )
                         )
                     }
