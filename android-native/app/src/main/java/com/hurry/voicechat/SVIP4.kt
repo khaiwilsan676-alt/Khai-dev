@@ -173,10 +173,9 @@ fun SVIP4Page(
                             .width(168.dp)
                             .aspectRatio(videoAspectRatio.coerceIn(0.65f, 1.5f))
                     ) {
-                        Svip4ChromaKeySvipVideoPlayer(
-                            videoUrl = rememberSvipCachedMedia(SVIP4_RAW_BASE + "gemini_generated_video_a4506e2a~2.mp4", "svip4_gemini_generated_video_a4506e2a_2.mp4"),
-                            modifier = Modifier.fillMaxSize(),
-                            onAspectRatioReady = { videoAspectRatio = it }
+                        FamilyBlackKeyVideo(
+                            url = rememberSvipCachedMedia(SVIP4_RAW_BASE + "gemini_generated_video_a4506e2a~2.mp4", "svip4_gemini_generated_video_a4506e2a_2.mp4"),
+                            modifier = Modifier.fillMaxSize()
                         )
                     }
                 }
