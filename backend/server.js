@@ -4305,7 +4305,7 @@ io.on("connection", (socket) => {
             win: Number(topWinner.win) || 0,
             video: "gemini_generated_video_87dc00f7~2.mp4", timestamp: Date.now()
           };
-          await cacheRealtimeEvent("game-winning-banners", gameBanner);
+          void cacheRealtimeEvent("game-winning-banners", gameBanner);
           io.emit("zyora_game_big_win_notification", gameBanner);
         }
       }
@@ -5150,7 +5150,7 @@ io.on("connection", (socket) => {
       }
 
       // Redis is a short-lived realtime cache only; MongoDB remains the source of truth.
-      await cacheRealtimeEvent("gift-transfers", {
+      void cacheRealtimeEvent("gift-transfers", {
         id: eventId, roomId: room, senderId: sender,
         recipientIds: validRecipients, amount: value, diamondAmount,
         giftName: transferPayload.giftName, giftImage: transferPayload.giftImage,
@@ -5161,7 +5161,7 @@ io.on("connection", (socket) => {
         quantity: transferPayload.quantity, timestamp: transferPayload.timestamp
       });
       if (isLucky) {
-        await cacheRealtimeEvent("lucky-gift-results", {
+        void cacheRealtimeEvent("lucky-gift-results", {
           id: eventId, roomId: room, senderId: sender,
           giftName: transferPayload.giftName, amount: value,
           returnMultiplier: luckyReturnMultiplier, returnAmount: luckyReturnAmount,
@@ -5256,7 +5256,7 @@ io.on("connection", (socket) => {
           video: "gemini_generated_video_9da434d9~2.mp4",
           timestamp: transferPayload.timestamp
         };
-        await cacheRealtimeEvent("gift-notification-banners", luxuryBanner);
+        void cacheRealtimeEvent("gift-notification-banners", luxuryBanner);
         io.emit("zyora_luxury_gift_notification", luxuryBanner);
       }
       // Broadcast confirmed balances to every connected device for the sender and
