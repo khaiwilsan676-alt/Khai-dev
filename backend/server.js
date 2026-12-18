@@ -1720,7 +1720,38 @@ app.get("/api/users", async (req, res) => {
 
 
 // ==============================================================
- // Owner-controlled Seller Center visibility. Reuses the profile's existing coinSellerTag field.
+ // Canonical Seller Center status read used by the native Me page.
+// Keep this lookup aligned with the Owner Panel activation endpoint below.
+app.get("/api/seller-center/status", async (req, res) => {
+  try {
+    if (!db) return res.status(503).json({ success: false, error: "User service unavailable" });
+    const uid = String(req.query.uid || "").trim();
+    const accountId = String(req.query.accountId || "").trim();
+    if (!uid && !accountId) return res.status(400).json({ success: false, error: "User ID required" });
+    const identifiers = [];
+    if (uid) identifiers.push({ uid }, { id: uid }, { appLongId: uid });
+    if (accountId) {
+      identifiers.push(
+        { accountId }, { accountNumber: accountId }, { displayAccountNumber: accountId },
+        { displayUserNumber: accountId }, { "Account Number": accountId }, { "Account ID": accountId }
+      );
+      if (/^\\d+$/.test(accountId)) {
+        const numeric = Number(accountId);
+        identifiers.push({ accountId: numeric }, { accountNumber: numeric }, { displayUserNumber: numeric });
+      }
+    }
+    const user = await db.collection("users").findOne({ $or: identifiers });
+    if (!user) return res.status(404).json({ success: false, error: "User not found" });
+    const active = Boolean(user.coinSellerTag || user.coinSeller || user.sellerTag);
+    res.set("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
+    return res.json({ success: true, active });
+  } catch (error) {
+    console.error("GET /api/seller-center/status error:", error);
+    return res.status(500).json({ success: false, error: "Could not fetch Seller Center status" });
+  }
+});
+
+// Owner-controlled Seller Center visibility. Reuses the profile's existing coinSellerTag field.
 app.get("/api/owner/seller-center", async (req, res) => {
   try {
     if (!db) return res.status(503).json({ error: "User service unavailable" });
