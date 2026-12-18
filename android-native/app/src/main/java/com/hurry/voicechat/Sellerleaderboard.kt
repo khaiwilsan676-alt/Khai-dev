@@ -1478,6 +1478,31 @@ fun SellerLeaderboard(onBack: () -> Unit = {}) {
                             textAlign = TextAlign.Start,
                             modifier = Modifier.fillMaxWidth()
                         )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text(
+                            text = "Seller Rewards (from Total Selling Coins)",
+                            color = Color(0xFFFFE39A),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Spacer(modifier = Modifier.height(7.dp))
+                        listOf(
+                            "Top 1 — 1%",
+                            "Top 2 — 0.70%",
+                            "Top 3 — 0.50%",
+                            "Top 4 — 0.30%",
+                            "Top 5–10 — 0.20%"
+                        ).forEach { reward ->
+                            Text(
+                                text = reward,
+                                color = Color.White.copy(alpha = 0.95f),
+                                fontSize = 12.sp,
+                                lineHeight = 18.sp,
+                                textAlign = TextAlign.Start,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
                         Spacer(modifier = Modifier.height(18.dp))
                         Box(
                             modifier = Modifier
