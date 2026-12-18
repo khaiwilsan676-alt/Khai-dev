@@ -1230,7 +1230,7 @@ fun SellerLeaderboard(onBack: () -> Unit = {}) {
         }
     }
 
-    val listCardCount = (rows.size - 5).coerceAtLeast(0)
+    val listCardCount = 2
 
     Box(
         Modifier
@@ -1264,14 +1264,8 @@ fun SellerLeaderboard(onBack: () -> Unit = {}) {
                     BoxWithConstraints(
                         modifier = Modifier.matchParentSize()
                     ) {
-                        if (rows.isEmpty()) {
-                            SellerPodiumSlot(
-                                entry = null,
-                                ringSize = 68.dp,
-                                modifier = Modifier.align(Alignment.TopCenter)
-                                    .offset(y = maxHeight * 0.295f + 8.dp)
-                            )
-                        } else {
+                        // Keep all five podium slots visible. Real seller data replaces
+                        // each default slot as soon as that rank has a qualifying seller.
                         // Top 5 sellers positioned directly over their respective trophies.
                         // TOP 1 (Center Trophy) - 4dp extra niche
                         SellerPodiumSlot(
@@ -1332,7 +1326,6 @@ fun SellerLeaderboard(onBack: () -> Unit = {}) {
                                     y = maxHeight * 0.650f + 34.dp
                                 )
                         )
-                        }
                     }
 
                     Row(
