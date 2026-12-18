@@ -236,7 +236,10 @@ app.post("/api/owner/verify", (req, res) => {
 const accountDeletionIdentityFields = ["uid", "id", "appLongId", "accountId", "accountNumber", "displayUserNumber"];
 app.post("/api/account-deletion-requests", async (req, res) => {
   try {
-    if (!db) return res.status(503).json({ error: "Account service is temporarily unavailable. Please try again later." });
+    // A public request can arrive before the background document-store
+    // connection has completed. Initialize it on demand during that window.
+    if (!db) await connectGitHubDatabase();
+    if (!db) return res.status(503).json({ error: "Account request service is not connected yet. Please try again shortly." });
     const accountId = String(req.body?.accountId || "").trim();
     const email = normalizeEmail(req.body?.email);
     const reason = String(req.body?.reason || "").trim().slice(0, 500);
