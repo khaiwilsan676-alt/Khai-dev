@@ -1147,6 +1147,27 @@ app.get("/api/rooms", async (req, res) => {
   try {
     const roomId = req.query.roomId;
 
+    // Owner Panel is the only client allowed to receive room passwords.
+    // Read this view directly from the same MongoDB collection used by room saves.
+    if (String(req.query.ownerPanel || "") === "true") {
+      const authorization = String(req.headers.authorization || "");
+      const ownerToken = authorization.startsWith("Bearer ") ? authorization.slice(7).trim() : "";
+      if (!verifyOwnerPanelToken(ownerToken)) {
+        return res.status(401).json({ error: "Owner session expired." });
+      }
+      const ownerRoomDb = await connectMediaMongo();
+      if (!ownerRoomDb) {
+        return res.status(503).json({ error: "MongoDB room storage is not connected" });
+      }
+      const ownerRooms = await ownerRoomDb.collection("rooms")
+        .find({})
+        .sort({ updatedAt: -1, createdAt: -1 })
+        .limit(500)
+        .toArray();
+      res.set("Cache-Control", "no-store");
+      return res.json({ rooms: ownerRooms, serverTime: Date.now() });
+    }
+
     // Keep existing room cards usable during a temporary GitHub storage outage.
     // Redis is only a stale-read fallback here; GitHub storage remains the source of truth.
     if (!db) {
