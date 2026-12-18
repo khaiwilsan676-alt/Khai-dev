@@ -776,11 +776,12 @@ internal fun NativeChatBubbleMessage(
             // Preserve the original room chat bubble background and opacity.
             Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = .40f)))
         }
+        // Keep the Store artwork and its message content in one measured bubble.
+        // The previous wrapContentWidth + clipToBounds chain could measure long text
+        // wider than the visible artwork and then cut the glyphs at the inner edge.
+        // A real max-width constraint makes Compose wrap text before drawing it.
         Box(
-            Modifier
-                .widthIn(max = 216.dp)
-                .wrapContentWidth(Alignment.Start, unbounded = false)
-                .clipToBounds()
+            Modifier.widthIn(max = 216.dp)
         ) {
             content()
         }
