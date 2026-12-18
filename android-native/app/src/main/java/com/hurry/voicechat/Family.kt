@@ -1146,20 +1146,24 @@ internal fun SvipGreenKeyVideo(
     onAspectRatioReady: (Float) -> Unit = {}
 ) {
     val context = LocalContext.current
+    val mediaUri = remember(url) {
+        if (url.startsWith("/")) android.net.Uri.fromFile(java.io.File(url)) else android.net.Uri.parse(url)
+    }
     val player = remember(url) {
-        ExoPlayer.Builder(context).build().apply {
-            setMediaItem(MediaItem.fromUri(url))
+        ExoPlayer.Builder(context.applicationContext).build().apply {
+            setMediaItem(MediaItem.fromUri(mediaUri))
             repeatMode = Player.REPEAT_MODE_ONE
             volume = 0f
             playWhenReady = true
             prepare()
+            play()
         }
     }
     val renderer = remember(url, player) {
         BlackKeyVideoRenderer(
             onVideoSurfaceReady = { surface ->
                 player.setVideoSurface(surface)
-                player.play()
+                if (!player.isPlaying) player.play()
             },
             onVideoSurfaceDestroyed = {
                 runCatching { player.setVideoSurface(null) }
