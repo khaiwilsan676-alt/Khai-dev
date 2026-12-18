@@ -335,12 +335,18 @@ fun RoomCupSheet(roomId:String,userId:String,userName:String,userImage:String,on
             
             if (selectedOnline) {
                 val visibleUsers = remember(roomUsers,roomOwnerId) { roomUsers.filter { it.accountId.isNotBlank() }.distinctBy { it.accountId }.sortedWith(compareBy<ActiveUserNative> { if(it.accountId==roomOwnerId) 0 else 1 }.thenBy { it.name.lowercase() }) }
-                var resolvedUsers by remember(roomId) { mutableStateOf(emptyList<ActiveUserNative>()) }
+                // Keep one resolved profile per account for the lifetime of this Room Cup sheet.
+                // The roster emits every 2.5s; do not repeat profile requests for existing users.
+                val resolvedById = remember(roomId) { mutableStateMapOf<String, ActiveUserNative>() }
+                var lookupStarted by remember(roomId) { mutableStateOf<Set<String>>(emptySet()) }
                 LaunchedEffect(roomId, visibleUsers) {
+                    val pendingUsers = visibleUsers.filter { it.accountId !in lookupStarted }
+                    if (pendingUsers.isEmpty()) return@LaunchedEffect
+                    lookupStarted = lookupStarted + pendingUsers.map { it.accountId }
                     val resolved = withContext(Dispatchers.IO) {
                         val limiter = kotlinx.coroutines.sync.Semaphore(4)
                         kotlinx.coroutines.coroutineScope {
-                            visibleUsers.map { user ->
+                            pendingUsers.map { user ->
                                 async {
                                     limiter.withPermit {
                                         fun valid(value: String): String = value.trim().takeIf {
@@ -352,8 +358,8 @@ fun RoomCupSheet(roomId:String,userId:String,userName:String,userImage:String,on
                                             uid = user.accountId,
                                             accountId = user.accountId
                                         )
-                                        // Resolve only the profile fields displayed in this row.
-                                        // Level is intentionally not fetched or displayed in Online Users.
+                                        // One profile lookup per user per sheet; retain the result
+                                        // even when a field is genuinely absent on the profile.
                                         val needsProfile = valid(user.name).isBlank() ||
                                             valid(user.image).isBlank() || valid(user.gender).isBlank() ||
                                             valid(user.country).isBlank()
@@ -411,9 +417,17 @@ fun RoomCupSheet(roomId:String,userId:String,userName:String,userImage:String,on
                             }.map { it.await() }
                         }
                     }
-                    resolvedUsers = resolved
+                    resolved.forEach { resolvedById[it.accountId] = it }
                 }
-                val displayUsers = resolvedUsers.takeIf { it.isNotEmpty() } ?: visibleUsers
+                val displayUsers = visibleUsers.map { incoming ->
+                    val cached = resolvedById[incoming.accountId]
+                    if (cached == null) incoming else cached.copy(
+                        name = cached.name.ifBlank { incoming.name },
+                        image = cached.image.ifBlank { incoming.image },
+                        gender = cached.gender.ifBlank { incoming.gender },
+                        country = cached.country.ifBlank { incoming.country }
+                    )
+                }
                 LazyColumn(Modifier.weight(1f).fillMaxWidth(),contentPadding=PaddingValues(horizontal=12.dp,vertical=8.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
                     itemsIndexed(displayUsers,key={_,u->u.accountId}) { _,u ->
                         Row(Modifier.fillMaxWidth().clickable { onOpenProfile(u) }.padding(horizontal=4.dp),verticalAlignment=Alignment.CenterVertically) {
