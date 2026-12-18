@@ -4978,7 +4978,7 @@ private object NativeRoomMessageProfileRefresh {
             ) {
                 Box(
                     Modifier
-                        .widthIn(max = 236.dp)
+                        .widthIn(max = 212.dp)
                         .padding(horizontal = 2.dp, vertical = 8.dp),
                     contentAlignment = Alignment.Center
                 ) {
