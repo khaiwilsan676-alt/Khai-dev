@@ -1284,7 +1284,7 @@ fun SellerLeaderboard(onBack: () -> Unit = {}) {
                                 .align(Alignment.TopCenter)
                                 .offset(
                                     x = 0.dp,
-                                    y = maxHeight * 0.295f + 8.dp
+                                    y = maxHeight * 0.295f + 12.dp
                                 )
                         )
 
@@ -1295,8 +1295,8 @@ fun SellerLeaderboard(onBack: () -> Unit = {}) {
                             modifier = Modifier
                                 .align(Alignment.TopCenter)
                                 .offset(
-                                    x = maxWidth * (-0.325f),
-                                    y = maxHeight * 0.385f + 16.dp
+                                    x = maxWidth * (-0.325f) + 2.dp,
+                                    y = maxHeight * 0.385f + 22.dp
                                 )
                         )
 
@@ -1308,7 +1308,7 @@ fun SellerLeaderboard(onBack: () -> Unit = {}) {
                                 .align(Alignment.TopCenter)
                                 .offset(
                                     x = maxWidth * 0.335f,
-                                    y = maxHeight * 0.405f + 20.dp
+                                    y = maxHeight * 0.405f + 27.dp
                                 )
                         )
 
@@ -1319,7 +1319,7 @@ fun SellerLeaderboard(onBack: () -> Unit = {}) {
                             modifier = Modifier
                                 .align(Alignment.TopCenter)
                                 .offset(
-                                    x = maxWidth * (-0.255f),
+                                    x = maxWidth * (-0.255f) + 2.dp,
                                     y = maxHeight * 0.625f + 30.dp
                                 )
                         )
