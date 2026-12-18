@@ -232,6 +232,97 @@ app.post("/api/owner/verify", (req, res) => {
   return res.json({ ok: true });
 });
 
+
+const accountDeletionIdentityFields = ["uid", "id", "appLongId", "accountId", "accountNumber", "displayUserNumber"];
+app.post("/api/account-deletion-requests", async (req, res) => {
+  try {
+    if (!db) return res.status(503).json({ error: "Account service is temporarily unavailable. Please try again later." });
+    const accountId = String(req.body?.accountId || "").trim();
+    const email = normalizeEmail(req.body?.email);
+    const reason = String(req.body?.reason || "").trim().slice(0, 500);
+    if (!accountId || accountId.length > 128 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
+      return res.status(400).json({ error: "Enter a valid Zyora account ID and registered email address." });
+    }
+    const requests = db.collection("accountDeletionRequests");
+    const existing = await requests.findOne({ accountId, email, status: "pending" });
+    if (existing) return res.json({ success: true, requestId: String(existing._id), alreadySubmitted: true });
+    const now = Date.now();
+    const record = {
+      accountId, email, reason, status: "pending",
+      createdAt: now, eligibleAt: now + 7 * 24 * 60 * 60 * 1000,
+      source: "public_delete_account_page"
+    };
+    const saved = await requests.insertOne(record);
+    return res.status(201).json({ success: true, requestId: String(saved.insertedId), eligibleAt: record.eligibleAt });
+  } catch (error) {
+    console.error("POST /api/account-deletion-requests error:", error);
+    return res.status(500).json({ error: "Could not submit the deletion request." });
+  }
+});
+
+app.post("/api/owner/account-deletions/list", async (req, res) => {
+  try {
+    if (!verifyOwnerPanelToken(req.body?.token)) return res.status(401).json({ error: "Owner session expired." });
+    if (!db) return res.status(503).json({ error: "Database is unavailable." });
+    const requests = await db.collection("accountDeletionRequests").find({}).sort({ createdAt: -1 }).limit(500).toArray();
+    return res.json({ success: true, requests });
+  } catch (error) {
+    console.error("Owner account deletion list error:", error);
+    return res.status(500).json({ error: "Could not load account deletion requests." });
+  }
+});
+
+app.post("/api/owner/account-deletions/action", async (req, res) => {
+  try {
+    if (!verifyOwnerPanelToken(req.body?.token)) return res.status(401).json({ error: "Owner session expired." });
+    if (!db) return res.status(503).json({ error: "Database is unavailable." });
+    const requestId = String(req.body?.requestId || "").trim();
+    const action = String(req.body?.action || "").trim();
+    if (!requestId || !["delete", "reject"].includes(action)) return res.status(400).json({ error: "Invalid request action." });
+    const requests = db.collection("accountDeletionRequests");
+    const request = await requests.findOne({ _id: requestId });
+    if (!request) return res.status(404).json({ error: "Deletion request not found." });
+    if (request.status !== "pending") return res.status(409).json({ error: "This request has already been processed." });
+    const now = Date.now();
+    if (action === "reject") {
+      await requests.updateOne({ _id: requestId }, { $set: { status: "rejected", resolvedAt: now } });
+      return res.json({ success: true, status: "rejected" });
+    }
+    if (Number(request.eligibleAt || 0) > now) {
+      return res.status(409).json({ error: "The 7-day recovery period has not ended yet." });
+    }
+    const accountId = String(request.accountId || "");
+    const email = normalizeEmail(request.email);
+    const idMatches = accountDeletionIdentityFields.map((field) => ({ [field]: accountId }));
+    const emailMatches = [{ email }, { gmail: email }, { emailAddress: email }, { Email: email }];
+    const user = await db.collection("users").findOne({ $and: [{ $or: idMatches }, { $or: emailMatches }] });
+    if (!user) return res.status(404).json({ error: "No account matched both this account ID and registered email. Request was left pending." });
+    const deletedUser = await db.collection("users").deleteOne({ _id: user._id });
+    if (!deletedUser.deletedCount) return res.status(409).json({ error: "Account record changed before deletion. Refresh and retry." });
+    let deletedProfileMedia = 0;
+    try {
+      const mongo = mediaDb || await connectMediaMongo();
+      if (mongo) {
+        const ownerIds = [...new Set([accountId, String(user.uid || ""), String(user.id || ""), String(user.appLongId || "")].filter(Boolean))];
+        const mediaResult = await mongo.collection("profileMedia").deleteMany({ ownerId: { $in: ownerIds } });
+        deletedProfileMedia = Number(mediaResult.deletedCount || 0);
+      }
+    } catch (mediaError) {
+      console.error("Account deletion profile media cleanup error:", mediaError);
+    }
+    await requests.updateOne({ _id: requestId }, { $set: {
+      status: "deleted",
+      resolvedAt: now,
+      deletedAccountId: accountId,
+      deletedProfileMedia
+    } });
+    return res.json({ success: true, status: "deleted", deletedUserRecord: true, deletedProfileMedia });
+  } catch (error) {
+    console.error("Owner account deletion action error:", error);
+    return res.status(500).json({ error: "Could not process the account deletion request." });
+  }
+});
+
 // Verify Firebase ID tokens issued to the Android app without trusting client-supplied
 // identity fields. The accepted project IDs are explicit and can be overridden on Render.
 let firebaseSigningKeys = null;
