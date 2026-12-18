@@ -4312,7 +4312,9 @@ io.on("connection", (socket) => {
 
       memoryRoundWinners[gameName] = { round, winners };
       if (redis) {
-        await redis.set(redisKey, JSON.stringify(winners), { ex: 172800 });
+        const serializedWinners = JSON.stringify(winners);
+        await redis.set(redisKey, serializedWinners, { ex: 172800 });
+        await redis.set(`game:winners:latest:${gameName}`, JSON.stringify({ round, winners }), { ex: 172800 });
       }
       const publicWinners = winners.map(({ userKey: _key, ...winner }) => winner);
       io.emit(`${gameName}_top_winners`, publicWinners);
