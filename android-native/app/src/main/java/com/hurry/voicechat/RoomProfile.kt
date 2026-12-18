@@ -175,19 +175,30 @@ fun RoomProfile(
     LaunchedEffect(roomProfileIdentity, roomLevelRefreshSignal) {
         if (roomProfileIdentity.isNotBlank()) {
             val profile = withContext(Dispatchers.IO) {
-                runCatching {
-                    ProfilePersistence.loadLevelProfile(
-                        TargetUser(
-                            id = user.id.orEmpty().ifBlank { roomProfileIdentity },
-                            uid = user.uid.orEmpty().ifBlank { roomProfileIdentity },
-                            name = user.name,
-                            accountId = roomProfileIdentity,
-                            displayAccountNumber = roomProfileIdentity,
-                            photo = user.image,
-                            image = user.image
-                        )
-                    )
-                }.getOrNull()
+                val target = TargetUser(
+                    id = user.id.orEmpty().ifBlank { roomProfileIdentity },
+                    uid = user.uid.orEmpty().ifBlank { roomProfileIdentity },
+                    name = user.name,
+                    accountId = roomProfileIdentity,
+                    displayAccountNumber = roomProfileIdentity,
+                    photo = user.image,
+                    image = user.image
+                )
+                // Level endpoint is optimized for level data and may not carry the
+                // owner-controlled Seller Center flags. Merge the canonical /api/users
+                // snapshot so Room Profile reads the same MongoDB seller state as
+                // Public Profile instead of relying on the RoomUser constructor.
+                val levelSnapshot = runCatching { ProfilePersistence.loadLevelProfile(target) }.getOrNull()
+                val canonicalUser = runCatching { ProfilePersistence.load(target) }.getOrNull()
+                if (levelSnapshot == null && canonicalUser == null) null else {
+                    val merged = org.json.JSONObject((levelSnapshot ?: canonicalUser!!).toString())
+                    canonicalUser?.let { canonical ->
+                        listOf("coinSellerTag", "coinSeller", "sellerTag").forEach { key ->
+                            if (canonical.has(key)) merged.put(key, canonical.opt(key))
+                        }
+                    }
+                    merged
+                }
             }
             if (profile != null) {
                 // Profile endpoints may return tag flags at the root or inside
