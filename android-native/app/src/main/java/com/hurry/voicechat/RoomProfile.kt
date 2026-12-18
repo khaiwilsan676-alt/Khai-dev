@@ -190,8 +190,33 @@ fun RoomProfile(
                 }.getOrNull()
             }
             if (profile != null) {
-                loadedProfile = profile
-                roomProfileLevel = zyoraPublicLevel(profile)
+                // Profile endpoints may return tag flags at the root or inside
+                // user/profile/data. Flatten those shapes so Room Profile uses
+                // the same seller/tag state as Public Profile.
+                val normalized = org.json.JSONObject(profile.toString())
+                listOf("user", "profile", "data").forEach { key ->
+                    val nested = normalized.optJSONObject(key)
+                    if (nested != null) {
+                        nested.keys().forEach { field ->
+                            if (!normalized.has(field) || normalized.isNull(field)) {
+                                normalized.put(field, nested.opt(field))
+                            }
+                        }
+                    }
+                }
+                listOf(
+                    "officialHeadTag", "officialTag", "adminTag", "serviceTag",
+                    "csTag", "hostTag", "isHost", "coinSellerTag", "coinSeller",
+                    "sellerTag", "vipTag", "premiumTag"
+                ).forEach { key ->
+                    if (normalized.has(key)) {
+                        val enabled = normalized.opt(key)
+                        normalized.put(key, enabled == true || enabled?.toString() == "1" ||
+                            enabled?.toString().equals("true", ignoreCase = true))
+                    }
+                }
+                loadedProfile = normalized
+                roomProfileLevel = zyoraPublicLevel(normalized)
             }
         }
     }
@@ -791,7 +816,20 @@ fun RoomProfile(
                         modifier = Modifier
                             .align(Alignment.TopCenter)
                             .size(88.dp)
-                            .clickable { onOpenPublicProfile(user.copy(name = displayName, image = displayProfileImage, country = displayCountry, coinSellerTag = coinSellerTag || user.coinSellerTag == true || loadedProfile?.optBoolean("coinSellerTag", false) == true || loadedProfile?.optBoolean("coinSeller", false) == true || loadedProfile?.optBoolean("sellerTag", false) == true)) }
+                            .clickable {
+                                onOpenPublicProfile(user.copy(
+                                    name = displayName,
+                                    image = displayProfileImage,
+                                    country = displayCountry,
+                                    officialHeadTag = officialHeadTag,
+                                    officialTag = officialTag,
+                                    adminTag = adminTag,
+                                    serviceTag = serviceTag,
+                                    coinSellerTag = coinSellerTag,
+                                    vipTag = vipTag,
+                                    premiumTag = premiumTag
+                                ))
+                            }
                     ) {
                         FallbackAsyncImage(
                             model = displayProfileImage,
