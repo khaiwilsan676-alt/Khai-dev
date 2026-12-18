@@ -173,9 +173,10 @@ fun SVIP3Page(
                             .width(168.dp)
                             .aspectRatio(videoAspectRatio.coerceIn(0.65f, 1.5f))
                     ) {
-                        FamilyBlackKeyVideo(
-                            url = rememberSvipCachedMedia(SVIP3_RAW_BASE + "VID_20261210_090145_743_bsl.mp4", "svip3_VID_20261210_090145_743_bsl.mp4"),
-                            modifier = Modifier.fillMaxSize()
+                        Svip3ChromaKeySvipVideoPlayer(
+                            videoUrl = rememberSvipCachedMedia(SVIP3_RAW_BASE + "VID_20261210_090145_743_bsl.mp4", "svip3_VID_20261210_090145_743_bsl.mp4"),
+                            modifier = Modifier.fillMaxSize(),
+                            onAspectRatioReady = { videoAspectRatio = it }
                         )
                     }
                 }
@@ -847,7 +848,7 @@ private fun Svip3ChromaKeySvipVideoPlayer(
                 setEGLContextClientVersion(2)
                 setEGLConfigChooser(8, 8, 8, 8, 16, 0)
                 holder.setFormat(PixelFormat.TRANSLUCENT)
-                setZOrderOnTop(false)
+                setZOrderMediaOverlay(true)
 
                 val renderer = Svip3ChromaKeyGlRenderer(
                     videoUrl = videoUrl,
