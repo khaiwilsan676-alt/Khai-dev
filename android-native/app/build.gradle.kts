@@ -15,7 +15,7 @@ android {
         // Google Play automatic protection requires Android 7.0 (API 24) or newer.
         minSdk = 24
         targetSdk = 36
-        versionCode = 3137
+        versionCode = 3138
         versionName = "1.5.0"
 
         // The Google Services plugin normally generates this resource from
