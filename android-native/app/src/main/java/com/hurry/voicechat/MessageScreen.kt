@@ -598,6 +598,24 @@ fun MessageScreen(onChat: (String, String, String) -> Unit, embeddedSheet: Boole
     // Keep a reference so peers hydrated after the initial socket handshake can
     // receive their first presence query without forcing a socket reconnect.
     var inboxPresenceSocket by remember(currentUserId) { mutableStateOf<Socket?>(null) }
+    // The socket can connect before local conversations finish hydrating. Re-query
+    // when the peer list changes so those users do not remain stuck with unknown
+    // or stale online/room status until the next reconnect.
+    LaunchedEffect(chats.map { it.uid }) {
+        val activeSocket = inboxPresenceSocket
+        if (activeSocket?.connected() == true) {
+            chats.asSequence()
+                .map { it.uid }
+                .filter { it.isNotBlank() && !it.startsWith("hurry_") }
+                .distinct()
+                .forEach { peerId ->
+                    activeSocket.emit("check_presence", peerId)
+                    activeSocket.emit("user_room_status_request",
+                        JSONObject().put("userId", peerId).put("accountId", peerId))
+                }
+        }
+    }
+
     DisposableEffect(currentUserId) {
         if (currentUserId.isBlank()) return@DisposableEffect onDispose { }
         val presenceSocket = IO.socket(SocketIOConfig.BASE_URL, IO.Options().apply {
@@ -1037,24 +1055,6 @@ fun NativeChatScreen(
             blockPopupText = ""
         }
     }
-    // The socket can connect before local conversations finish hydrating. Re-query
-    // when the peer list changes so those users do not remain stuck with unknown
-    // or stale online/room status until the next reconnect.
-    LaunchedEffect(chats.map { it.uid }) {
-        val activeSocket = inboxPresenceSocket
-        if (activeSocket?.connected() == true) {
-            chats.asSequence()
-                .map { it.uid }
-                .filter { it.isNotBlank() && !it.startsWith("hurry_") }
-                .distinct()
-                .forEach { peerId ->
-                    activeSocket.emit("check_presence", peerId)
-                    activeSocket.emit("user_room_status_request",
-                        JSONObject().put("userId", peerId).put("accountId", peerId))
-                }
-        }
-    }
-
     // Scam banner hide/show
     var showScamBanner by remember { mutableStateOf(true) }
     
