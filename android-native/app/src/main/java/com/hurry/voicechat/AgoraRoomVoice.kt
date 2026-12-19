@@ -3,7 +3,12 @@ package com.hurry.voicechat
 import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import io.agora.rtc2.ChannelMediaOptions
 import io.agora.rtc2.Constants
 import io.agora.rtc2.IRtcEngineEventHandler
@@ -13,10 +18,17 @@ import io.agora.rtc2.RtcEngineConfig
 import io.socket.client.Ack
 import io.socket.client.Socket
 import org.json.JSONObject
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Agora transports room microphone audio. Socket.IO is used only to request a
  * short-lived, seat-authorized RTC token; the audio itself never traverses it.
+ *
+ * Keep one Agora engine for the complete room session. Seat/mute changes update
+ * the channel role with a fresh server-authorized token instead of destroying
+ * and recreating the engine, which caused avoidable audio gaps for every seat
+ * state transition. The socket connect listener also covers rooms whose socket
+ * connects after this composable first enters composition.
  */
 @Composable
 fun AgoraRoomVoice(
@@ -26,103 +38,176 @@ fun AgoraRoomVoice(
     canPublish: Boolean,
     onSpeakingChanged: (Boolean) -> Unit = {}
 ) {
+    val latestCanPublish = rememberUpdatedState(canPublish)
     val latestSpeakingChanged = rememberUpdatedState(onSpeakingChanged)
-    DisposableEffect(context, roomId, roomSocket, canPublish) {
-        if (roomSocket == null || !roomSocket.connected() || roomId.isBlank()) {
+    var refreshAgoraRole by remember(context, roomId, roomSocket) {
+        mutableStateOf<(() -> Unit)?>(null)
+    }
+
+    // Seat occupancy and mute state can change while the room remains open.
+    // Sync the role on those changes without restarting the Agora engine.
+    LaunchedEffect(canPublish, roomSocket, roomId) {
+        refreshAgoraRole?.invoke()
+    }
+
+    DisposableEffect(context, roomId, roomSocket) {
+        if (roomSocket == null || roomId.isBlank()) {
             latestSpeakingChanged.value(false)
             return@DisposableEffect onDispose { }
         }
 
+        val alive = AtomicBoolean(true)
+        val tokenRequestPending = AtomicBoolean(false)
         var engine: RtcEngine? = null
-        var joined = false
-        val alive = java.util.concurrent.atomic.AtomicBoolean(true)
+        var channelJoined = false
+        var joinedAsPublisher: Boolean? = null
+        lateinit var requestTokenAndSync: () -> Unit
+
         val eventHandler = object : IRtcEngineEventHandler() {
             override fun onJoinChannelSuccess(channel: String?, uid: Int, elapsed: Int) {
-                joined = true
+                channelJoined = true
                 latestSpeakingChanged.value(false)
             }
+
+            override fun onLeaveChannel(stats: IRtcEngineEventHandler.RtcStats?) {
+                channelJoined = false
+                latestSpeakingChanged.value(false)
+            }
+
             override fun onAudioVolumeIndication(
                 speakers: Array<out AudioVolumeInfo>?,
                 totalVolume: Int
             ) {
                 val localVolume = speakers?.firstOrNull { it.uid == 0 }?.volume ?: 0
-                val speaking = canPublish && localVolume > 5
+                val speaking = latestCanPublish.value && localVolume > 5
                 latestSpeakingChanged.value(speaking)
                 if (roomSocket.connected()) {
-                    roomSocket.emit("room_voice_activity", JSONObject()
-                        .put("roomId", roomId)
-                        .put("speaking", speaking))
+                    roomSocket.emit(
+                        "room_voice_activity",
+                        JSONObject().put("roomId", roomId).put("speaking", speaking)
+                    )
                 }
             }
+
             override fun onConnectionLost() {
                 latestSpeakingChanged.value(false)
             }
+
             override fun onRequestToken() {
-                if (!roomSocket.connected()) return
-                roomSocket.emit("room_agora_token", JSONObject().put("roomId", roomId), Ack { args ->
-                    val renewed = args.firstOrNull() as? JSONObject ?: return@Ack
-                    val newToken = renewed.optString("token")
-                    if (renewed.optBoolean("ok") && newToken.isNotBlank()) {
-                        runCatching { engine?.renewToken(newToken) }
-                    }
-                })
+                requestTokenAndSync()
             }
+
             override fun onTokenPrivilegeWillExpire(token: String?) {
-                onRequestToken()
+                requestTokenAndSync()
             }
+
             override fun onError(err: Int) {
                 latestSpeakingChanged.value(false)
             }
         }
 
-        roomSocket.emit("room_agora_token", JSONObject().put("roomId", roomId), Ack { args ->
-            if (!alive.get()) return@Ack
-            val payload = args.firstOrNull() as? JSONObject ?: return@Ack
-            if (!payload.optBoolean("ok")) return@Ack
-            val appId = payload.optString("appId")
-            val channel = payload.optString("channelName")
-            val token = payload.optString("token")
-            val uid = payload.optInt("uid")
-            val serverCanPublish = payload.optBoolean("canPublish")
-            if (appId.isBlank() || channel.isBlank() || token.isBlank() || uid <= 0) return@Ack
-
-            try {
-                val config = RtcEngineConfig().apply {
-                    mContext = context.applicationContext
-                    mAppId = appId
-                    mEventHandler = eventHandler
-                }
-                val created = RtcEngine.create(config)
-                engine = created
-                created.enableAudio()
-                created.enableAudioVolumeIndication(200, 3, true)
-                created.setAudioProfile(Constants.AUDIO_PROFILE_SPEECH_STANDARD, Constants.AUDIO_SCENARIO_CHATROOM)
-                val options = ChannelMediaOptions().apply {
-                    channelProfile = Constants.CHANNEL_PROFILE_COMMUNICATION
-                    clientRoleType = if (serverCanPublish && canPublish) {
-                        Constants.CLIENT_ROLE_BROADCASTER
-                    } else {
-                        Constants.CLIENT_ROLE_AUDIENCE
-                    }
-                    publishMicrophoneTrack = serverCanPublish && canPublish
-                    autoSubscribeAudio = true
-                    autoSubscribeVideo = false
-                }
-                created.joinChannel(token, channel, uid, options)
-            } catch (_: Throwable) {
-                latestSpeakingChanged.value(false)
-                runCatching { engine?.leaveChannel() }
-                runCatching { RtcEngine.destroy() }
-                engine = null
+        requestTokenAndSync = {
+            if (!alive.get() || !roomSocket.connected() ||
+                !tokenRequestPending.compareAndSet(false, true)
+            ) {
+                return
             }
-        })
+            roomSocket.emit(
+                "room_agora_token",
+                JSONObject().put("roomId", roomId),
+                Ack { args ->
+                    try {
+                        if (!alive.get()) return@Ack
+                        val payload = args.firstOrNull() as? JSONObject ?: return@Ack
+                        if (!payload.optBoolean("ok")) return@Ack
+                        val appId = payload.optString("appId")
+                        val channel = payload.optString("channelName")
+                        val token = payload.optString("token")
+                        val uid = payload.optInt("uid")
+                        val serverCanPublish = payload.optBoolean("canPublish")
+                        if (appId.isBlank() || channel.isBlank() || token.isBlank() || uid <= 0) return@Ack
+
+                        val shouldPublish = serverCanPublish && latestCanPublish.value
+                        val roleChanged = joinedAsPublisher != null && joinedAsPublisher != shouldPublish
+                        var activeEngine = engine
+
+                        if (activeEngine == null) {
+                            val config = RtcEngineConfig().apply {
+                                mContext = context.applicationContext
+                                mAppId = appId
+                                mEventHandler = eventHandler
+                            }
+                            activeEngine = RtcEngine.create(config)
+                            engine = activeEngine
+                            activeEngine.enableAudio()
+                            activeEngine.enableAudioVolumeIndication(200, 3, true)
+                            activeEngine.setAudioProfile(
+                                Constants.AUDIO_PROFILE_SPEECH_STANDARD,
+                                Constants.AUDIO_SCENARIO_CHATROOM
+                            )
+                        }
+
+                        // Agora channel tokens encode publisher/subscriber privilege.
+                        // Rejoin only when that privilege changes; normal room updates
+                        // and token refreshes keep the active audio engine untouched.
+                        if (roleChanged && channelJoined) {
+                            activeEngine.leaveChannel()
+                            channelJoined = false
+                        }
+
+                        if (!channelJoined || roleChanged || joinedAsPublisher == null) {
+                            val options = ChannelMediaOptions().apply {
+                                channelProfile = Constants.CHANNEL_PROFILE_COMMUNICATION
+                                clientRoleType = if (shouldPublish) {
+                                    Constants.CLIENT_ROLE_BROADCASTER
+                                } else {
+                                    Constants.CLIENT_ROLE_AUDIENCE
+                                }
+                                publishMicrophoneTrack = shouldPublish
+                                autoSubscribeAudio = true
+                                autoSubscribeVideo = false
+                            }
+                            val result = activeEngine.joinChannel(token, channel, uid, options)
+                            if (result == 0) {
+                                joinedAsPublisher = shouldPublish
+                            } else {
+                                latestSpeakingChanged.value(false)
+                            }
+                        } else {
+                            activeEngine.renewToken(token)
+                        }
+                    } catch (_: Throwable) {
+                        latestSpeakingChanged.value(false)
+                        if (engine == null) {
+                            runCatching { RtcEngine.destroy() }
+                        }
+                    } finally {
+                        tokenRequestPending.set(false)
+                    }
+                }
+            )
+        }
+
+        val connectListener = io.socket.emitter.Emitter.Listener {
+            requestTokenAndSync()
+        }
+        roomSocket.on(Socket.EVENT_CONNECT, connectListener)
+        refreshAgoraRole = { requestTokenAndSync() }
+
+        // Do not abandon Agora setup if the room socket is still connecting.
+        // Its connect listener above will request the token as soon as it is ready.
+        if (roomSocket.connected()) requestTokenAndSync()
 
         onDispose {
             alive.set(false)
+            refreshAgoraRole = null
+            roomSocket.off(Socket.EVENT_CONNECT, connectListener)
             latestSpeakingChanged.value(false)
-            if (joined) runCatching { engine?.leaveChannel() }
-            runCatching { RtcEngine.destroy() }
+            if (channelJoined) runCatching { engine?.leaveChannel() }
             engine = null
+            channelJoined = false
+            joinedAsPublisher = null
+            runCatching { RtcEngine.destroy() }
         }
     }
 }
