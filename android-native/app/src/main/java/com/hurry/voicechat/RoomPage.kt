@@ -364,7 +364,6 @@ fun RoomPage(
         val walletPrefs = appContext.getSharedPreferences("zyora_wallet_cache", android.content.Context.MODE_PRIVATE)
         val latestCachedBalance = walletPrefs.getLong("balance_$canonicalWalletUserId", -1L)
         if (latestCachedBalance >= 0L) roomWalletBalance = latestCachedBalance
-        if (!showGift && latestCachedBalance > 0L) return@LaunchedEffect
         val requestGeneration = roomWalletEventGeneration.get()
 
         val serverBalance = withContext(Dispatchers.IO) {
@@ -380,7 +379,17 @@ fun RoomPage(
                 }
                 try {
                     if (conn.responseCode !in 200..299) error("Wallet unavailable")
-                    JSONObject(conn.inputStream.bufferedReader().use { it.readText() }).optLong("balance", 0L).coerceAtLeast(0L)
+                    val payload = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+                    if (!payload.has("balance") || payload.isNull("balance")) {
+                        error("Wallet response did not include a balance")
+                    }
+                    val parsedBalance = when (val value = payload.opt("balance")) {
+                        is Number -> value.toLong()
+                        is String -> value.toLongOrNull() ?: error("Wallet response contained an invalid balance")
+                        else -> error("Wallet response contained an invalid balance")
+                    }
+                    if (parsedBalance < 0L) error("Wallet response contained a negative balance")
+                    parsedBalance
                 } finally { conn.disconnect() }
             }.getOrNull()
         }
