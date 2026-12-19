@@ -2536,22 +2536,37 @@ app.put("/api/owner/users/wallet", async (req, res) => {
     const uid = String(req.body?.uid || req.body?.id || "").trim();
     const coins = Number(req.body?.coins);
     const diamonds = Number(req.body?.diamonds);
+    const level = Number(req.body?.level);
     if (!uid) return res.status(400).json({ error: "Missing user UID" });
-    if (!Number.isSafeInteger(coins) || coins < 0 || !Number.isSafeInteger(diamonds) || diamonds < 0) {
-      return res.status(400).json({ error: "Coins and Diamonds must be non-negative whole numbers" });
+    if (!Number.isSafeInteger(coins) || coins < 0 || !Number.isSafeInteger(diamonds) || diamonds < 0 ||
+        !Number.isSafeInteger(level) || level < 0 || level > 100) {
+      return res.status(400).json({ error: "Coins and Diamonds must be non-negative whole numbers; Level must be 0–100" });
     }
     const user = await ensureWalletUser(uid);
     const updatedAt = Date.now();
-    const result = await db.collection("users").updateOne(
-      { _id: user._id }, { $set: { coins, diamonds, walletUpdatedAt: updatedAt, updatedAt } }
-    );
+    // Manual Owner level changes must also update the EXP fields used by room/profile
+    // level derivation; otherwise an older high EXP value immediately overrides level.
+    const levelExp = zyoraLevelExpStartAtLevel(level);
+    const set = {
+      coins, diamonds, level, userLevel: level, lv: level,
+      levelExp, exp: levelExp,
+      "profile.level": level, "profile.userLevel": level, "profile.lv": level,
+      "profile.levelExp": levelExp, "profile.exp": levelExp,
+      "userData.level": level, "userData.userLevel": level, "userData.lv": level,
+      "userData.levelExp": levelExp, "userData.exp": levelExp,
+      "stats.level": level, "stats.userLevel": level, "stats.lv": level,
+      "stats.levelExp": levelExp, "stats.exp": levelExp,
+      walletUpdatedAt: updatedAt, levelUpdatedAt: updatedAt, updatedAt
+    };
+    const result = await db.collection("users").updateOne({ _id: user._id }, { $set: set });
     if (!result.matchedCount) return res.status(404).json({ error: "User not found" });
     await cacheWalletBalance(uid, coins, updatedAt);
     const updated = await db.collection("users").findOne({ _id: user._id });
-    const aliases = [...new Set([uid, updated?.uid, updated?.id, updated?.appLongId, updated?.accountId, updated?.accountNumber]
+    const aliases = [...new Set([uid, updated?.uid, updated?.id, updated?.appLongId, updated?.userId, updated?.accountId, updated?.accountNumber, updated?.displayUserNumber]
       .map(value => String(value || "").trim()).filter(Boolean))];
     io.emit("wallet_updated", { userId: uid, aliases, coins, diamonds, balance: coins, walletUpdatedAt: updatedAt });
-    return res.json({ success: true, user: { uid: String(updated?.uid || uid), coins, diamonds, walletUpdatedAt: updatedAt } });
+    io.emit("level_exp_updated", { userId: uid, accountId: String(updated?.accountId || uid), aliases, level, levelExp, timestamp: updatedAt });
+    return res.json({ success: true, user: { uid: String(updated?.uid || uid), coins, diamonds, level, levelExp, walletUpdatedAt: updatedAt, levelUpdatedAt: updatedAt } });
   } catch (error) {
     console.error("PUT /api/owner/users/wallet error:", error);
     return res.status(500).json({ error: "Could not update user wallet" });
