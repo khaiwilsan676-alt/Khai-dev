@@ -1,9 +1,5 @@
 package com.hurry.voicechat
 
-internal object ZyoraStartupSplashState {
-    var homeReady by androidx.compose.runtime.mutableStateOf(false)
-}
-
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -89,6 +85,10 @@ import io.socket.client.Socket
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+
+internal object ZyoraStartupSplashState {
+    var homeReady by androidx.compose.runtime.mutableStateOf(false)
+}
 
 class MainActivity : ComponentActivity() {
     private fun captureInviteIntent(sourceIntent: Intent?) {
