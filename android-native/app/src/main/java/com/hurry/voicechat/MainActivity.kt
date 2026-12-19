@@ -470,6 +470,7 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
         }
     }
     var roomAccessCheckInProgress by remember { mutableStateOf(false) }
+    var roomEntryLoading by remember { mutableStateOf(false) }
     var roomAccessPromptRoom by remember { mutableStateOf<HurryRoom?>(null) }
     var roomAccessPassword by remember { mutableStateOf("") }
     var roomAccessError by remember { mutableStateOf(false) }
@@ -481,7 +482,9 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
         // Verify owner-block and kick status before mounting RoomPage. This prevents
         // even a brief room flash for users who are not allowed to enter.
         roomAccessCheckInProgress = true
+        roomEntryLoading = true
         roomCreateScope.launch {
+          try {
             val access = withContext(Dispatchers.IO) {
                 // Render's free instance can be asleep on the first room entry.
                 // Retry one transient connection failure instead of immediately showing
@@ -514,7 +517,6 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
                 }
                 result
             }
-            roomAccessCheckInProgress = false
             // A live kick may arrive while this asynchronous join check is still in flight.
             // Never let its late HTTP response replace the Got it acknowledgement with
             // the compact restriction popup.
@@ -559,6 +561,10 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
             RecentRoomHistory.record(context, joiningAccountId, room)
             if (roomSession?.id != room.id) roomSession = room
             openedRoom = room
+          } finally {
+            roomAccessCheckInProgress = false
+            roomEntryLoading = false
+          }
         }
     }
     fun tryOpenRoomById(targetRoomId: String) {
@@ -723,6 +729,7 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
 
     HurryTheme {
         Box(Modifier.fillMaxSize().navigationBarsPadding()) {
+            if (roomEntryLoading) BlueDotsLoadingOverlay()
             if (roomSession != null) {
                 Box(if (openedRoom != null) Modifier.fillMaxSize() else Modifier.size(1.dp).alpha(0f)) {
                     key(roomSession!!.id) {
