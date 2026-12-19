@@ -642,7 +642,7 @@ fun HomeScreen(
     val dailyTopThreeAvatars = NativeLeaderboardAvatarCache.avatars
     LaunchedEffect(selectedTab, rooms, filteredRooms, dailyTopThreeAvatars["honour"], dailyTopThreeAvatars["charm"], dailyTopThreeAvatars["room"]) {
         if (selectedTab != HurryTab.HOME) return@LaunchedEffect
-        val roomDataReady = rooms != null && NativeRoomMemoryCache.liveRoomCounts.isNotEmpty() && filteredRooms.size >= minOf(6, filteredRooms.size).coerceAtLeast(1)
+        val roomDataReady = rooms != null && NativeRoomMemoryCache.liveRoomCounts.isNotEmpty() && filteredRooms.size >= 6
         val leaderboardDataReady = listOf("honour", "charm", "room").all { category ->
             dailyTopThreeAvatars[category]?.size == 3 && dailyTopThreeAvatars[category].orEmpty().all { it.isNotBlank() }
         }
