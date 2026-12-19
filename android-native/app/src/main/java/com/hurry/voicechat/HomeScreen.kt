@@ -640,6 +640,14 @@ fun HomeScreen(
         }
     }
     val dailyTopThreeAvatars = NativeLeaderboardAvatarCache.avatars
+    LaunchedEffect(selectedTab, rooms, filteredRooms, dailyTopThreeAvatars["honour"], dailyTopThreeAvatars["charm"], dailyTopThreeAvatars["room"]) {
+        if (selectedTab != HurryTab.HOME) return@LaunchedEffect
+        val roomDataReady = rooms != null && NativeRoomMemoryCache.liveRoomCounts.isNotEmpty() && filteredRooms.size >= minOf(6, filteredRooms.size).coerceAtLeast(1)
+        val leaderboardDataReady = listOf("honour", "charm", "room").all { category ->
+            dailyTopThreeAvatars[category]?.size == 3 && dailyTopThreeAvatars[category].orEmpty().all { it.isNotBlank() }
+        }
+        if (roomDataReady && leaderboardDataReady) ZyoraStartupSplashState.homeReady = true
+    }
     LaunchedEffect(selectedTab) {
         if (selectedTab != HurryTab.HOME) return@LaunchedEffect
         // Start all three leaderboard avatar requests immediately after the first frame.
