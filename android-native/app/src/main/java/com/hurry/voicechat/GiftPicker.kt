@@ -32,6 +32,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -758,46 +760,25 @@ fun GiftPicker(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 Box {
-                                    if (showMultipliers) {
-                                        Layout(
-                                            content = {
-                                                Surface(
-                                                    color = Color(0xFF0C1418),
-                                                    shape = RoundedCornerShape(12.dp),
-                                                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.15f)),
-                                                    shadowElevation = 8.dp,
-                                                    modifier = Modifier.width(50.dp)
-                                                ) {
-                                                    Column(Modifier.padding(0.dp)) {
-                                                        multipliers.forEach { m ->
-                                                            val active = selectedMultiplier == m
-                                                            Box(
-                                                                Modifier
-                                                                    .fillMaxWidth()
-                                                                    .background(Color.Transparent)
-                                                                    .clickable {
-                                                                        selectedMultiplier = m
-                                                                        showMultipliers = false
-                                                                    }
-                                                                    .padding(vertical = 4.dp),
-                                                                contentAlignment = Alignment.Center,
-                                                            ) {
-                                                                Text(
-                                                                    text = m,
-                                                                    color = if (active) Color.White else Color(0xFFD1D5DB),
-                                                                    fontSize = 10.sp,
-                                                                    fontWeight = FontWeight.Medium,
-                                                                )
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        ) { measurables, constraints ->
-                                            val placeable = measurables.first().measure(constraints)
-                                            layout(0, 0) {
-                                                placeable.place(0, -placeable.height - 15)
-                                            }
+                                    DropdownMenu(
+                                        expanded = showMultipliers,
+                                        onDismissRequest = { showMultipliers = false },
+                                    ) {
+                                        multipliers.forEach { m ->
+                                            DropdownMenuItem(
+                                                text = {
+                                                    Text(
+                                                        text = m,
+                                                        color = if (selectedMultiplier == m) Color.White else Color(0xFFD1D5DB),
+                                                        fontSize = 10.sp,
+                                                        fontWeight = FontWeight.Medium,
+                                                    )
+                                                },
+                                                onClick = {
+                                                    selectedMultiplier = m
+                                                    showMultipliers = false
+                                                },
+                                            )
                                         }
                                     }
 
