@@ -49,9 +49,47 @@ private const val ROOM_VOICE_FRAME_BYTES = 640 // 20 ms, mono, 16-bit PCM
 private const val ROOM_MUSIC_SAMPLE_RATE = 16000
 private const val ROOM_MUSIC_FRAME_BYTES = 640 // 20 ms, mono, 16-bit PCM
 
-/** Room-only live audio relay over Zyora's existing authenticated room Socket.IO connection. */
+/** Room audio facade: Agora RTC microphone plus the existing Socket.IO music relay. */
 @Composable
 fun JitsiRoomAudio(
+    roomId: String,
+    userName: String,
+    localAccountId: String = "",
+    canSpeak: Boolean,
+    canShareMusic: Boolean = canSpeak,
+    playbackVoiceEnabled: Boolean = true,
+    roomSocket: Socket?,
+    musicUri: String? = null,
+    musicPlaying: Boolean = false,
+    onSpeakingChanged: (Boolean) -> Unit = {},
+    onMusicActivityChanged: (String, Boolean) -> Unit = { _, _ -> }
+) {
+    val context = LocalContext.current
+    AgoraRoomVoice(
+        context = context,
+        roomId = roomId,
+        roomSocket = roomSocket,
+        canPublish = canSpeak,
+        onSpeakingChanged = onSpeakingChanged
+    )
+    // Preserve the existing music relay; disable its legacy microphone path.
+    JitsiRoomMusicAudio(
+        roomId = roomId,
+        userName = userName,
+        localAccountId = localAccountId,
+        canSpeak = false,
+        canShareMusic = canShareMusic,
+        playbackVoiceEnabled = playbackVoiceEnabled,
+        roomSocket = roomSocket,
+        musicUri = musicUri,
+        musicPlaying = musicPlaying,
+        onSpeakingChanged = {},
+        onMusicActivityChanged = onMusicActivityChanged
+    )
+}
+
+@Composable
+private fun JitsiRoomMusicAudio(
     roomId: String,
     userName: String,
     localAccountId: String = "",
@@ -654,8 +692,6 @@ fun JitsiRoomAudio(
             musicActivityHandler.postDelayed(timeout, 600L)
         }
         roomSocket.on("room_moderation_mute", moderationMuteListener)
-        roomSocket.on("room_voice_permission", permissionListener)
-        roomSocket.on("room_voice_chunk", voiceChunkListener)
         roomSocket.on("room_music_chunk", musicChunkListener)
         roomSocket.on("room_music_chunk", musicActivityListener)
         val disconnectListener = Emitter.Listener {
