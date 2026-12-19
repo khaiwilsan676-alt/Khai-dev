@@ -30,7 +30,7 @@ fun AgoraRoomVoice(
     onSpeakingChanged: (Boolean) -> Unit = {}
 ) {
     val latestSpeakingChanged = rememberUpdatedState(onSpeakingChanged)
-    DisposableEffect(context, roomId, roomSocket, canPublish) {
+    DisposableEffect(context, roomId, roomSocket, canPublish, canPublishMusic) {
         if (roomSocket == null || !roomSocket.connected() || roomId.isBlank()) {
             latestSpeakingChanged.value(false)
             return@DisposableEffect onDispose { }
@@ -43,6 +43,7 @@ fun AgoraRoomVoice(
         val eventHandler = object : IRtcEngineEventHandler() {
             override fun onJoinChannelSuccess(channel: String?, uid: Int, elapsed: Int) {
                 joined = true
+                onAgoraAudioTrackReady(engine, customMusicTrackId)
                 latestSpeakingChanged.value(false)
             }
             override fun onAudioVolumeIndication(
@@ -88,6 +89,7 @@ fun AgoraRoomVoice(
             val token = payload.optString("token")
             val uid = payload.optInt("uid")
             val serverCanPublish = payload.optBoolean("canPublish")
+            val serverCanPublishMic = payload.optBoolean("canPublishMic")
             if (appId.isBlank() || channel.isBlank() || token.isBlank() || uid <= 0) return@Ack
 
             try {
@@ -101,13 +103,12 @@ fun AgoraRoomVoice(
                 created.enableAudio()
                 val musicTrackConfig = AudioTrackConfig().apply { enableLocalPlayback = false }
                 customMusicTrackId = created.createCustomAudioTrack(Constants.AudioTrackType.AUDIO_TRACK_MIXABLE, musicTrackConfig)
-                onAgoraAudioTrackReady(created, customMusicTrackId)
                 created.enableAudioVolumeIndication(200, 3, true)
                 created.setAudioProfile(Constants.AUDIO_PROFILE_SPEECH_STANDARD, Constants.AUDIO_SCENARIO_CHATROOM)
                 val options = ChannelMediaOptions().apply {
                     channelProfile = Constants.CHANNEL_PROFILE_COMMUNICATION
                     clientRoleType = if (serverCanPublish) Constants.CLIENT_ROLE_BROADCASTER else Constants.CLIENT_ROLE_AUDIENCE
-                    publishMicrophoneTrack = serverCanPublish && canPublish
+                    publishMicrophoneTrack = serverCanPublishMic && canPublish
                     publishCustomAudioTrack = serverCanPublish && canPublishMusic
                     publishCustomAudioTrackId = customMusicTrackId
                     autoSubscribeAudio = true
