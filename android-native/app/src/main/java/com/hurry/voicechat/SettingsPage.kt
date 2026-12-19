@@ -47,12 +47,14 @@ fun SettingsPage(
     var showLogoutConfirmDialog by remember { mutableStateOf(false) }
     var logoutRequested by remember { mutableStateOf(false) }
 
-    // Let the confirmation Dialog finish its dismiss transition before the authenticated
-    // navigation tree is removed. Removing the Dialog and the whole Compose root in the
-    // same click frame can race Compose animation teardown during logout.
+    // Let the confirmation Dialog fully detach before the authenticated screen tree
+    // is removed. Wait for the dismissal window and two completed Compose frames so
+    // pending layout/draw callbacks cannot target a detached LayoutNode during logout.
     LaunchedEffect(logoutRequested) {
         if (logoutRequested) {
-            kotlinx.coroutines.delay(180)
+            kotlinx.coroutines.delay(500)
+            withFrameNanos { }
+            withFrameNanos { }
             onLogout()
         }
     }
