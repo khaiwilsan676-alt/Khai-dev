@@ -983,7 +983,10 @@ fun HomeScreen(
                                     Modifier.fillMaxWidth().height(180.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    CircularProgressIndicator(color = Color(0xFF2563EB), strokeWidth = 2.dp)
+                                    ZyoraLoadingCard(
+                                        loading = true,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
                                 }
                             }
                         } else if (filteredRooms.isEmpty()) {
