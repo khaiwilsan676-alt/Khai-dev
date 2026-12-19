@@ -1565,12 +1565,15 @@ fun NativeChatScreen(
                     .build()
             )
             player.setDataSource(path)
+            player.setVolume(1.0f, 1.0f)
+            player.setOnPreparedListener { prepared -> prepared.setVolume(1.0f, 1.0f) }
             player.setOnCompletionListener {
                 it.release()
                 if (voicePlayer === it) voicePlayer = null
                 resetVoiceAudioRoute()
             }
             player.prepare()
+            player.setVolume(1.0f, 1.0f)
             player.start()
         }.onFailure {
             runCatching { voicePlayer?.release() }

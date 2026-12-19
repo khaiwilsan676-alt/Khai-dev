@@ -35,6 +35,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import io.socket.client.Socket
+import io.agora.rtc2.RtcEngine
 import io.socket.emitter.Emitter
 import org.json.JSONObject
 import java.util.concurrent.ArrayBlockingQueue
@@ -49,7 +50,7 @@ private const val ROOM_VOICE_FRAME_BYTES = 640 // 20 ms, mono, 16-bit PCM
 private const val ROOM_MUSIC_SAMPLE_RATE = 16000
 private const val ROOM_MUSIC_FRAME_BYTES = 640 // 20 ms, mono, 16-bit PCM
 
-/** Room audio facade: Agora RTC microphone plus the existing Socket.IO music relay. */
+/** Room audio facade: Agora RTC carries microphone and shared room music. */
 @Composable
 fun JitsiRoomAudio(
     roomId: String,
@@ -65,14 +66,18 @@ fun JitsiRoomAudio(
     onMusicActivityChanged: (String, Boolean) -> Unit = { _, _ -> }
 ) {
     val context = LocalContext.current
+    var agoraMusicEngine by remember(roomId) { mutableStateOf<RtcEngine?>(null) }
+    var agoraMusicTrackId by remember(roomId) { mutableStateOf(-1) }
     AgoraRoomVoice(
         context = context,
         roomId = roomId,
         roomSocket = roomSocket,
         canPublish = canSpeak,
+        canPublishMusic = canShareMusic,
+        onAgoraAudioTrackReady = { engine, trackId -> agoraMusicEngine = engine; agoraMusicTrackId = trackId },
         onSpeakingChanged = onSpeakingChanged
     )
-    // Preserve the existing music relay; disable its legacy microphone path.
+    // Keep music controls, but publish decoded music through Agora only.
     JitsiRoomMusicAudio(
         roomId = roomId,
         userName = userName,
@@ -83,6 +88,8 @@ fun JitsiRoomAudio(
         roomSocket = roomSocket,
         musicUri = musicUri,
         musicPlaying = musicPlaying,
+        agoraEngine = agoraMusicEngine,
+        agoraMusicTrackId = agoraMusicTrackId,
         onSpeakingChanged = {},
         onMusicActivityChanged = onMusicActivityChanged
     )
@@ -99,6 +106,8 @@ private fun JitsiRoomMusicAudio(
     roomSocket: Socket?,
     musicUri: String? = null,
     musicPlaying: Boolean = false,
+    agoraEngine: RtcEngine?,
+    agoraMusicTrackId: Int,
     onSpeakingChanged: (Boolean) -> Unit = {},
     onMusicActivityChanged: (String, Boolean) -> Unit = { _, _ -> }
 ) {
@@ -121,7 +130,7 @@ private fun JitsiRoomMusicAudio(
         }
     }
 
-    DisposableEffect(context, roomId, roomSocket, hasMicPermission) {
+    DisposableEffect(context, roomId, roomSocket, hasMicPermission, agoraEngine, agoraMusicTrackId) {
         if (roomSocket == null) return@DisposableEffect onDispose { }
         // Room playback is media audio, not a phone call. Do not force SCO or
         // the built-in speaker: those communication routes bypass classic A2DP
@@ -199,12 +208,12 @@ private fun JitsiRoomMusicAudio(
         }
 
         fun startMusicRelay(uri: String) {
-            if (!alive.get() || !latestCanShareMusic || !roomSocket.connected() || uri.isBlank() || musicRelayRunning.get()) return
+            if (!alive.get() || !latestCanShareMusic || agoraEngine == null || agoraMusicTrackId < 0 || uri.isBlank() || musicRelayRunning.get()) return
             musicRelayRunning.set(true)
             activeMusicUri = uri
             musicRelayThread = thread(name = "ZyoraRoomMusicRelay", isDaemon = true) {
                 try {
-                    relayDecodedMusic(context, uri, roomSocket, roomId, musicRelayRunning)
+                    relayDecodedMusic(context, uri, agoraEngine, agoraMusicTrackId, musicRelayRunning)
                 } finally {
                     // Mark a track finished only after natural completion. A socket
                     // reconnect, pause, or route interruption cancels the relay and
@@ -692,8 +701,6 @@ private fun JitsiRoomMusicAudio(
             musicActivityHandler.postDelayed(timeout, 600L)
         }
         roomSocket.on("room_moderation_mute", moderationMuteListener)
-        roomSocket.on("room_music_chunk", musicChunkListener)
-        roomSocket.on("room_music_chunk", musicActivityListener)
         val disconnectListener = Emitter.Listener {
             clearMusicPublisherActivity()
             voiceAllowed.set(false)
@@ -853,8 +860,8 @@ private fun JitsiRoomMusicAudio(
 private fun relayDecodedMusic(
     context: Context,
     uri: String,
-    socket: Socket,
-    roomId: String,
+    agoraEngine: RtcEngine,
+    agoraTrackId: Int,
     running: AtomicBoolean
 ) {
     val extractor = MediaExtractor()
@@ -944,8 +951,8 @@ private fun relayDecodedMusic(
                         packet[packetSize++] = ((cleanSample shr 8) and 0xFF).toByte()
                         resamplePosition += step
                         if (packetSize == packet.size) {
-                            if (socket.connected() && running.get()) {
-                                socket.emit("room_music_chunk", JSONObject().put("roomId", roomId), packet.copyOf())
+                            if (running.get()) {
+                                agoraEngine.pushExternalAudioFrame(packet.copyOf(), android.os.SystemClock.elapsedRealtime(), ROOM_MUSIC_SAMPLE_RATE, 1, io.agora.rtc2.Constants.BytesPerSample.TWO_BYTES_PER_SAMPLE, agoraTrackId)
                             }
                             nextFrameAt += 20_000_000L
                             val waitNanos = nextFrameAt - System.nanoTime()
