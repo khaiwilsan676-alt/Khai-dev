@@ -19,6 +19,7 @@ import io.socket.client.Ack
 import io.socket.client.Socket
 import org.json.JSONObject
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Agora transports room microphone audio. Socket.IO is used only to request a
@@ -58,19 +59,19 @@ fun AgoraRoomVoice(
 
         val alive = AtomicBoolean(true)
         val tokenRequestPending = AtomicBoolean(false)
-        var engine: RtcEngine? = null
-        var channelJoined = false
-        var joinedAsPublisher: Boolean? = null
+        val engine = AtomicReference<RtcEngine?>(null)
+        val channelJoined = AtomicBoolean(false)
+        val joinedAsPublisher = AtomicReference<Boolean?>(null)
         lateinit var requestTokenAndSync: () -> Unit
 
         val eventHandler = object : IRtcEngineEventHandler() {
             override fun onJoinChannelSuccess(channel: String?, uid: Int, elapsed: Int) {
-                channelJoined = true
+                channelJoined.set(true)
                 latestSpeakingChanged.value(false)
             }
 
             override fun onLeaveChannel(stats: IRtcEngineEventHandler.RtcStats?) {
-                channelJoined = false
+                channelJoined.set(false)
                 latestSpeakingChanged.value(false)
             }
 
@@ -128,8 +129,9 @@ fun AgoraRoomVoice(
                         if (appId.isBlank() || channel.isBlank() || token.isBlank() || uid <= 0) return@Ack
 
                         val shouldPublish = serverCanPublish && latestCanPublish.value
-                        val roleChanged = joinedAsPublisher != null && joinedAsPublisher != shouldPublish
-                        val activeEngine = engine
+                        val previousRole = joinedAsPublisher.get()
+                        val roleChanged = previousRole != null && previousRole != shouldPublish
+                        var activeEngine = engine.get()
 
                         if (activeEngine == null) {
                             val config = RtcEngineConfig().apply {
@@ -138,7 +140,7 @@ fun AgoraRoomVoice(
                                 mEventHandler = eventHandler
                             }
                             activeEngine = RtcEngine.create(config)
-                            engine = activeEngine
+                            engine.set(activeEngine)
                             activeEngine.enableAudio()
                             activeEngine.enableAudioVolumeIndication(200, 3, true)
                             activeEngine.setAudioProfile(
@@ -159,10 +161,10 @@ fun AgoraRoomVoice(
                             autoSubscribeVideo = false
                         }
 
-                        if (!channelJoined || joinedAsPublisher == null) {
+                        if (!channelJoined.get() || previousRole == null) {
                             val result = activeEngine.joinChannel(token, channel, uid, options)
                             if (result == 0) {
-                                joinedAsPublisher = shouldPublish
+                                joinedAsPublisher.set(shouldPublish)
                             } else {
                                 latestSpeakingChanged.value(false)
                             }
@@ -178,7 +180,7 @@ fun AgoraRoomVoice(
                                 )
                                 val optionsResult = activeEngine.updateChannelMediaOptions(options)
                                 if (roleResult == 0 && optionsResult == 0) {
-                                    joinedAsPublisher = shouldPublish
+                                    joinedAsPublisher.set(shouldPublish)
                                 } else {
                                     latestSpeakingChanged.value(false)
                                 }
@@ -186,7 +188,7 @@ fun AgoraRoomVoice(
                         }
                     } catch (_: Throwable) {
                         latestSpeakingChanged.value(false)
-                        if (engine == null) {
+                        if (engine.get() == null) {
                             runCatching { RtcEngine.destroy() }
                         }
                     } finally {
@@ -211,10 +213,10 @@ fun AgoraRoomVoice(
             refreshAgoraRole = null
             roomSocket.off(Socket.EVENT_CONNECT, connectListener)
             latestSpeakingChanged.value(false)
-            if (channelJoined) runCatching { engine?.leaveChannel() }
-            engine = null
-            channelJoined = false
-            joinedAsPublisher = null
+            if (channelJoined.get()) runCatching { engine.get()?.leaveChannel() }
+            engine.getAndSet(null)
+            channelJoined.set(false)
+            joinedAsPublisher.set(null)
             runCatching { RtcEngine.destroy() }
         }
     }
