@@ -106,11 +106,11 @@ fun AgoraRoomVoice(
             }
         }
 
-        requestTokenAndSync = {
+        requestTokenAndSync = request@{
             if (!alive.get() || !roomSocket.connected() ||
                 !tokenRequestPending.compareAndSet(false, true)
             ) {
-                return
+                return@request
             }
             roomSocket.emit(
                 "room_agora_token",
@@ -129,7 +129,7 @@ fun AgoraRoomVoice(
 
                         val shouldPublish = serverCanPublish && latestCanPublish.value
                         val roleChanged = joinedAsPublisher != null && joinedAsPublisher != shouldPublish
-                        var activeEngine = engine
+                        val activeEngine = engine
 
                         if (activeEngine == null) {
                             val config = RtcEngineConfig().apply {
@@ -147,26 +147,19 @@ fun AgoraRoomVoice(
                             )
                         }
 
-                        // Agora channel tokens encode publisher/subscriber privilege.
-                        // Rejoin only when that privilege changes; normal room updates
-                        // and token refreshes keep the active audio engine untouched.
-                        if (roleChanged && channelJoined) {
-                            activeEngine.leaveChannel()
-                            channelJoined = false
+                        val options = ChannelMediaOptions().apply {
+                            channelProfile = Constants.CHANNEL_PROFILE_COMMUNICATION
+                            clientRoleType = if (shouldPublish) {
+                                Constants.CLIENT_ROLE_BROADCASTER
+                            } else {
+                                Constants.CLIENT_ROLE_AUDIENCE
+                            }
+                            publishMicrophoneTrack = shouldPublish
+                            autoSubscribeAudio = true
+                            autoSubscribeVideo = false
                         }
 
-                        if (!channelJoined || roleChanged || joinedAsPublisher == null) {
-                            val options = ChannelMediaOptions().apply {
-                                channelProfile = Constants.CHANNEL_PROFILE_COMMUNICATION
-                                clientRoleType = if (shouldPublish) {
-                                    Constants.CLIENT_ROLE_BROADCASTER
-                                } else {
-                                    Constants.CLIENT_ROLE_AUDIENCE
-                                }
-                                publishMicrophoneTrack = shouldPublish
-                                autoSubscribeAudio = true
-                                autoSubscribeVideo = false
-                            }
+                        if (!channelJoined || joinedAsPublisher == null) {
                             val result = activeEngine.joinChannel(token, channel, uid, options)
                             if (result == 0) {
                                 joinedAsPublisher = shouldPublish
@@ -174,7 +167,22 @@ fun AgoraRoomVoice(
                                 latestSpeakingChanged.value(false)
                             }
                         } else {
+                            // Keep the existing RTC channel and remote subscriptions alive.
+                            // A fresh server token plus a role/media-options update avoids
+                            // a leave/join audio gap whenever a user takes or leaves a seat.
                             activeEngine.renewToken(token)
+                            if (roleChanged) {
+                                val roleResult = activeEngine.setClientRole(
+                                    if (shouldPublish) Constants.CLIENT_ROLE_BROADCASTER
+                                    else Constants.CLIENT_ROLE_AUDIENCE
+                                )
+                                val optionsResult = activeEngine.updateChannelMediaOptions(options)
+                                if (roleResult == 0 && optionsResult == 0) {
+                                    joinedAsPublisher = shouldPublish
+                                } else {
+                                    latestSpeakingChanged.value(false)
+                                }
+                            }
                         }
                     } catch (_: Throwable) {
                         latestSpeakingChanged.value(false)
