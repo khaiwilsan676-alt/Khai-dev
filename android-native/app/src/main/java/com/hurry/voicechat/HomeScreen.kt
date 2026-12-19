@@ -753,7 +753,7 @@ fun HomeScreen(
 
     // Append the next six cards when the user approaches the end of the current batch.
     LaunchedEffect(listState, filteredRooms.size, visibleRoomCount) {
-        kotlinx.coroutines.flow.snapshotFlow {
+        androidx.compose.runtime.snapshotFlow {
             val layout = listState.layoutInfo
             val lastVisible = layout.visibleItemsInfo.lastOrNull()?.index ?: 0
             lastVisible to layout.totalItemsCount
