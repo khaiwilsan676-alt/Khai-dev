@@ -1,6 +1,8 @@
 package com.hurry.voicechat
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -20,6 +22,7 @@ import io.socket.client.Socket
 import org.json.JSONObject
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Agora transports room microphone audio. Socket.IO is used only to request a
@@ -59,10 +62,19 @@ fun AgoraRoomVoice(
 
         val alive = AtomicBoolean(true)
         val tokenRequestPending = AtomicBoolean(false)
+        val retryAttempts = AtomicInteger(0)
+        val retryHandler = Handler(Looper.getMainLooper())
         val engine = AtomicReference<RtcEngine?>(null)
         val channelJoined = AtomicBoolean(false)
         val joinedAsPublisher = AtomicReference<Boolean?>(null)
         lateinit var requestTokenAndSync: () -> Unit
+        fun scheduleTokenRetry() {
+            if (!alive.get() || !roomSocket.connected()) return
+            val attempt = retryAttempts.incrementAndGet()
+            if (attempt > 8) return
+            val delayMs = (500L shl (attempt - 1).coerceAtMost(3)).coerceAtMost(4000L)
+            retryHandler.postDelayed({ requestTokenAndSync() }, delayMs)
+        }
 
         val eventHandler = object : IRtcEngineEventHandler() {
             override fun onJoinChannelSuccess(channel: String?, uid: Int, elapsed: Int) {
@@ -119,14 +131,21 @@ fun AgoraRoomVoice(
                 Ack { args ->
                     try {
                         if (!alive.get()) return@Ack
-                        val payload = args.firstOrNull() as? JSONObject ?: return@Ack
-                        if (!payload.optBoolean("ok")) return@Ack
+                        val payload = args.firstOrNull() as? JSONObject
+                        if (payload == null || !payload.optBoolean("ok")) {
+                            scheduleTokenRetry()
+                            return@Ack
+                        }
+                        retryAttempts.set(0)
                         val appId = payload.optString("appId")
                         val channel = payload.optString("channelName")
                         val token = payload.optString("token")
                         val uid = payload.optInt("uid")
                         val serverCanPublish = payload.optBoolean("canPublish")
-                        if (appId.isBlank() || channel.isBlank() || token.isBlank() || uid <= 0) return@Ack
+                        if (appId.isBlank() || channel.isBlank() || token.isBlank() || uid <= 0) {
+                            scheduleTokenRetry()
+                            return@Ack
+                        }
 
                         val shouldPublish = serverCanPublish && latestCanPublish.value
                         val previousRole = joinedAsPublisher.get()
@@ -164,9 +183,11 @@ fun AgoraRoomVoice(
                         if (!channelJoined.get() || previousRole == null) {
                             val result = activeEngine.joinChannel(token, channel, uid, options)
                             if (result == 0) {
+                                channelJoined.set(true)
                                 joinedAsPublisher.set(shouldPublish)
                             } else {
                                 latestSpeakingChanged.value(false)
+                                scheduleTokenRetry()
                             }
                         } else {
                             // Keep the existing RTC channel and remote subscriptions alive.
@@ -188,6 +209,7 @@ fun AgoraRoomVoice(
                         }
                     } catch (_: Throwable) {
                         latestSpeakingChanged.value(false)
+                        scheduleTokenRetry()
                         if (engine.get() == null) {
                             runCatching { RtcEngine.destroy() }
                         }
@@ -212,6 +234,7 @@ fun AgoraRoomVoice(
             alive.set(false)
             refreshAgoraRole = null
             roomSocket.off(Socket.EVENT_CONNECT, connectListener)
+            retryHandler.removeCallbacksAndMessages(null)
             latestSpeakingChanged.value(false)
             if (channelJoined.get()) runCatching { engine.get()?.leaveChannel() }
             engine.getAndSet(null)
