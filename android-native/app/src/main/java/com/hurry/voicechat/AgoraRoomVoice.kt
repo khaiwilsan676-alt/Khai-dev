@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.rememberUpdatedState
 import io.agora.rtc2.ChannelMediaOptions
+import io.agora.rtc2.AudioTrackConfig
 import io.agora.rtc2.Constants
 import io.agora.rtc2.IRtcEngineEventHandler
 import io.agora.rtc2.IRtcEngineEventHandler.AudioVolumeInfo
@@ -24,6 +25,8 @@ fun AgoraRoomVoice(
     roomId: String,
     roomSocket: Socket?,
     canPublish: Boolean,
+    canPublishMusic: Boolean,
+    onAgoraAudioTrackReady: (RtcEngine?, Int) -> Unit = { _, _ -> },
     onSpeakingChanged: (Boolean) -> Unit = {}
 ) {
     val latestSpeakingChanged = rememberUpdatedState(onSpeakingChanged)
@@ -34,6 +37,7 @@ fun AgoraRoomVoice(
         }
 
         var engine: RtcEngine? = null
+        var customMusicTrackId = -1
         var joined = false
         val alive = java.util.concurrent.atomic.AtomicBoolean(true)
         val eventHandler = object : IRtcEngineEventHandler() {
@@ -95,16 +99,17 @@ fun AgoraRoomVoice(
                 val created = RtcEngine.create(config)
                 engine = created
                 created.enableAudio()
+                val musicTrackConfig = AudioTrackConfig().apply { enableLocalPlayback = false }
+                customMusicTrackId = created.createCustomAudioTrack(Constants.AudioTrackType.AUDIO_TRACK_MIXABLE, musicTrackConfig)
+                onAgoraAudioTrackReady(created, customMusicTrackId)
                 created.enableAudioVolumeIndication(200, 3, true)
                 created.setAudioProfile(Constants.AUDIO_PROFILE_SPEECH_STANDARD, Constants.AUDIO_SCENARIO_CHATROOM)
                 val options = ChannelMediaOptions().apply {
                     channelProfile = Constants.CHANNEL_PROFILE_COMMUNICATION
-                    clientRoleType = if (serverCanPublish && canPublish) {
-                        Constants.CLIENT_ROLE_BROADCASTER
-                    } else {
-                        Constants.CLIENT_ROLE_AUDIENCE
-                    }
+                    clientRoleType = if (serverCanPublish) Constants.CLIENT_ROLE_BROADCASTER else Constants.CLIENT_ROLE_AUDIENCE
                     publishMicrophoneTrack = serverCanPublish && canPublish
+                    publishCustomAudioTrack = serverCanPublish && canPublishMusic
+                    publishCustomAudioTrackId = customMusicTrackId
                     autoSubscribeAudio = true
                     autoSubscribeVideo = false
                 }
@@ -120,7 +125,9 @@ fun AgoraRoomVoice(
         onDispose {
             alive.set(false)
             latestSpeakingChanged.value(false)
+            onAgoraAudioTrackReady(null, -1)
             if (joined) runCatching { engine?.leaveChannel() }
+            if (customMusicTrackId >= 0) runCatching { engine?.destroyCustomAudioTrack(customMusicTrackId) }
             runCatching { RtcEngine.destroy() }
             engine = null
         }
