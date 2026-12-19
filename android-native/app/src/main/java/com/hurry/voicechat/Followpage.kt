@@ -666,7 +666,7 @@ fun VisitorsPage(
                         .padding(bottom = 120.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    CircularProgressIndicator(color = Color(0xFFDFBE76))
+                    ZyoraLoadingCard(loading = true, modifier = Modifier.fillMaxWidth().height(120.dp))
                 }
 
                 rows.isEmpty() -> Box(
