@@ -640,6 +640,14 @@ fun HomeScreen(
         }
     }
     val dailyTopThreeAvatars = NativeLeaderboardAvatarCache.avatars
+    LaunchedEffect(selectedTab, rooms, filteredRooms, dailyTopThreeAvatars["honour"], dailyTopThreeAvatars["charm"], dailyTopThreeAvatars["room"]) {
+        if (selectedTab != HurryTab.HOME) return@LaunchedEffect
+        val roomDataReady = rooms != null && NativeRoomMemoryCache.liveRoomCounts.isNotEmpty() && filteredRooms.size >= 6
+        val leaderboardDataReady = listOf("honour", "charm", "room").all { category ->
+            dailyTopThreeAvatars[category]?.size == 3 && dailyTopThreeAvatars[category].orEmpty().all { it.isNotBlank() }
+        }
+        if (roomDataReady && leaderboardDataReady) ZyoraStartupSplashState.homeReady = true
+    }
     LaunchedEffect(selectedTab) {
         if (selectedTab != HurryTab.HOME) return@LaunchedEffect
         // Start all three leaderboard avatar requests immediately after the first frame.
@@ -725,6 +733,9 @@ fun HomeScreen(
     // thread caused a short scroll hitch when the server snapshot arrived.
     // Keep the exact same ordering/UI, but prepare the visible list off the UI thread.
     var filteredRooms by remember { mutableStateOf<List<HurryRoom>>(emptyList()) }
+    // Render only six room cards initially; append another six near the list end.
+    var visibleRoomCount by remember(selectedCountry) { mutableIntStateOf(6) }
+    var loadingMoreRooms by remember { mutableStateOf(false) }
     LaunchedEffect(rooms, selectedCountry, NativeRoomMemoryCache.liveRoomCounts) {
         val sourceRooms = rooms.orEmpty()
         val liveCounts = NativeRoomMemoryCache.liveRoomCounts
@@ -745,6 +756,21 @@ fun HomeScreen(
             val visibleOthers = if (country == "all") otherRooms
                 else otherRooms.filter { countryMatches(it.country, country) }
             if (officialRoom != null) listOf(officialRoom) + visibleOthers else visibleOthers
+        }
+    }
+
+    // Append the next six cards when the user approaches the end of the current batch.
+    LaunchedEffect(listState, filteredRooms.size, visibleRoomCount) {
+        androidx.compose.runtime.snapshotFlow {
+            val layout = listState.layoutInfo
+            val lastVisible = layout.visibleItemsInfo.lastOrNull()?.index ?: 0
+            lastVisible to layout.totalItemsCount
+        }.collect { (lastVisible, totalItems) ->
+            if (visibleRoomCount < filteredRooms.size && !loadingMoreRooms && totalItems > 0 && lastVisible >= totalItems - 2) {
+                loadingMoreRooms = true
+                visibleRoomCount = (visibleRoomCount + 6).coerceAtMost(filteredRooms.size)
+                loadingMoreRooms = false
+            }
         }
     }
 
@@ -999,14 +1025,15 @@ fun HomeScreen(
                                 }
                             }
                         } else {
+                            val roomsToRender = filteredRooms.take(visibleRoomCount)
                             items(
-                                count = (filteredRooms.size + 1) / 2,
-                                key = { index -> filteredRooms[index * 2].id },
+                                count = (roomsToRender.size + 1) / 2,
+                                key = { index -> roomsToRender[index * 2].id },
                                 contentType = { "room_card_row" }
                             ) { index ->
                                 val firstIndex = index * 2
-                                val firstRoom = filteredRooms[firstIndex]
-                                val secondRoom = filteredRooms.getOrNull(firstIndex + 1)
+                                val firstRoom = roomsToRender[firstIndex]
+                                val secondRoom = roomsToRender.getOrNull(firstIndex + 1)
                                 Row(
                                     Modifier
                                         .fillMaxWidth()
@@ -1035,6 +1062,13 @@ fun HomeScreen(
                                         )
                                     } else {
                                         Spacer(Modifier.weight(1f))
+                                    }
+                                }
+                            }
+                            if (loadingMoreRooms) {
+                                item(key = "room_page_loader") {
+                                    Box(Modifier.fillMaxWidth().height(76.dp), contentAlignment = Alignment.Center) {
+                                        ZyoraLoadingCard(loading = true, modifier = Modifier.fillMaxSize())
                                     }
                                 }
                             }

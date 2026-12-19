@@ -1,5 +1,9 @@
 package com.hurry.voicechat
 
+internal object ZyoraStartupSplashState {
+    var homeReady by androidx.compose.runtime.mutableStateOf(false)
+}
+
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -35,6 +39,8 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.runtime.*
+import kotlinx.coroutines.flow.first
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -108,6 +114,7 @@ class MainActivity : ComponentActivity() {
         }
         setContent {
             var showLaunch by remember { mutableStateOf(true) }
+            var showHomeWarmup by remember { mutableStateOf(false) }
             var authenticated by remember {
                 mutableStateOf(
                     getSharedPreferences("hurry_auth", android.content.Context.MODE_PRIVATE)
@@ -127,6 +134,19 @@ class MainActivity : ComponentActivity() {
                 kotlinx.coroutines.yield()
                 showLaunch = false
                 checkForHurryUpdate()
+            }
+            LaunchedEffect(authenticated, profileSetupComplete) {
+                if (authenticated && profileSetupComplete && !getSharedPreferences("hurry_auth", android.content.Context.MODE_PRIVATE).getBoolean("needsProfileSetup", false)) {
+                    ZyoraStartupSplashState.homeReady = false
+                    showHomeWarmup = true
+                    kotlinx.coroutines.withTimeoutOrNull(12_000L) {
+                        snapshotFlow { ZyoraStartupSplashState.homeReady }.first { it }
+                    }
+                    showHomeWarmup = false
+                } else {
+                    showHomeWarmup = false
+                    ZyoraStartupSplashState.homeReady = false
+                }
             }
             if (showLaunch) {
                 HurryLaunchScreen()
@@ -157,7 +177,15 @@ class MainActivity : ComponentActivity() {
                 )
             } else {
                 PrivateMessageInboxSync()
-                HurryNativeRoot(onLogout = { authenticated = false })
+                Box(Modifier.fillMaxSize()) {
+                    HurryNativeRoot(onLogout = { authenticated = false })
+                    if (showHomeWarmup) {
+                        Box(Modifier.fillMaxSize()) {
+                            HurryLaunchScreen()
+                            ZyoraLoadingCard(loading = true, modifier = Modifier.fillMaxSize())
+                        }
+                    }
+                }
             }
         }
     }
