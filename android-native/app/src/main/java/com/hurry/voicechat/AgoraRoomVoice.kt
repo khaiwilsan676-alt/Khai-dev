@@ -170,11 +170,10 @@ fun AgoraRoomVoice(
 
                         val options = ChannelMediaOptions().apply {
                             channelProfile = Constants.CHANNEL_PROFILE_COMMUNICATION
-                            clientRoleType = if (shouldPublish) {
-                                Constants.CLIENT_ROLE_BROADCASTER
-                            } else {
-                                Constants.CLIENT_ROLE_AUDIENCE
-                            }
+                            // Communication profile is a two-way voice-call profile;
+                            // gate microphone publishing through the channel media option
+                            // and the server-issued publisher/subscriber token.
+                            clientRoleType = Constants.CLIENT_ROLE_BROADCASTER
                             publishMicrophoneTrack = shouldPublish
                             autoSubscribeAudio = true
                             autoSubscribeVideo = false
@@ -193,17 +192,14 @@ fun AgoraRoomVoice(
                             // Keep the existing RTC channel and remote subscriptions alive.
                             // A fresh server token plus a role/media-options update avoids
                             // a leave/join audio gap whenever a user takes or leaves a seat.
-                            activeEngine.renewToken(token)
+                            val tokenResult = activeEngine.renewToken(token)
                             if (roleChanged) {
-                                val roleResult = activeEngine.setClientRole(
-                                    if (shouldPublish) Constants.CLIENT_ROLE_BROADCASTER
-                                    else Constants.CLIENT_ROLE_AUDIENCE
-                                )
                                 val optionsResult = activeEngine.updateChannelMediaOptions(options)
-                                if (roleResult == 0 && optionsResult == 0) {
+                                if (tokenResult == 0 && optionsResult == 0) {
                                     joinedAsPublisher.set(shouldPublish)
                                 } else {
                                     latestSpeakingChanged.value(false)
+                                    scheduleTokenRetry()
                                 }
                             }
                         }
