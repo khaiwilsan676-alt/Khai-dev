@@ -29,6 +29,8 @@ jobs:
     name: Compile Native Android app
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    env:
+      RELEASE_KEYSTORE_CONFIGURED: ${{ secrets.RELEASE_KEYSTORE_BASE64 != '' }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -171,7 +173,8 @@ jobs:
           echo "Compare this SHA-1 with the Android OAuth client registered in Google Cloud."
 
       - name: Publish Native APK release
-        if: github.event_name != 'pull_request'
+        # Never publish a debug-key test build as a downloadable release.
+        if: github.event_name != 'pull_request' && env.RELEASE_KEYSTORE_CONFIGURED == 'true'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: zyora-native-${{ github.run_number }}
