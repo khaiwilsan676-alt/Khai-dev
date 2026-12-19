@@ -676,6 +676,25 @@ fun MessageScreen(onChat: (String, String, String) -> Unit, embeddedSheet: Boole
         }
     }
 
+    // Conversations can hydrate after the socket connects; request their status
+    // when the peer list changes without recreating the socket or its listeners.
+    LaunchedEffect(chats.map { it.uid }) {
+        val activeSocket = inboxPresenceSocket
+        if (activeSocket?.connected() == true) {
+            chats.asSequence()
+                .map { it.uid }
+                .filter { it.isNotBlank() && !it.startsWith("hurry_") }
+                .distinct()
+                .forEach { peerId ->
+                    activeSocket.emit("check_presence", peerId)
+                    activeSocket.emit(
+                        "user_room_status_request",
+                        JSONObject().put("userId", peerId).put("accountId", peerId)
+                    )
+                }
+        }
+    }
+
     val inboxScope = rememberCoroutineScope()
     fun updateConversationPreview(peerId: String, peerName: String, peerPhoto: String, lastMessage: String, timestamp: Long) {
         if (peerId.isBlank() || peerId == currentUserId) return
@@ -1037,24 +1056,6 @@ fun NativeChatScreen(
             blockPopupText = ""
         }
     }
-    // The socket can connect before local conversations finish hydrating. Re-query
-    // when the peer list changes so those users do not remain stuck with unknown
-    // or stale online/room status until the next reconnect.
-    LaunchedEffect(chats.map { it.uid }) {
-        val activeSocket = inboxPresenceSocket
-        if (activeSocket?.connected() == true) {
-            chats.asSequence()
-                .map { it.uid }
-                .filter { it.isNotBlank() && !it.startsWith("hurry_") }
-                .distinct()
-                .forEach { peerId ->
-                    activeSocket.emit("check_presence", peerId)
-                    activeSocket.emit("user_room_status_request",
-                        JSONObject().put("userId", peerId).put("accountId", peerId))
-                }
-        }
-    }
-
     // Scam banner hide/show
     var showScamBanner by remember { mutableStateOf(true) }
     
