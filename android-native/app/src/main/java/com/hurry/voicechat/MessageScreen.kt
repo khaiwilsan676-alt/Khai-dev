@@ -595,6 +595,9 @@ fun MessageScreen(onChat: (String, String, String) -> Unit, embeddedSheet: Boole
     // Keep the presence socket stable for the lifetime of this inbox session.
     // Keying it by the whole chat list caused room-status updates (isInRoom/roomId)
     // to tear down and reconnect the socket, then re-request every peer's status.
+    // Keep a reference so peers hydrated after the initial socket handshake can
+    // receive their first presence query without forcing a socket reconnect.
+    var inboxPresenceSocket by remember(currentUserId) { mutableStateOf<Socket?>(null) }
     DisposableEffect(currentUserId) {
         if (currentUserId.isBlank()) return@DisposableEffect onDispose { }
         val presenceSocket = IO.socket(SocketIOConfig.BASE_URL, IO.Options().apply {
@@ -602,6 +605,7 @@ fun MessageScreen(onChat: (String, String, String) -> Unit, embeddedSheet: Boole
             reconnection = true
             reconnectionAttempts = Int.MAX_VALUE
         })
+        inboxPresenceSocket = presenceSocket
         val mainHandler = Handler(Looper.getMainLooper())
         fun applyRoomStatus(payload: JSONObject?) {
             if (payload == null) return
@@ -661,6 +665,7 @@ fun MessageScreen(onChat: (String, String, String) -> Unit, embeddedSheet: Boole
         }
         presenceSocket.connect()
         onDispose {
+            if (inboxPresenceSocket === presenceSocket) inboxPresenceSocket = null
             presenceSocket.off("user_room_status", statusListener)
             presenceSocket.off("user_room_status_updated", updateListener)
             presenceSocket.off("presence_status", presenceStatusListener)
@@ -1030,6 +1035,23 @@ fun NativeChatScreen(
         if (blockPopupText.isNotBlank()) {
             kotlinx.coroutines.delay(1800)
             blockPopupText = ""
+        }
+    }
+    // The socket can connect before local conversations finish hydrating. Re-query
+    // when the peer list changes so those users do not remain stuck with unknown
+    // or stale online/room status until the next reconnect.
+    LaunchedEffect(chats.map { it.uid }) {
+        val activeSocket = inboxPresenceSocket
+        if (activeSocket?.connected() == true) {
+            chats.asSequence()
+                .map { it.uid }
+                .filter { it.isNotBlank() && !it.startsWith("hurry_") }
+                .distinct()
+                .forEach { peerId ->
+                    activeSocket.emit("check_presence", peerId)
+                    activeSocket.emit("user_room_status_request",
+                        JSONObject().put("userId", peerId).put("accountId", peerId))
+                }
         }
     }
 
