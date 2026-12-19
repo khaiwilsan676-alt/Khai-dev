@@ -639,14 +639,12 @@ fun HomeScreen(
             }
         }
     }
-    val dailyTopThreeAvatars = NativeLeaderboardAvatarCache.avatars
-    LaunchedEffect(selectedTab, rooms, filteredRooms, dailyTopThreeAvatars["honour"], dailyTopThreeAvatars["charm"], dailyTopThreeAvatars["room"]) {
+    LaunchedEffect(selectedTab, rooms, filteredRoomsPrepared) {
         if (selectedTab != HurryTab.HOME) return@LaunchedEffect
-        val roomDataReady = rooms != null && NativeRoomMemoryCache.liveRoomCounts.isNotEmpty() && filteredRooms.size >= 6
-        val leaderboardDataReady = listOf("honour", "charm", "room").all { category ->
-            dailyTopThreeAvatars[category]?.size == 3 && dailyTopThreeAvatars[category].orEmpty().all { it.isNotBlank() }
-        }
-        if (roomDataReady && leaderboardDataReady) ZyoraStartupSplashState.homeReady = true
+        // The first batch can legitimately contain fewer than six live rooms.
+        // Leaderboard avatar requests are non-critical and must never hold the
+        // startup overlay open after the room snapshot has been filtered.
+        if (rooms != null && filteredRoomsPrepared) ZyoraStartupSplashState.homeReady = true
     }
     LaunchedEffect(selectedTab) {
         if (selectedTab != HurryTab.HOME) return@LaunchedEffect
@@ -733,14 +731,16 @@ fun HomeScreen(
     // thread caused a short scroll hitch when the server snapshot arrived.
     // Keep the exact same ordering/UI, but prepare the visible list off the UI thread.
     var filteredRooms by remember { mutableStateOf<List<HurryRoom>>(emptyList()) }
+    var filteredRoomsPrepared by remember { mutableStateOf(false) }
     // Render only six room cards initially; append another six near the list end.
     var visibleRoomCount by remember(selectedCountry) { mutableIntStateOf(6) }
     var loadingMoreRooms by remember { mutableStateOf(false) }
     LaunchedEffect(rooms, selectedCountry, NativeRoomMemoryCache.liveRoomCounts) {
+        filteredRoomsPrepared = false
         val sourceRooms = rooms.orEmpty()
         val liveCounts = NativeRoomMemoryCache.liveRoomCounts
         val country = selectedCountry
-        filteredRooms = withContext(Dispatchers.Default) {
+        val preparedRooms = withContext(Dispatchers.Default) {
             // Require a positive live server count for every card, including official rooms.
             val liveRooms = sourceRooms.filter { room ->
                 val id = room.id.trim()
@@ -757,6 +757,8 @@ fun HomeScreen(
                 else otherRooms.filter { countryMatches(it.country, country) }
             if (officialRoom != null) listOf(officialRoom) + visibleOthers else visibleOthers
         }
+        filteredRooms = preparedRooms
+        filteredRoomsPrepared = true
     }
 
     // Append the next six cards when the user approaches the end of the current batch.
