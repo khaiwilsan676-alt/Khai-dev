@@ -5562,22 +5562,25 @@ io.on("connection", (socket) => {
         respond({ ok: false, error: "authenticated_account_required" });
         return;
       }
-      const canPublish = getRoomSeats(room).some((seat) =>
+      const hasOccupiedSeat = getRoomSeats(room).some((seat) =>
+        seat?.isOccupied && roomSeatBelongsToSocket(seat, socket)
+      );
+      const canPublishMic = hasOccupiedSeat && getRoomSeats(room).some((seat) =>
         seat?.isOccupied && !seat?.isMuted && roomSeatBelongsToSocket(seat, socket)
       );
-      socket.roomVoiceActive = canPublish;
-      socket.roomVoiceRoomId = canPublish ? room : null;
+      socket.roomVoiceActive = canPublishMic;
+      socket.roomVoiceRoomId = canPublishMic ? room : null;
       const channelName = "zyora_" + crypto.createHash("sha256").update(room).digest("hex").slice(0, 32);
       // Stable non-zero 32-bit UID derived from the server-verified account ID.
       const uidBytes = crypto.createHash("sha256").update(accountId).digest();
       const uid = (uidBytes.readUInt32BE(0) & 0x7fffffff) || 1;
       const now = Math.floor(Date.now() / 1000);
       const expiresAt = now + 60 * 60;
-      const role = canPublish ? RtcRole.PUBLISHER : RtcRole.SUBSCRIBER;
+      const role = hasOccupiedSeat ? RtcRole.PUBLISHER : RtcRole.SUBSCRIBER;
       const token = RtcTokenBuilder.buildTokenWithUid(
         appId, certificate, channelName, uid, role, expiresAt
       );
-      respond({ ok: true, appId, channelName, uid, token, canPublish, expiresAt });
+      respond({ ok: true, appId, channelName, uid, token, canPublish: hasOccupiedSeat, canPublishMic, expiresAt });
     } catch (error) {
       console.error("Agora RTC token issuance failed:", error.message);
       respond({ ok: false, error: "agora_token_generation_failed" });
