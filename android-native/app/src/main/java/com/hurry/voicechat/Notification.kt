@@ -91,7 +91,7 @@ fun NotificationController() {
             val amount = payload.optLong("win", 0L)
             val game = payload.optString("game").trim().lowercase()
             val gameAsset = when (game) {
-                "wildparty" -> "file_000000009d808211b8ffb7c2184b3ef5.png"
+                "wildparty" -> "file_000000009d808211b8ffb7c2183b4ef5.png"
                 "dragonbattle" -> "IMG_20261121_020906.png"
                 "lucky777" -> "IMG_20261127_231318.png"
                 "fruitparty" -> "IMG_20261129_140756.png"
