@@ -1291,7 +1291,7 @@ private fun WelcomeAgreementDialog(
 }
 
 @Composable
-private fun BlueDotsLoadingOverlay() {
+internal fun BlueDotsLoadingOverlay() {
     val infiniteTransition = rememberInfiniteTransition(label = "blueDotsLoader")
     val progress by infiniteTransition.animateFloat(
         initialValue = 0f,
