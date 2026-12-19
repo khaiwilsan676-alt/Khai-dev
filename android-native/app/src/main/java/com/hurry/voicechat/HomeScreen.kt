@@ -639,13 +639,6 @@ fun HomeScreen(
             }
         }
     }
-    LaunchedEffect(selectedTab, rooms, filteredRoomsPrepared) {
-        if (selectedTab != HurryTab.HOME) return@LaunchedEffect
-        // The first batch can legitimately contain fewer than six live rooms.
-        // Leaderboard avatar requests are non-critical and must never hold the
-        // startup overlay open after the room snapshot has been filtered.
-        if (rooms != null && filteredRoomsPrepared) ZyoraStartupSplashState.homeReady = true
-    }
     LaunchedEffect(selectedTab) {
         if (selectedTab != HurryTab.HOME) return@LaunchedEffect
         // Start all three leaderboard avatar requests immediately after the first frame.
@@ -759,6 +752,14 @@ fun HomeScreen(
         }
         filteredRooms = preparedRooms
         filteredRoomsPrepared = true
+    }
+
+    LaunchedEffect(selectedTab, rooms, filteredRoomsPrepared) {
+        if (selectedTab != HurryTab.HOME) return@LaunchedEffect
+        // The first batch can legitimately contain fewer than six live rooms.
+        // Leaderboard avatar requests are non-critical and must never hold the
+        // startup overlay open after the room snapshot has been filtered.
+        if (rooms != null && filteredRoomsPrepared) ZyoraStartupSplashState.homeReady = true
     }
 
     // Append the next six cards when the user approaches the end of the current batch.
