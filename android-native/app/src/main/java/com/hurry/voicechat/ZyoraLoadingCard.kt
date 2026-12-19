@@ -31,17 +31,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
-import java.util.concurrent.atomic.AtomicBoolean
-
-/** One visible slow-load card per app process; resets naturally on a fresh app launch. */
-private object ZyoraLoadingSession {
-    private val shown = AtomicBoolean(false)
-    fun claim(): Boolean = shown.compareAndSet(false, true)
-}
-
 /**
  * Compact app-wide loading card.
  * Brief requests do not flash a loader; it appears only after loading persists.
+ * Visibility is scoped to this loading operation, not globally to the app process,
+ * so later screens and later requests always receive their own loading feedback.
  * No dim/grey scrim is applied to the page behind the card.
  */
 @Composable
@@ -55,7 +49,7 @@ fun ZyoraLoadingCard(
             visible = false
         } else {
             delay(400)
-            visible = ZyoraLoadingSession.claim()
+            visible = true
         }
     }
     if (!visible) return
