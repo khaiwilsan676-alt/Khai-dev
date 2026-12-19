@@ -332,6 +332,11 @@ fun RoomCupSheet(roomId:String,userId:String,userName:String,userImage:String,on
                 CupTab("Online Users", selectedOnline) { selectedOnline = true }
             }
             Spacer(Modifier.height(16.dp))
+            if (!selectedOnline && loading) {
+                Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                    ZyoraLoadingCard(loading = true, modifier = Modifier.fillMaxWidth().height(120.dp))
+                }
+            }
             
             if (selectedOnline) {
                 val visibleUsers = remember(roomUsers,roomOwnerId) { roomUsers.filter { it.accountId.isNotBlank() }.distinctBy { it.accountId }.sortedWith(compareBy<ActiveUserNative> { if(it.accountId==roomOwnerId) 0 else 1 }.thenBy { it.name.lowercase() }) }
