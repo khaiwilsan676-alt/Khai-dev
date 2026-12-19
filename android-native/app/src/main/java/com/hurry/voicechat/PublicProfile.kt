@@ -596,7 +596,11 @@ fun PublicProfileScreen(
                 ?: sequenceOf(targetUser?.image, targetUser?.photo).mapNotNull(usableProfileImage).firstOrNull()
         )
     }
-    var receivedGifts by remember { mutableStateOf(listOf<Pair<String, Int>>()) } 
+    // Render cached gift history immediately; the authoritative gift request below
+    // reconciles it on entry and after a committed gift event.
+    var receivedGifts by remember(profileCacheKey) {
+        mutableStateOf(cachedProfile?.let(::normalizePublicProfileReceivedGifts) ?: emptyList())
+    }
 
     var showEditSheet by remember { mutableStateOf(false) }
     var showBackgroundLevelHint by remember { mutableStateOf(false) }
