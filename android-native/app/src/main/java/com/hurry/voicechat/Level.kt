@@ -591,19 +591,9 @@ fun Level(onBack: () -> Unit = {}) {
         }
     }
 
-    // Safety refresh: recover automatically if a Socket.IO invalidation is missed.
-    LaunchedEffect(profileLookupId) {
-        if (profileLookupId.isNotBlank()) {
-            while (true) {
-                // Gift/level Socket.IO events refresh immediately. Keep this
-                // safety poll at 60s so an open Level page cannot create a
-                // continuous REST retry loop on a weak mobile connection.
-                delay(60_000L)
-                levelRefreshSignal++
-            }
-        }
-    }
-
+    // The Level snapshot loads once on entry and refreshes only after a committed
+    // level/profile event or Socket.IO reconnect. No periodic REST polling.
+    
     LaunchedEffect(profileLookupId, levelRefreshSignal) {
         if (profileLookupId.isNotBlank()) {
                 val profile = withContext(Dispatchers.IO) {
