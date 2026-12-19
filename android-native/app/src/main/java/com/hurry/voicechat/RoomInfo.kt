@@ -208,6 +208,14 @@ fun RoomInfo(
         }
     }
     var memberProfiles by remember { mutableStateOf<Map<String, RoomInfoFollower>>(emptyMap()) }
+    var membersLoading by remember(roomData.roomId) { mutableStateOf(roomFollowers.isEmpty() && roomAdmins.isEmpty()) }
+    LaunchedEffect(roomData.roomId, roomFollowers.map { it.accountId }, roomAdmins.map { it.accountId }) {
+        if (roomFollowers.isEmpty() && roomAdmins.isEmpty()) {
+            membersLoading = true
+            kotlinx.coroutines.delay(700)
+            membersLoading = false
+        } else membersLoading = false
+    }
 
     LaunchedEffect(roomFollowers.map { it.accountId }, roomAdmins.map { it.accountId }) {
         val all = (roomFollowers + roomAdmins).distinctBy { it.accountId }.filter { it.accountId.isNotBlank() }
@@ -608,6 +616,9 @@ fun RoomInfo(
                         .filter { it.accountId.isNotBlank() && it.accountId != ownerId && it.accountId !in adminIds }
                         .distinctBy { it.accountId }
                     val allMembers = orderedAdmins + regularMembers
+                    if (allMembers.isEmpty() && membersLoading) {
+                        item { Box(Modifier.fillMaxWidth().height(130.dp), contentAlignment = Alignment.Center) { ZyoraLoadingCard(loading = true, modifier = Modifier.fillMaxWidth().height(110.dp)) } }
+                    }
                     items(allMembers, key = { "member-${it.accountId}" }) { f ->
                         val profile = memberProfiles[f.accountId] ?: f.copy(country = "")
                         MemberRow(profile.name, profile.image, profile.accountId, if (profile.accountId in adminIds) "Admin" else "", profile.country, profile.gender) { onOpenProfile(profile) }
