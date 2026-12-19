@@ -484,7 +484,11 @@ fun MeScreen(onOpen: (String) -> Unit = {}, onPublicProfile: (RoomProfileUser) -
                 }
 
                 Spacer(Modifier.height(18.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                if (!followCountsReady) {
+                    Box(Modifier.fillMaxWidth().height(52.dp), contentAlignment = Alignment.Center) {
+                        ZyoraLoadingCard(loading = true, modifier = Modifier.fillMaxWidth().height(52.dp))
+                    }
+                } else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                     Stat(friendsCount.coerceAtLeast(0).toString(), nativeText(languageCode, "friends"), onClick = { onOpen("Friends") })
                     DividerV()
                     Stat(fansCount.coerceAtLeast(0).toString(), "Fans", onClick = { onOpen("Fans") })
