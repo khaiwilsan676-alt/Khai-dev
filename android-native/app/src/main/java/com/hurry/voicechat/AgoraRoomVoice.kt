@@ -223,7 +223,12 @@ fun AgoraRoomVoice(
         val connectListener = io.socket.emitter.Emitter.Listener {
             requestTokenAndSync()
         }
+        val disconnectListener = io.socket.emitter.Emitter.Listener {
+            tokenRequestPending.set(false)
+            retryHandler.removeCallbacksAndMessages(null)
+        }
         roomSocket.on(Socket.EVENT_CONNECT, connectListener)
+        roomSocket.on(Socket.EVENT_DISCONNECT, disconnectListener)
         refreshAgoraRole = { requestTokenAndSync() }
 
         // Do not abandon Agora setup if the room socket is still connecting.
@@ -234,6 +239,7 @@ fun AgoraRoomVoice(
             alive.set(false)
             refreshAgoraRole = null
             roomSocket.off(Socket.EVENT_CONNECT, connectListener)
+            roomSocket.off(Socket.EVENT_DISCONNECT, disconnectListener)
             retryHandler.removeCallbacksAndMessages(null)
             latestSpeakingChanged.value(false)
             if (channelJoined.get()) runCatching { engine.get()?.leaveChannel() }
