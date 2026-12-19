@@ -67,8 +67,7 @@ fun NotificationController() {
             }
         }
 
-        val giftListener = Emitter.Listener { args ->
-            val payload = args.firstOrNull() as? JSONObject ?: return@Listener
+        fun handleGiftNotice(payload: JSONObject) {
             val rawImage = payload.optString("giftImage").trim()
             val giftImage = when {
                 rawImage.isBlank() -> ""
@@ -87,26 +86,25 @@ fun NotificationController() {
             )
         }
 
-        val gameListener = Emitter.Listener { args ->
-            val payload = args.firstOrNull() as? JSONObject ?: return@Listener
+        fun handleGameNotice(payload: JSONObject) {
             val id = payload.optString("id")
             val amount = payload.optLong("win", 0L)
             val game = payload.optString("game").trim().lowercase()
             val gameAsset = when (game) {
-                "wildparty" -> "file_000000009d808211b8ffb7c2183b4ef5.png"
+                "wildparty" -> "file_000000009d808211b8ffb7c2184b3ef5.png"
                 "dragonbattle" -> "IMG_20261121_020906.png"
                 "lucky777" -> "IMG_20261127_231318.png"
                 "fruitparty" -> "IMG_20261129_140756.png"
-                else -> return@Listener
+                else -> return
             }
             val gameName = when (game) {
                 "wildparty" -> "Wild Party"
                 "dragonbattle" -> "Dragon Battle"
                 "lucky777" -> "Lucky 777"
                 "fruitparty" -> "Fruit Rottle"
-                else -> return@Listener
+                else -> return
             }
-            if (id.isBlank() || amount <= 0L) return@Listener
+            if (id.isBlank() || amount <= 0L) return
             addNotice(
                 RoomBroadcastNotice(
                     id = id,
@@ -119,16 +117,44 @@ fun NotificationController() {
             )
         }
 
+        val giftListener = Emitter.Listener { args ->
+            val payload = args.firstOrNull() as? JSONObject ?: return@Listener
+            handleGiftNotice(payload)
+        }
+
+        val gameListener = Emitter.Listener { args ->
+            val payload = args.firstOrNull() as? JSONObject ?: return@Listener
+            handleGameNotice(payload)
+        }
+
+        val historyListener = Emitter.Listener { args ->
+            val payload = args.firstOrNull() as? JSONObject ?: return@Listener
+            val rows = payload.optJSONArray("notices") ?: return@Listener
+            for (index in 0 until rows.length()) {
+                val notice = rows.optJSONObject(index) ?: continue
+                if (notice.optString("game").isNotBlank()) handleGameNotice(notice)
+                else handleGiftNotice(notice)
+            }
+        }
+
+        val connectListener = Emitter.Listener {
+            socket?.emit("zyora_notification_history_request")
+        }
+
         runCatching {
             socket = IO.socket(ZYORA_NOTIFICATION_SOCKET_URL)
             socket?.on("zyora_luxury_gift_notification", giftListener)
             socket?.on("zyora_game_big_win_notification", gameListener)
+            socket?.on("zyora_notification_history", historyListener)
+            socket?.on(Socket.EVENT_CONNECT, connectListener)
             socket?.connect()
         }
 
         onDispose {
             socket?.off("zyora_luxury_gift_notification", giftListener)
             socket?.off("zyora_game_big_win_notification", gameListener)
+            socket?.off("zyora_notification_history", historyListener)
+            socket?.off(Socket.EVENT_CONNECT, connectListener)
             socket?.disconnect()
             socket?.close()
             mainHandler.removeCallbacksAndMessages(null)
