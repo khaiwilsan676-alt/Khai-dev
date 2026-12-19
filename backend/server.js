@@ -2503,6 +2503,8 @@ async function creditWallet(userId, amount) {
     $inc: { coins: value }, $set: { walletUpdatedAt: Date.now() }
   });
   if (!result.modifiedCount) throw new Error("Wallet user not found");
+  const latest = await db.collection("users").findOne({ _id: user._id }, { projection: { coins: 1, walletUpdatedAt: 1 } });
+  if (latest) await cacheWalletBalance(userId, latest.coins, latest.walletUpdatedAt || Date.now());
 }
 async function creditWalletOnce(userId, amount, creditKey) {
   const value = Number(amount);
@@ -2517,6 +2519,10 @@ async function creditWalletOnce(userId, amount, creditKey) {
       $set: { walletUpdatedAt: Date.now() }
     }
   );
+  if (result.modifiedCount) {
+    const latest = await db.collection("users").findOne({ _id: user._id }, { projection: { coins: 1, walletUpdatedAt: 1 } });
+    if (latest) await cacheWalletBalance(userId, latest.coins, latest.walletUpdatedAt || Date.now());
+  }
   return Boolean(result.modifiedCount);
 }
 async function debitWallet(userId, amount) {
@@ -2526,6 +2532,10 @@ async function debitWallet(userId, amount) {
   const result = await db.collection("users").updateOne({
     _id: user._id, coins: { $gte: value }
   }, { $inc: { coins: -value }, $set: { walletUpdatedAt: Date.now() } });
+  if (result.modifiedCount) {
+    const latest = await db.collection("users").findOne({ _id: user._id }, { projection: { coins: 1, walletUpdatedAt: 1 } });
+    if (latest) await cacheWalletBalance(userId, latest.coins, latest.walletUpdatedAt || Date.now());
+  }
   return Boolean(result.modifiedCount);
 }
 
@@ -4232,7 +4242,26 @@ io.on("connection", (socket) => {
         $addToSet: { users: String(userId) }, $set: { updatedAt: Date.now() } },
       { upsert: true }
     );
-    io.to("owner-panel").emit("owner_game_stats", await stats.findOne({ _id: game + ":" + round }));
+    const roundStats = await stats.findOne({ _id: game + ":" + round });
+    if (redis) {
+      const roundKey = "game:round:" + game + ":" + round;
+      const event = { eventId: String(eventId), game, round, userId: String(userId), amount, kind, timestamp: Date.now() };
+      try {
+        await redis.set(roundKey + ":summary", {
+          game, round, totalBet: Number(roundStats?.totalBet || 0),
+          totalPayout: Number(roundStats?.totalPayout || 0),
+          participantCount: Array.isArray(roundStats?.users) ? roundStats.users.length : 0,
+          updatedAt: Number(roundStats?.updatedAt || Date.now())
+        }, { ex: 604800 });
+        await redis.set("game:round:" + game + ":latest", { game, round, updatedAt: Date.now() }, { ex: 604800 });
+        await redis.rpush(roundKey + ":events", JSON.stringify(event));
+        await redis.ltrim(roundKey + ":events", -10000, -1);
+        await redis.expire(roundKey + ":events", 604800);
+      } catch (error) {
+        console.warn("Game round Redis mirror skipped:", error.message);
+      }
+    }
+    io.to("owner-panel").emit("owner_game_stats", roundStats);
     return true;
   };
 
