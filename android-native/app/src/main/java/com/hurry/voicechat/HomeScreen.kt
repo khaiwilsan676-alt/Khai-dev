@@ -305,7 +305,7 @@ fun HomeScreen(
             socket.emit("register", JSONObject()
                 .put("userId", authPrefs.getString("uid", checkInUserId).orEmpty().ifBlank { checkInUserId })
                 .put("accountId", accountId)
-                .put("deviceName", "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}"))
+                .put("deviceName", "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}").put("deviceId", context.getSharedPreferences("hurry_auth", android.content.Context.MODE_PRIVATE).getString("deviceId", "").orEmpty()))
         }
         val onPresence = io.socket.emitter.Emitter.Listener { args ->
             val payload = args.firstOrNull() as? JSONObject ?: return@Listener
