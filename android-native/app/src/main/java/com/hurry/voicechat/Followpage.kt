@@ -254,7 +254,10 @@ fun OtherSocialPages(type: String, onBack: () -> Unit, onOpenProfile: (RoomUser)
             val prefs = remember(context) { context.getSharedPreferences("hurry_auth", Context.MODE_PRIVATE) }
             val myId = prefs.getString("accountId", "").orEmpty().ifBlank { prefs.getString("uid", "").orEmpty() }
             var rows by remember(type, myId) { mutableStateOf(emptyList<SocialFollowUser>()) }
+            var socialLoading by remember(type, myId) { mutableStateOf(true) }
             LaunchedEffect(type, myId) {
+                socialLoading = true
+                try {
                 // Read SQLite on IO; cachedList() is synchronous and must not run
                 // from remember{} or any other main-thread Compose code.
                 rows = withContext(Dispatchers.IO) {
@@ -262,8 +265,12 @@ fun OtherSocialPages(type: String, onBack: () -> Unit, onOpenProfile: (RoomUser)
                 }
                 // Refresh from the server after the local snapshot is available.
                 rows = SocialFollowApi.list(context, myId, type.lowercase())
+                } finally { socialLoading = false }
             }
             when {
+                rows.isEmpty() && socialLoading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    ZyoraLoadingCard(loading = true, modifier = Modifier.fillMaxWidth().height(150.dp))
+                }
                 rows.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
