@@ -715,6 +715,8 @@ fun HomeScreen(
             cache.refreshInFlight = false
         }
     }
+    // Shared cache snapshot is read in HomeScreen scope for the three leaderboard cards.
+    val dailyTopThreeAvatars = NativeLeaderboardAvatarCache.avatars
     val listState = rememberLazyListState()
     val countrySticky by remember { derivedStateOf { listState.firstVisibleItemIndex >= 3 } }
 
