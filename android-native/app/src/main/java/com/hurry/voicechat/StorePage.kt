@@ -78,6 +78,9 @@ import coil3.compose.AsyncImage
 import java.net.URL
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import io.socket.client.IO
+import io.socket.client.Socket
+import io.socket.emitter.Emitter
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLEncoder
@@ -1733,16 +1736,100 @@ fun StorePage(onBack: () -> Unit = {}, initialView: String = "store", userId: St
     val giftSearchUsers = remember { mutableStateListOf<JSONObject>() }
     var giftSelectedUser by remember { mutableStateOf<JSONObject?>(null) }
     var giftBusy by remember { mutableStateOf(false) }
-    var balance by remember(storeUserId) { mutableIntStateOf(0) }
-    var serverInventory by remember(storeInventoryUserId) { mutableStateOf(JSONArray()) }
-    val ownedIds = remember(storeInventoryUserId) { mutableStateListOf<String>() }
-    val equippedIds = remember(storeInventoryUserId) { mutableStateListOf<String>() }
-    val expiryById = remember(storeInventoryUserId) { mutableStateMapOf<String, Long>() }
+    var balance by remember(storeUserId) {
+        mutableIntStateOf(authPrefs.getInt("store_balance_$storeUserId", 0).coerceAtLeast(0))
+    }
+    var serverInventory by remember(storeInventoryUserId) {
+        mutableStateOf(readNativeStoreInventoryCache(appContext, storeInventoryUserId))
+    }
+    val ownedIds = remember(storeInventoryUserId) {
+        mutableStateListOf<String>().apply {
+            val cached = readNativeStoreInventoryCache(appContext, storeInventoryUserId)
+            val now = System.currentTimeMillis()
+            for (i in 0 until cached.length()) {
+                val item = cached.optJSONObject(i) ?: continue
+                val id = item.optString("itemId")
+                val expiry = item.optLong("expiresAt")
+                if (id.isNotBlank() && (expiry <= 0L || expiry > now) && item.optString("status", "active") != "pending") add(id)
+            }
+        }
+    }
+    val equippedIds = remember(storeInventoryUserId) {
+        mutableStateListOf<String>().apply {
+            val cached = readNativeStoreInventoryCache(appContext, storeInventoryUserId)
+            val now = System.currentTimeMillis()
+            for (i in 0 until cached.length()) {
+                val item = cached.optJSONObject(i) ?: continue
+                val expiry = item.optLong("expiresAt")
+                if (item.optBoolean("equipped") && (expiry <= 0L || expiry > now)) add(item.optString("itemId"))
+            }
+        }
+    }
+    val expiryById = remember(storeInventoryUserId) {
+        mutableStateMapOf<String, Long>().apply {
+            val cached = readNativeStoreInventoryCache(appContext, storeInventoryUserId)
+            val now = System.currentTimeMillis()
+            for (i in 0 until cached.length()) {
+                val item = cached.optJSONObject(i) ?: continue
+                val id = item.optString("itemId")
+                val expiry = item.optLong("expiresAt")
+                if (id.isNotBlank() && expiry > now) put(id, expiry)
+            }
+        }
+    }
     var purchaseBusy by remember { mutableStateOf(false) }
     var purchaseItemId by remember { mutableStateOf<String?>(null) }
     var purchaseMessage by remember { mutableStateOf<String?>(null) }
     val storeScope = rememberCoroutineScope()
     var clockNow by remember { mutableLongStateOf(System.currentTimeMillis()) }
+
+    // Keep the last confirmed wallet value visible immediately on Store/Bag entry.
+    LaunchedEffect(balance, storeUserId) {
+        if (storeUserId.isNotBlank()) {
+            authPrefs.edit().putInt("store_balance_$storeUserId", balance.coerceAtLeast(0)).apply()
+        }
+    }
+
+    // Wallet changes are pushed by the server after purchases, gifts and transfers.
+    // Register both Firebase UID and permanent Zyora account ID; no 10-second HTTP poll.
+    val walletSocket = remember(storeUserId, storeInventoryUserId, isActive) {
+        if (!isActive || storeUserId.isBlank() || storeInventoryUserId.isBlank()) null
+        else runCatching {
+            IO.socket(SocketIOConfig.BASE_URL, IO.Options().apply {
+                reconnection = true
+                reconnectionAttempts = Int.MAX_VALUE
+                reconnectionDelay = 1000
+                reconnectionDelayMax = 5000
+            })
+        }.getOrNull()
+    }
+    DisposableEffect(walletSocket, storeUserId, storeInventoryUserId) {
+        if (walletSocket == null) return@DisposableEffect onDispose { }
+        val connectListener = Emitter.Listener {
+            walletSocket.emit("register", JSONObject()
+                .put("userId", storeUserId)
+                .put("accountId", storeInventoryUserId))
+        }
+        val balanceListener = Emitter.Listener { args ->
+            val payload = args.firstOrNull() as? JSONObject ?: return@Listener
+            val eventUserId = payload.optString("userId")
+            val latest = payload.optLong("balance", -1L)
+            if ((eventUserId.isBlank() || eventUserId == storeUserId || eventUserId == storeInventoryUserId) && latest >= 0L) {
+                storeScope.launch {
+                    balance = latest.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                }
+            }
+        }
+        walletSocket.on(Socket.EVENT_CONNECT, connectListener)
+        walletSocket.on("wallet_balance_updated", balanceListener)
+        if (walletSocket.connected()) connectListener.call()
+        walletSocket.connect()
+        onDispose {
+            walletSocket.off(Socket.EVENT_CONNECT, connectListener)
+            walletSocket.off("wallet_balance_updated", balanceListener)
+            walletSocket.disconnect()
+        }
+    }
 
     // Hydrate the last server-confirmed inventory snapshot immediately. The
     // network refresh below remains authoritative and replaces this snapshot;
@@ -1911,33 +1998,8 @@ fun StorePage(onBack: () -> Unit = {}, initialView: String = "store", userId: St
             }.onFailure { purchaseMessage = it.message ?: "Wallet unavailable" }
         }
     }
-    // Wallet balance stays fresh while avoiding a five-second HTTP poll loop.
-    // Purchases/equips still update local state immediately from their server response.
-    LaunchedEffect(storeUserId, isActive) {
-        if (!isActive || storeUserId.isBlank()) return@LaunchedEffect
-        while (true) {
-            delay(10_000L)
-            val latest = withContext(Dispatchers.IO) {
-                runCatching {
-                    val idToken = SocketIOConfig.getFirebaseIdToken() ?: error("Please sign in again.")
-                    val encoded = URLEncoder.encode(storeUserId, "UTF-8")
-                    val c = (URL("https://zyora-group-voice-chat.onrender.com/api/lucky-bag/wallet/$encoded").openConnection() as HttpURLConnection).apply { setRequestProperty("Authorization", "Bearer $idToken")
-                        connectTimeout = 8000; readTimeout = 8000; useCaches = false
-                        setRequestProperty("Cache-Control", "no-cache, no-store")
-                    }
-                    val code = c.responseCode
-                    val stream = if (code in 200..299) c.inputStream else c.errorStream
-                    val json = JSONObject(stream.bufferedReader().use { it.readText() })
-                    c.disconnect()
-                    if (code !in 200..299) error("Wallet unavailable")
-                    json.optLong("balance", 0L).coerceAtLeast(0L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-                }.getOrNull()
-            }
-            if (latest != null && latest != balance) {
-                balance = latest
-            }
-        }
-    }
+    // Balance is initialized from the account cache and then updated by
+    // wallet_balance_updated events or the authoritative Store purchase response.
     val isBag = currentView == "bag"
     val catalogIds = nativeStoreItems.map { it.id }.toSet()
     val grantedInventoryItems = if (isBag) {

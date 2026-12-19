@@ -536,6 +536,12 @@ fun Level(onBack: () -> Unit = {}) {
             )
         )
     }
+    // Do not paint a false Lv.0 while the first authoritative snapshot is loading.
+    // A saved EXP value (including a confirmed zero) or a previously confirmed level
+    // above the legacy Lv.1 placeholder is enough for an immediate cached first paint.
+    var levelSnapshotReady by remember(profileLookupId) {
+        mutableStateOf(authPrefs.contains("levelExp") || authPrefs.getInt("level", 0) > 1)
+    }
     var levelRefreshSignal by remember { mutableIntStateOf(0) }
 
     DisposableEffect(profileLookupIds) {
@@ -571,6 +577,7 @@ fun Level(onBack: () -> Unit = {}) {
                 val liveLevel = payload.optInt("level", 0).coerceIn(0, 100)
                 val authoritativeExp = maxOf(liveExp, zyoraLevelExpAtStart(liveLevel))
                 profileExp = authoritativeExp
+                levelSnapshotReady = true
                 context.getSharedPreferences("hurry_auth", Context.MODE_PRIVATE).edit()
                     .putInt("level", maxOf(liveLevel, zyoraLevelProgress(authoritativeExp).level))
                     .putLong("levelExp", authoritativeExp).apply()
@@ -591,19 +598,9 @@ fun Level(onBack: () -> Unit = {}) {
         }
     }
 
-    // Safety refresh: recover automatically if a Socket.IO invalidation is missed.
-    LaunchedEffect(profileLookupId) {
-        if (profileLookupId.isNotBlank()) {
-            while (true) {
-                // Gift/level Socket.IO events refresh immediately. Keep this
-                // safety poll at 60s so an open Level page cannot create a
-                // continuous REST retry loop on a weak mobile connection.
-                delay(60_000L)
-                levelRefreshSignal++
-            }
-        }
-    }
-
+    // The Level snapshot loads once on entry and refreshes only after a committed
+    // level/profile event or Socket.IO reconnect. No periodic REST polling.
+    
     LaunchedEffect(profileLookupId, levelRefreshSignal) {
         if (profileLookupId.isNotBlank()) {
                 val profile = withContext(Dispatchers.IO) {
@@ -638,6 +635,7 @@ fun Level(onBack: () -> Unit = {}) {
                     // max it with old SharedPreferences values: that permanently
                     // preserved stale Lv.16/EXP after the server had a different snapshot.
                     profileExp = maxOf(storedExp, zyoraLevelExpAtStart(canonicalLevel))
+                    levelSnapshotReady = true
                     context.getSharedPreferences("hurry_auth", Context.MODE_PRIVATE).edit()
                         .putInt("level", maxOf(canonicalLevel, zyoraLevelProgress(profileExp).level))
                         .putLong("levelExp", profileExp).apply()
@@ -778,14 +776,16 @@ fun Level(onBack: () -> Unit = {}) {
                                     modifier = Modifier.height(28.dp).width(58.dp),
                                     contentAlignment = Alignment.CenterEnd
                                 ) {
-                                    AsyncImage(
-                                        model = rememberLevelImageRequest(levelAsset(zyoraLevelBadgeAsset(levelProgress.level))),
-                                        contentDescription = null,
-                                        modifier = Modifier.fillMaxSize(),
-                                        colorFilter = zyoraLevelColorFilter(levelProgress.level)
-                                    )
+                                    if (levelSnapshotReady) {
+                                        AsyncImage(
+                                            model = rememberLevelImageRequest(levelAsset(zyoraLevelBadgeAsset(levelProgress.level))),
+                                            contentDescription = null,
+                                            modifier = Modifier.fillMaxSize(),
+                                            colorFilter = zyoraLevelColorFilter(levelProgress.level)
+                                        )
+                                    }
                                     Text(
-                                        text = "Lv." + levelProgress.level,
+                                        text = if (levelSnapshotReady) "Lv." + levelProgress.level else "Lv.—",
                                         color = Color.White,
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.Normal,
@@ -804,7 +804,7 @@ fun Level(onBack: () -> Unit = {}) {
                                 }
                             }
                             Text(
-                                text = if (levelProgress.level >= 100) "MAX LEVEL" else
+                                text = if (!levelSnapshotReady) "Loading level..." else if (levelProgress.level >= 100) "MAX LEVEL" else
                                     "Need " + zyoraFormatExp(levelProgress.expRemaining) + " EXP • " +
                                         zyoraFormatExp(levelProgress.expIntoLevel) + " / " +
                                         zyoraFormatExp(levelProgress.expForNextLevel),
