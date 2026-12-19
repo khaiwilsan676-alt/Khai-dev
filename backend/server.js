@@ -6107,8 +6107,18 @@ io.on("connection", (socket) => {
   });
 
   socket.on("private_message", async (message = {}) => {
-    if (!message?.senderId || !message?.receiverId) return;
-    if (!socketOwnsIdentity(socket, message.senderId)) return;
+    const messageId = String(message?.id || "");
+    const rejectPrivateMessage = (code, text) => socket.emit("private_message_error", {
+      id: messageId, code, message: text
+    });
+    if (!message?.senderId || !message?.receiverId) {
+      rejectPrivateMessage("INVALID_MESSAGE", "Message details are incomplete. Please try again.");
+      return;
+    }
+    if (!socketOwnsIdentity(socket, message.senderId)) {
+      rejectPrivateMessage("SENDER_NOT_REGISTERED", "Chat is reconnecting. Please try again.");
+      return;
+    }
 
     const senderId = String(message.senderId);
     const senderAccountId = String(message.senderAccountId || socket.accountId || senderId);
@@ -6124,7 +6134,14 @@ io.on("connection", (socket) => {
       const receiver = await users.findOne({ $or: [{ uid: receiverAccountId }, { id: receiverAccountId }, { appLongId: receiverAccountId }, { accountId: receiverAccountId }, { accountNumber: receiverAccountId }] }, { projection: { blockedUsers: 1 } });
       const senderBlocks = Array.isArray(sender?.blockedUsers) ? sender.blockedUsers.map(String) : [];
       const receiverBlocks = Array.isArray(receiver?.blockedUsers) ? receiver.blockedUsers.map(String) : [];
-      if (senderBlocks.includes(receiverAccountId) || receiverBlocks.includes(senderAccountId)) return;
+      if (senderBlocks.includes(receiverAccountId)) {
+        rejectPrivateMessage("BLOCKED_BY_ME", "You blocked this person.");
+        return;
+      }
+      if (receiverBlocks.includes(senderAccountId)) {
+        rejectPrivateMessage("YOU_ARE_BLOCKED", "You are blocked by this person.");
+        return;
+      }
     }
 
     const normalizedMessage = {
@@ -6153,15 +6170,22 @@ io.on("connection", (socket) => {
     const conversationIds = [senderAccountId, receiverAccountId].filter(Boolean).sort();
     const conversationId = conversationIds.join("_");
     normalizedMessage.chatId = conversationId;
-    if (redis && conversationId) {
-      try {
-        const historyKey = "private_messages:history:" + conversationId;
-        await redis.rpush(historyKey, JSON.stringify(normalizedMessage));
-        await redis.ltrim(historyKey, -300, -1);
-        await redis.expire(historyKey, 60 * 60 * 24 * 30);
-      } catch (error) {
-        console.error("Could not persist private chat history in Redis:", error.message);
-      }
+    // Do not report a live send as successful when the canonical Redis
+    // history write failed. Otherwise online users see the message, but it
+    // disappears after reconnect because no durable conversation record exists.
+    if (!redis || !conversationId) {
+      rejectPrivateMessage("CHAT_STORAGE_UNAVAILABLE", "Chat storage is temporarily unavailable. Please retry.");
+      return;
+    }
+    try {
+      const historyKey = "private_messages:history:" + conversationId;
+      await redis.rpush(historyKey, JSON.stringify(normalizedMessage));
+      await redis.ltrim(historyKey, -300, -1);
+      await redis.expire(historyKey, 60 * 60 * 24 * 30);
+    } catch (error) {
+      console.error("Could not persist private chat history in Redis:", error.message);
+      rejectPrivateMessage("CHAT_STORAGE_UNAVAILABLE", "Message could not be saved. Please retry.");
+      return;
     }
     // Keep the existing Redis-2 transport mirror and offline queue unchanged.
     void appendRedis2("zyora2:chat:private:" + (receiverAccountId || receiverId), normalizedMessage, 604800, 300);
@@ -6180,7 +6204,12 @@ io.on("connection", (socket) => {
         await redis.expire(queueKey, 60 * 60 * 24 * 7);
       } catch (error) {
         console.error("Could not queue offline private message:", error.message);
+        rejectPrivateMessage("CHAT_QUEUE_UNAVAILABLE", "Recipient is offline and message could not be queued. Please retry.");
+        return;
       }
+    } else {
+      rejectPrivateMessage("CHAT_QUEUE_UNAVAILABLE", "Recipient is offline and message queue is unavailable.");
+      return;
     }
     livePrivateMessageMonitorBuffer.set(String(normalizedMessage.id || `${normalizedMessage.senderId || ""}_${normalizedMessage.timestamp || Date.now()}`), normalizedMessage);
     while (livePrivateMessageMonitorBuffer.size > 5000) livePrivateMessageMonitorBuffer.delete(livePrivateMessageMonitorBuffer.keys().next().value);
