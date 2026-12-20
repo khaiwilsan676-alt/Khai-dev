@@ -5597,8 +5597,10 @@ io.on("connection", (socket) => {
       socket.roomVoiceActive = canPublish;
       socket.roomVoiceRoomId = canPublish ? room : null;
       const channelName = "zyora_" + crypto.createHash("sha256").update(room).digest("hex").slice(0, 32);
-      // Stable non-zero 32-bit UID derived from the server-verified account ID.
-      const uidBytes = crypto.createHash("sha256").update(accountId).digest();
+      // Stable non-zero 32-bit UID for this authenticated socket session.
+      // Including socket.id prevents two devices/sessions for the same account
+      // from colliding when they join the same Agora channel.
+      const uidBytes = crypto.createHash("sha256").update(accountId + ":" + socket.id).digest();
       const uid = (uidBytes.readUInt32BE(0) & 0x7fffffff) || 1;
       const now = Math.floor(Date.now() / 1000);
       const expiresAt = now + 60 * 60;
