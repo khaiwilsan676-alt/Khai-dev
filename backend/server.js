@@ -1691,7 +1691,7 @@ app.get("/api/users", async (req, res) => {
           "accountId", "accountNumber", "Account Number", "Account ID",
           "displayAccountNumber", "displayUserNumber", "uid", "id", "appLongId"
         ];
-        const idCacheKey = `zyora:id-search:${q}`;
+        const idCacheKey = `zyora:id-search:exact:${q}`;
         let exactMatches = null;
         // Redis is an optional short-lived acceleration layer; Mongo/GitHub storage remains authoritative.
         if (redis) {
@@ -1706,7 +1706,8 @@ app.get("/api/users", async (req, res) => {
           }
         }
         if (exactMatches === null) {
-          exactMatches = await users.findByIdentifierPrefix(q, identifierFields, 20);
+          const exactConditions = identifierFields.flatMap(field => [{ [field]: q }, ...(["accountId", "accountNumber", "displayUserNumber"].includes(field) ? [{ [field]: numericQ }] : [])]);
+          exactMatches = await users.find({ $or: exactConditions }).limit(20).toArray();
           if (redis) {
             try {
               await redis.set(idCacheKey, JSON.stringify(exactMatches), { ex: exactMatches.length ? 15 : 4 });
@@ -2439,12 +2440,14 @@ const walletUserQuery = (userId) => ({ $or: [
 async function ensureWalletUser(userId) {
   if (!db) throw new Error("GitHub storage is not connected");
   const users = db.collection("users");
-  const key = String(userId);
+  const key = String(userId).trim();
+  const officialUidByAccountId = {"1000":"sOYIW23fT7PPcYAXbpXGrIZpDSx2","1001":"stGZhZLE7jNHKHjGJM0uJsKLhop1","1002":"mG3CJHcfaQPbvVkWnnMJJjkmLHA3","1003":"uNLAMrqeTaYq3G95SxjcbKPlCMc2","500002":"g0d2pU1SIcMdSAA9UjayDsIPjYv1","500003":"nB0zGbJu5yf7ZeHMt5pnMIhzjGB3","500004":"i8uHx21ZMOSL8tR2Gim14bDJ36E3","500005":"t8wb0Hhj6aeArzxBhLdRkrzFOMz2"};
+  const canonicalKey = officialUidByAccountId[key] || key;
   // Resolve one canonical document in a stable identity order. A broad $or
   // can match duplicate legacy user documents and let balance reads/debits
   // operate on different records.
   const identityQueries = [
-    { uid: key }, { id: key }, { appLongId: key },
+    { uid: canonicalKey }, { id: canonicalKey }, { appLongId: canonicalKey },
     { accountId: key }, { accountNumber: key }, { displayUserNumber: key }
   ];
   let user = null;
@@ -2453,13 +2456,13 @@ async function ensureWalletUser(userId) {
     if (user) break;
   }
   if (!user) {
-    const legacy = await db.collection("luckyBagWallets").findOne({ userId: key });
+    const legacy = await db.collection("luckyBagWallets").findOne({ userId: canonicalKey });
     const initialCoins = Number(legacy?.balance ?? 0);
-    await users.updateOne({ uid: key }, { $setOnInsert: {
-      uid: key, id: key, appLongId: key,
+    await users.updateOne({ uid: canonicalKey }, { $setOnInsert: {
+      uid: canonicalKey, id: canonicalKey, appLongId: canonicalKey,
       coins: initialCoins, diamonds: 0, createdAt: Date.now()
     } }, { upsert: true });
-    user = await users.findOne({ uid: key });
+    user = await users.findOne({ uid: canonicalKey });
   }
   // MongoDB numeric comparisons are type-sensitive. Older wallet records can
   // contain coins as a numeric string (for example "50000"): walletBalance()
