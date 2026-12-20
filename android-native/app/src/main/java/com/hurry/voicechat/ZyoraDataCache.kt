@@ -2,7 +2,6 @@ package com.hurry.voicechat
 
 import android.content.Context
 import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
 import java.util.LinkedHashMap
 import java.util.concurrent.ConcurrentHashMap
@@ -64,36 +63,39 @@ internal object ZyoraDataCache {
         }
 
         val mutex = locks.computeIfAbsent(key) { Mutex() }
-        val result = mutex.withLock {
+        mutex.lock()
+        val result = try {
             val latest = synchronized(memory) { memory[key] }
             val latestAge = latest?.let { System.currentTimeMillis() - it.savedAt } ?: Long.MAX_VALUE
             if (!forceRefresh && latest != null && latestAge in 0..maxAgeMs) {
-                return@withLock runCatching { JSONObject(latest.payload) }.getOrNull()
-            }
-
-            val generation = generations.computeIfAbsent(key) { AtomicLong(0L) }.get()
-            val fresh = runCatching { fetch() }.getOrNull()
-            if (fresh != null) {
-                val payload = fresh.toString()
-                val savedAt = System.currentTimeMillis()
-                // Do not let a GET that started before a successful mutation repopulate
-                // the cache with an older snapshot after that mutation invalidated it.
-                if (generations[key]?.get() == generation) {
-                    synchronized(memory) { memory[key] = Entry(payload, savedAt) }
-                    runCatching {
-                        val stored = JSONObject()
-                            .put("_zyoraCacheSavedAt", savedAt)
-                            .put("_zyoraCachePayload", fresh)
-                        NativeIndexDatabase(context.applicationContext).saveProfileIfChanged(dbKey, stored)
+                runCatching { JSONObject(latest.payload) }.getOrNull()
+            } else {
+                val generation = generations.computeIfAbsent(key) { AtomicLong(0L) }.get()
+                val fresh = runCatching { fetch() }.getOrNull()
+                if (fresh != null) {
+                    val payload = fresh.toString()
+                    val savedAt = System.currentTimeMillis()
+                    // Do not let a GET that started before a successful mutation repopulate
+                    // the cache with an older snapshot after that mutation invalidated it.
+                    if (generations[key]?.get() == generation) {
+                        synchronized(memory) { memory[key] = Entry(payload, savedAt) }
+                        runCatching {
+                            val stored = JSONObject()
+                                .put("_zyoraCacheSavedAt", savedAt)
+                                .put("_zyoraCachePayload", fresh)
+                            NativeIndexDatabase(context.applicationContext).saveProfileIfChanged(dbKey, stored)
+                        }
                     }
+                    runCatching { JSONObject(payload) }.getOrNull()
+                } else {
+                    // Stale-while-revalidate fallback: never blank a screen just because
+                    // the network is temporarily unavailable.
+                    latest?.let { runCatching { JSONObject(it.payload) }.getOrNull() }
+                        ?: cached?.let { runCatching { JSONObject(it.payload) }.getOrNull() }
                 }
-                return@withLock runCatching { JSONObject(payload) }.getOrNull()
             }
-
-            // Stale-while-revalidate fallback: never blank a screen just because
-            // the network is temporarily unavailable.
-            latest?.let { runCatching { JSONObject(it.payload) }.getOrNull() }
-                ?: cached?.let { runCatching { JSONObject(it.payload) }.getOrNull() }
+        } finally {
+            mutex.unlock()
         }
         if (!mutex.isLocked) locks.remove(key, mutex)
         return result
