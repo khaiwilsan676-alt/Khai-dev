@@ -392,10 +392,10 @@ private fun WalletNativePage(onBack: () -> Unit, initialTab: Int, onChat: (Strin
     }
     // Render the last known wallet snapshot immediately; never flash zero while refreshes run.
     var coins by remember(walletUserId) {
-        mutableStateOf(walletCachePrefs.getLong("balance_$walletUserId", 0L).coerceAtLeast(0L))
+        mutableStateOf(walletCachePrefs.getLong("balance_$walletUserId", walletCachePrefs.getLong("balance_$walletAccountId", 0L)).coerceAtLeast(0L))
     }
     var diamonds by remember(walletUserId) {
-        mutableStateOf(walletCachePrefs.getLong("diamonds_$walletUserId", 0L).coerceAtLeast(0L))
+        mutableStateOf(walletCachePrefs.getLong("diamonds_$walletUserId", walletCachePrefs.getLong("diamonds_$walletAccountId", 0L)).coerceAtLeast(0L))
     }
     var lastWalletEventAt by remember(walletUserId) { mutableLongStateOf(0L) }
     // In-flight HTTP snapshots must never replace a newer Socket.IO wallet event.
@@ -484,10 +484,14 @@ private fun WalletNativePage(onBack: () -> Unit, initialTab: Int, onChat: (Strin
                                 recordTransaction(context, walletUserId, "Google Play Recharge", credited, "coin")
                             }
                         }
+                        val syncedAt = System.currentTimeMillis()
                         walletCachePrefs.edit()
                             .putLong("balance_$walletUserId", serverBalance)
                             .putLong("diamonds_$walletUserId", serverDiamonds)
-                            .putLong("last_sync_$walletUserId", System.currentTimeMillis())
+                            .putLong("last_sync_$walletUserId", syncedAt)
+                            .putLong("balance_$walletAccountId", serverBalance)
+                            .putLong("diamonds_$walletAccountId", serverDiamonds)
+                            .putLong("last_sync_$walletAccountId", syncedAt)
                             .apply()
                         coins = serverBalance
                         diamonds = serverDiamonds
@@ -764,10 +768,14 @@ private fun WalletNativePage(onBack: () -> Unit, initialTab: Int, onChat: (Strin
                                         val serverBalance = updated.optLong("balance").coerceAtLeast(0L)
                                         val serverDiamonds = updated.optLong("diamonds").coerceAtLeast(0L)
                                         dao.saveUserData(UserDataEntity(balance = serverBalance, diamonds = serverDiamonds))
+                                        val syncedAt = System.currentTimeMillis()
                                         walletCachePrefs.edit()
                                             .putLong("balance_$walletUserId", serverBalance)
                                             .putLong("diamonds_$walletUserId", serverDiamonds)
-                                            .putLong("last_sync_$walletUserId", System.currentTimeMillis())
+                                            .putLong("last_sync_$walletUserId", syncedAt)
+                                            .putLong("balance_$walletAccountId", serverBalance)
+                                            .putLong("diamonds_$walletAccountId", serverDiamonds)
+                                            .putLong("last_sync_$walletAccountId", syncedAt)
                                             .apply()
                                         recordTransaction(context, walletUserId, "Diamond Exchange", -d, "diamond")
                                         din = ""; cin = ""
