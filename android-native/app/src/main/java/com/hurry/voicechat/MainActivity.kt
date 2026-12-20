@@ -1226,7 +1226,7 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
                             horizontalArrangement = Arrangement.Center
                         ) {
                             Text("By", color = Color(0xFF555555), fontSize = 12.sp)
-                            val ownerImage = notice.optString("ownerImage")
+                            val ownerImage = notice.optString("actorImage").ifBlank { notice.optString("ownerImage") }
                             if (ownerImage.isNotBlank()) AsyncImage(
                                 model = ownerImage, contentDescription = "Room owner avatar",
                                 modifier = Modifier.padding(start = 7.dp).size(27.dp).clip(CircleShape),
