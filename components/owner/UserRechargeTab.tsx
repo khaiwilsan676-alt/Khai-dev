@@ -178,9 +178,9 @@ export default function UserRechargeTab({ ownerSessionToken }: { ownerSessionTok
             <div className="max-h-[calc(90vh-76px)] overflow-y-auto p-4 sm:p-6">
               <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
                 <div className="rounded-lg bg-slate-50 p-3"><div className="text-[10px] text-slate-500">Current Balance</div><div className="mt-1 text-sm font-extrabold text-slate-900">{format(selected.currentBalance)}</div></div>
-                <div className="rounded-lg bg-slate-50 p-3"><div className="text-[10px] text-slate-500">Order Coins</div><div className="mt-1 text-sm font-extrabold text-slate-900">{format(selected.orderCoins)}</div></div>
+                <div className="rounded-lg bg-slate-50 p-3"><div className="text-[10px] text-slate-500">Recharge Count</div><div className="mt-1 text-sm font-extrabold text-slate-900">{format(history.length)}</div></div>
                 <div className="rounded-lg bg-slate-50 p-3"><div className="text-[10px] text-slate-500">Total Coins</div><div className="mt-1 text-sm font-extrabold text-[#197477]">{format(selected.totalCoins)}</div></div>
-                <div className="rounded-lg bg-slate-50 p-3"><div className="text-[10px] text-slate-500">Recharge Amount</div><div className="mt-1 text-sm font-extrabold text-slate-900">₹{format(selected.rupees)}</div></div>
+                <div className="rounded-lg bg-slate-50 p-3"><div className="text-[10px] text-slate-500">Total Paid</div><div className="mt-1 text-sm font-extrabold text-slate-900">₹{format(history.reduce((sum, item) => sum + number(item.rupees), 0))}</div></div>
               </div>
               {historyError && <div className="mb-3 rounded-lg bg-red-50 p-3 text-sm text-red-700">{historyError}</div>}
               {historyLoading ? <div className="py-12 text-center text-sm text-slate-500">Loading user history…</div> : history.length === 0 && !historyError ? (
