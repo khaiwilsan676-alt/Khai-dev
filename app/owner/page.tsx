@@ -35,6 +35,7 @@ import OwnerAssetsPanel from '@/components/owner/OwnerAssetsPanel';
 import GameManagementTab from '@/components/owner/GameManagementTab';
 import ThemesTab from '@/components/owner/ThemesTab';
 import MasterWalletTab from '@/components/owner/MasterWalletTab';
+import UserRechargeTab from '@/components/owner/UserRechargeTab';
 import FeedbackTab from '@/components/owner/FeedbackTab';
 import AccountDeletionsTab from '@/components/owner/AccountDeletionsTab';
 import OfficialMsgTab from '@/components/owner/OfficialMsgTab';
@@ -1312,6 +1313,7 @@ export default function StaffPanel() {
             items={[
               { id: 'wallet', label: 'Master Wallet', icon: '💳' },
               { id: 'seller_center', label: 'Seller Center', icon: '🛒' },
+              { id: 'user_recharge', label: 'User Recharge', icon: '💰' },
             ]}
           />
           <SidebarCategory
@@ -1463,6 +1465,8 @@ export default function StaffPanel() {
             <OwnerAssetsPanel ownerSessionToken={ownerSessionToken} users={users} />
           </div>
         )}
+
+        {activeTab === 'user_recharge' && <UserRechargeTab ownerSessionToken={ownerSessionToken} />}
 
         {activeTab === 'wallet' && (
           <MasterWalletTab
