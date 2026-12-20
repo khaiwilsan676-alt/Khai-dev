@@ -666,15 +666,25 @@ fun HomeScreen(
                 listOf("honour", "charm", "room").forEach { category ->
                     launch(Dispatchers.IO) {
                         val avatars = runCatching {
-                            val connection = (java.net.URL("https://zyora-group-voice-chat.onrender.com/api/leaderboard?tab=$category&period=daily").openConnection() as java.net.HttpURLConnection).apply {
-                                connectTimeout = 8_000
-                                readTimeout = 10_000
-                                setRequestProperty("Accept", "application/json")
-                            }
-                            try {
-                                if (connection.responseCode !in 200..299) error("Leaderboard unavailable")
-                                val rows = org.json.JSONObject(connection.inputStream.bufferedReader().use { it.readText() }).optJSONArray("leaderboard") ?: org.json.JSONArray()
-                                val rankedAvatars = (0 until 3).map { index ->
+                            val response = ZyoraDataCache.getJson(
+                                context = context,
+                                key = "home-leaderboard:$category:daily",
+                                maxAgeMs = 300_000L
+                            ) {
+                                val connection = (java.net.URL("https://zyora-group-voice-chat.onrender.com/api/leaderboard?tab=$category&period=daily").openConnection() as java.net.HttpURLConnection).apply {
+                                    connectTimeout = 8_000
+                                    readTimeout = 10_000
+                                    setRequestProperty("Accept", "application/json")
+                                }
+                                try {
+                                    if (connection.responseCode !in 200..299) return@getJson null
+                                    org.json.JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+                                } finally {
+                                    connection.disconnect()
+                                }
+                            } ?: return@runCatching null
+                            val rows = response.optJSONArray("leaderboard") ?: org.json.JSONArray()
+                            val rankedAvatars = (0 until 3).map { index ->
                                     val row = rows.optJSONObject(index)
                                     val image = row?.let { item ->
                                         sequenceOf("image", "dp", "photoURL", "photoUrl", "avatar", "avatarUrl", "profileImage", "picture")
@@ -695,9 +705,8 @@ fun HomeScreen(
                                         else -> RAW + image.trimStart('/')
                                     }
                                 }
-                                // Rank 1 stays centred; rank 2 left; rank 3 right.
-                                listOf(rankedAvatars[1], rankedAvatars[0], rankedAvatars[2])
-                            } finally { connection.disconnect() }
+                            // Rank 1 stays centred; rank 2 left; rank 3 right.
+                            listOf(rankedAvatars[1], rankedAvatars[0], rankedAvatars[2])
                         }.getOrNull()
                         if (avatars != null) {
                             withContext(Dispatchers.Main) {
