@@ -129,17 +129,32 @@ internal object ProfilePersistence {
             val removeFields = fields.filter { (_, value) -> value.isBlank() || value == "[]" }.keys.toList()
             fields.forEach { (key, value) -> payload.put(key, value) }
             if (removeFields.isNotEmpty()) payload.put("removeFields", JSONArray(removeFields))
+            // Profile writes must carry the current Firebase identity. The server
+            // remains responsible for validating authorization and MongoDB persistence.
+            val idToken = firebaseIdToken() ?: return@runCatching false
             val connection = (URL("$API/api/users").openConnection() as HttpURLConnection).apply {
                 requestMethod = "PUT"
                 connectTimeout = 12000
-                readTimeout = 12000
+                readTimeout = 20000
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                setRequestProperty("Accept", "application/json")
+                setRequestProperty("Authorization", "Bearer $idToken")
+                setRequestProperty("Cache-Control", "no-store")
             }
-            connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
-            val status = connection.responseCode
-            connection.disconnect()
-            status in 200..299
+            try {
+                connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+                val status = connection.responseCode
+                val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+                val response = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                if (status !in 200..299 || response.isBlank()) return@runCatching false
+                val result = JSONObject(response)
+                // HTTP 200 alone is insufficient: only accept an explicit server
+                // success plus the persisted user snapshot as a completed save.
+                result.optBoolean("success") && result.optJSONObject("user") != null
+            } finally {
+                connection.disconnect()
+            }
         }.getOrDefault(false)
     }
 
