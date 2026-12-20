@@ -104,18 +104,14 @@ fun AgoraRoomVoice(
                 // actually joined. This avoids a first-join race where audience
                 // clients join successfully but remote audio stays muted until a
                 // later role change (for example, taking and leaving a seat).
-                engine.get()?.runCatching {
-                    muteAllRemoteAudioStreams(!latestPlaybackEnabled.value)
-                }
+                runCatching { engine.get()?.muteAllRemoteAudioStreams(!latestPlaybackEnabled.value) }
                 latestSpeakingChanged.value(false)
             }
 
             override fun onUserJoined(uid: Int, elapsed: Int) {
                 // Explicitly subscribe each newly discovered speaker. Seat status
                 // controls local publishing only; it must never gate listening.
-                engine.get()?.runCatching {
-                    muteRemoteAudioStream(uid, !latestPlaybackEnabled.value)
-                }
+                runCatching { engine.get()?.muteRemoteAudioStream(uid, !latestPlaybackEnabled.value) }
             }
 
             override fun onLeaveChannel(stats: IRtcEngineEventHandler.RtcStats?) {
@@ -221,9 +217,7 @@ fun AgoraRoomVoice(
                             if (result == 0) {
                                 channelJoined.set(true)
                                 joinedAsPublisher.set(shouldPublish)
-                                activeEngine.runCatching {
-                                    muteAllRemoteAudioStreams(!latestPlaybackEnabled.value)
-                                }
+                                runCatching { activeEngine.muteAllRemoteAudioStreams(!latestPlaybackEnabled.value) }
                             } else {
                                 Log.e("ZyoraAgora", "joinChannel failed result=$result")
                                 latestSpeakingChanged.value(false)
@@ -238,9 +232,7 @@ fun AgoraRoomVoice(
                             // particular, keep audience audio subscription enabled
                             // independently from microphone/seat publishing changes.
                             val optionsResult = activeEngine.updateChannelMediaOptions(options)
-                            activeEngine.runCatching {
-                                muteAllRemoteAudioStreams(!latestPlaybackEnabled.value)
-                            }
+                            runCatching { activeEngine.muteAllRemoteAudioStreams(!latestPlaybackEnabled.value) }
                             if (roleChanged) {
                                 if (tokenResult == 0 && optionsResult == 0) {
                                     joinedAsPublisher.set(shouldPublish)
