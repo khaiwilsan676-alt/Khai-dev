@@ -76,8 +76,8 @@ fun ZyoraLoadingCard(
     ) {
         Box(
             modifier = Modifier
-                .width(104.dp)
-                .height(76.dp)
+                .width(92.dp)
+                .height(66.dp)
                 .clip(RoundedCornerShape(14.dp))
                 .background(Color.White),
             contentAlignment = Alignment.Center
