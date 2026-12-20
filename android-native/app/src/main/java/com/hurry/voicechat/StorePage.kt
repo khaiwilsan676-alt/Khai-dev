@@ -1549,14 +1549,23 @@ fun NativeOwnedMedalShowcase(userId: String, onDataLoaded: ((Boolean) -> Unit)? 
     }
     val refreshVersion = nativeMedalRefreshVersions[userId] ?: 0L
     LaunchedEffect(userId, refreshVersion) {
-        if (userId.isNotBlank()) withContext(Dispatchers.IO) {
-            runCatching {
-                val items = loadNativeStoreInventorySnapshot(appContext, userId) ?: error("Medal inventory unavailable")
+        if (userId.isNotBlank()) {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val items = loadNativeStoreInventorySnapshot(appContext, userId)
+                        ?: error("Medal inventory unavailable")
                     (0 until items.length()).mapNotNull { items.optJSONObject(it) }
                         .filter { it.optString("tab") == "Medal" && it.optLong("expiresAt") > System.currentTimeMillis() }
-                } finally { connection.disconnect() }
-            }.onSuccess { medals = it; onDataLoaded?.invoke(it.isNotEmpty()) }
-                .onFailure { onDataLoaded?.invoke(medals.isNotEmpty()) }
+                }
+            }
+            result.onSuccess {
+                medals = it
+                onDataLoaded?.invoke(it.isNotEmpty())
+            }.onFailure {
+                onDataLoaded?.invoke(medals.isNotEmpty())
+            }
+        } else {
+            onDataLoaded?.invoke(medals.isNotEmpty())
         }
     }
     LaunchedEffect(medals) {
