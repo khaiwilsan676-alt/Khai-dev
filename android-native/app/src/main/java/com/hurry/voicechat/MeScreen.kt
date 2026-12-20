@@ -456,14 +456,13 @@ fun MeScreen(onOpen: (String) -> Unit = {}, onPublicProfile: (RoomProfileUser) -
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
-                                if (assignedSpecialId != null || account in setOf("100002", "100003", "500001", "500002", "500003", "500004", "500005")) {
+                                if (assignedSpecialId != null || account in setOf("1000", "1001", "1002", "1003", "100002", "100003", "500001", "500002", "500003", "500004", "500005")) {
                                     Image(
                                         painter = painterResource(R.drawable.wp_img_20261101_125212),
                                         contentDescription = "Official ID",
                                         modifier = Modifier.height(22.dp).widthIn(max = 52.dp),
                                         contentScale = ContentScale.Fit
                                     )
-                                    Text(account, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = Color(0xFF111827))
                                 } else {
                                     Text("ID:$account", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = Color(0xFF111827))
                                 }
