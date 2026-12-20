@@ -137,10 +137,19 @@ class MainActivity : ComponentActivity() {
             }
             LaunchedEffect(authenticated, profileSetupComplete) {
                 if (authenticated && profileSetupComplete && !getSharedPreferences("hurry_auth", android.content.Context.MODE_PRIVATE).getBoolean("needsProfileSetup", false)) {
-                    ZyoraStartupSplashState.homeReady = false
-                    showHomeWarmup = true
-                    kotlinx.coroutines.withTimeoutOrNull(12_000L) {
-                        snapshotFlow { ZyoraStartupSplashState.homeReady }.first { it }
+                    // A successful Room sync is persisted across process death. When that
+                    // snapshot exists, let Home render from its local Room cache immediately
+                    // instead of showing the blocking startup overlay on every app reopen.
+                    val hasCachedRoomSnapshot = getSharedPreferences(
+                        "native_room_sync",
+                        android.content.Context.MODE_PRIVATE
+                    ).getLong("last_sync_at", 0L) > 0L
+                    ZyoraStartupSplashState.homeReady = hasCachedRoomSnapshot
+                    showHomeWarmup = !hasCachedRoomSnapshot
+                    if (!hasCachedRoomSnapshot) {
+                        kotlinx.coroutines.withTimeoutOrNull(12_000L) {
+                            snapshotFlow { ZyoraStartupSplashState.homeReady }.first { it }
+                        }
                     }
                     showHomeWarmup = false
                 } else {
