@@ -1709,6 +1709,10 @@ private fun isOfficialAuthUser(user: JSONObject): Boolean {
     if (accountId in setOf("100002", "100003", "500001", "500002", "500003", "500004", "500005", "700001", "700002", "700003")) return true
     val uid = user.optString("localId").trim()
     return uid in setOf(
+        "sOYIW23fT7PPcYAXbpXGrIZpDSx2", "firebase:sOYIW23fT7PPcYAXbpXGrIZpDSx2",
+        "stGZhZLE7jNHKHjGJM0uJsKLhop1", "firebase:stGZhZLE7jNHKHjGJM0uJsKLhop1",
+        "mG3CJHcfaQPbvVkWnnMJJjkmLHA3", "firebase:mG3CJHcfaQPbvVkWnnMJJjkmLHA3",
+        "uNLAMrqeTaYq3G95SxjcbKPlCMc2", "firebase:uNLAMrqeTaYq3G95SxjcbKPlCMc2",
         "mhg5MzmPcAMbH7InQwZClPfF42M2",
         "na7uRGa4ZPU4Suq6P63fxX6q1P12",
         "dCt4l5GbjnMpOeBywiDSH6XfCoj1",
@@ -1945,6 +1949,14 @@ private fun syncHurryUser(
     if (uid.isBlank()) throw IllegalStateException("Sign-in service did not return a user ID.")
 
     val specialAccounts = mapOf(
+        "sOYIW23fT7PPcYAXbpXGrIZpDSx2" to "1000",
+        "firebase:sOYIW23fT7PPcYAXbpXGrIZpDSx2" to "1000",
+        "stGZhZLE7jNHKHjGJM0uJsKLhop1" to "1001",
+        "firebase:stGZhZLE7jNHKHjGJM0uJsKLhop1" to "1001",
+        "mG3CJHcfaQPbvVkWnnMJJjkmLHA3" to "1002",
+        "firebase:mG3CJHcfaQPbvVkWnnMJJjkmLHA3" to "1002",
+        "uNLAMrqeTaYq3G95SxjcbKPlCMc2" to "1003",
+        "firebase:uNLAMrqeTaYq3G95SxjcbKPlCMc2" to "1003",
         "mhg5MzmPcAMbH7InQwZClPfF42M2" to "100002",
         "na7uRGa4ZPU4Suq6P63fxX6q1P12" to "100002",
         "dCt4l5GbjnMpOeBywiDSH6XfCoj1" to "100003",
