@@ -38,6 +38,11 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.PlatformTextStyle
@@ -352,6 +357,39 @@ private fun WalletNativePage(onBack: () -> Unit, initialTab: Int, onChat: (Strin
     }
 
     var tab by remember { mutableStateOf(initialTab) }
+    val walletScrollState = rememberScrollState()
+    val density = LocalDensity.current
+    var walletRefreshing by remember(walletUserId) { mutableStateOf(false) }
+    var manualRefreshGeneration by remember(walletUserId) { mutableIntStateOf(0) }
+    var pullDistancePx by remember(walletUserId) { mutableFloatStateOf(0f) }
+    val walletRefreshConnection = remember(walletScrollState, walletRefreshing, density) {
+        object : NestedScrollConnection {
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (available.y > 0f && walletScrollState.value == 0 && !walletRefreshing) {
+                    pullDistancePx = (pullDistancePx + available.y).coerceAtMost(with(density) { 120.dp.toPx() })
+                    return Offset(0f, available.y)
+                }
+                return Offset.Zero
+            }
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (available.y < 0f && pullDistancePx > 0f) {
+                    val consumedY = available.y.coerceAtLeast(-pullDistancePx)
+                    pullDistancePx = (pullDistancePx + consumedY).coerceAtLeast(0f)
+                    return Offset(0f, consumedY)
+                }
+                return Offset.Zero
+            }
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                val shouldRefresh = pullDistancePx >= with(density) { 72.dp.toPx() } && !walletRefreshing
+                pullDistancePx = 0f
+                if (shouldRefresh) {
+                    walletRefreshing = true
+                    manualRefreshGeneration += 1
+                }
+                return Velocity.Zero
+            }
+        }
+    }
     // Render the last known wallet snapshot immediately; never flash zero while refreshes run.
     var coins by remember(walletUserId) {
         mutableStateOf(walletCachePrefs.getLong("balance_$walletUserId", 0L).coerceAtLeast(0L))
@@ -391,6 +429,9 @@ private fun WalletNativePage(onBack: () -> Unit, initialTab: Int, onChat: (Strin
                         .putLong("balance_$walletUserId", visibleBalance)
                         .putLong("diamonds_$walletUserId", updatedDiamonds)
                         .putLong("last_sync_$walletUserId", eventAt)
+                        .putLong("balance_$walletAccountId", visibleBalance)
+                        .putLong("diamonds_$walletAccountId", updatedDiamonds)
+                        .putLong("last_sync_$walletAccountId", eventAt)
                         .apply()
                     withContext(Dispatchers.IO) {
                         dao.saveUserData(UserDataEntity(balance = visibleBalance, diamonds = updatedDiamonds))
@@ -471,9 +512,9 @@ private fun WalletNativePage(onBack: () -> Unit, initialTab: Int, onChat: (Strin
         onDispose { playBilling.close() }
     }
 
-    LaunchedEffect(walletUserId) {
-        if (walletUserId.isBlank()) return@LaunchedEffect
-
+    LaunchedEffect(walletUserId, manualRefreshGeneration) {
+        if (walletUserId.isBlank()) { walletRefreshing = false; return@LaunchedEffect }
+        try {
         val balanceKey = "balance_$walletUserId"
         val diamondsKey = "diamonds_$walletUserId"
         val syncKey = "last_sync_$walletUserId"
@@ -517,15 +558,22 @@ private fun WalletNativePage(onBack: () -> Unit, initialTab: Int, onChat: (Strin
         val displayedBalance = (serverBalance + NativeWalletPending.delta(context, walletUserId)).coerceAtLeast(0L)
 
         dao.saveUserData(UserDataEntity(balance = displayedBalance, diamonds = serverDiamonds))
+        val syncedAt = System.currentTimeMillis()
         walletCachePrefs.edit()
             .putLong(balanceKey, displayedBalance)
             .putLong(diamondsKey, serverDiamonds)
-            .putLong(syncKey, System.currentTimeMillis())
+            .putLong(syncKey, syncedAt)
+            .putLong("balance_$walletAccountId", displayedBalance)
+            .putLong("diamonds_$walletAccountId", serverDiamonds)
+            .putLong("last_sync_$walletAccountId", syncedAt)
             .apply()
 
         // Update only the balance fields; the rest of the wallet UI stays mounted.
         if (coins != displayedBalance) coins = displayedBalance
         if (diamonds != serverDiamonds) diamonds = serverDiamonds
+        } finally {
+            walletRefreshing = false
+        }
     }
 
     if (showDetails != null) {
@@ -581,7 +629,7 @@ private fun WalletNativePage(onBack: () -> Unit, initialTab: Int, onChat: (Strin
                         }
                     )
                 }
-                .then(if (tab == 2) Modifier else Modifier.verticalScroll(rememberScrollState()))
+                .then(if (tab == 2) Modifier else Modifier.nestedScroll(walletRefreshConnection).verticalScroll(walletScrollState))
             ) {
 
                 // ─── Banner ───
@@ -735,6 +783,10 @@ private fun WalletNativePage(onBack: () -> Unit, initialTab: Int, onChat: (Strin
 
                 Spacer(Modifier.height(if (tab == 1) 100.dp else 24.dp))
             }
+        }
+
+        if (walletRefreshing) {
+            ZyoraLoadingCard(loading = true, modifier = Modifier.align(Alignment.Center))
         }
 
         if (tab == 1) {
