@@ -602,6 +602,7 @@ fun HomeScreen(
     }
 
     var remoteBanners by remember { mutableStateOf<List<HomeBanner>>(emptyList()) }
+    var leaderboardAvatarsLoading by remember { mutableStateOf(false) }
     LaunchedEffect(selectedTab) {
         if (selectedTab == HurryTab.HOME) {
             HurryApi.fetchHomeBanners()?.let { remoteBanners = it }
@@ -660,6 +661,7 @@ fun HomeScreen(
         val cacheIsFresh = cacheHasAllDailyAvatars &&
             System.currentTimeMillis() - cache.lastRefreshAt < 300_000L
         if (cacheIsFresh || cache.refreshInFlight) return@LaunchedEffect
+        leaderboardAvatarsLoading = !cacheHasAllDailyAvatars
         cache.refreshInFlight = true
         var successfulCategories = 0
         try {
@@ -729,6 +731,7 @@ fun HomeScreen(
             }
         } finally {
             cache.refreshInFlight = false
+            leaderboardAvatarsLoading = false
         }
     }
     // Shared cache snapshot is read in HomeScreen scope for the three leaderboard cards.
@@ -1004,9 +1007,9 @@ fun HomeScreen(
                                     .graphicsLayer { translationY = -4.dp.toPx() },
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                HurryCategoryCard("Honour", HONOUR_BG, dailyTopThreeAvatars["honour"].orEmpty(), Modifier.weight(1f)) { onLeaderboard("honour") }
-                                HurryCategoryCard("Charm", CHARM_BG, dailyTopThreeAvatars["charm"].orEmpty(), Modifier.weight(1f)) { onLeaderboard("charm") }
-                                HurryCategoryCard("Room", ROOM_BG, dailyTopThreeAvatars["room"].orEmpty(), Modifier.weight(1f)) { onLeaderboard("room") }
+                                HurryCategoryCard("Honour", HONOUR_BG, dailyTopThreeAvatars["honour"].orEmpty(), Modifier.weight(1f), loading = leaderboardAvatarsLoading) { onLeaderboard("honour") }
+                                HurryCategoryCard("Charm", CHARM_BG, dailyTopThreeAvatars["charm"].orEmpty(), Modifier.weight(1f), loading = leaderboardAvatarsLoading) { onLeaderboard("charm") }
+                                HurryCategoryCard("Room", ROOM_BG, dailyTopThreeAvatars["room"].orEmpty(), Modifier.weight(1f), loading = leaderboardAvatarsLoading) { onLeaderboard("room") }
                             }
                         }
 
@@ -1525,6 +1528,7 @@ private fun HurryCategoryCard(
     bg: Int,
     topThreeAvatars: List<String>,
     modifier: Modifier = Modifier,
+    loading: Boolean = false,
     onClick: () -> Unit = {}
 ) {
     Box(modifier.height(92.dp).clip(RoundedCornerShape(16.dp)).clickable { onClick() }) {
@@ -1549,6 +1553,11 @@ private fun HurryCategoryCard(
             Image(painter = painterResource(id = CARD_FRAME), contentDescription = null, modifier = Modifier.fillMaxWidth().wrapContentHeight(), contentScale = ContentScale.FillWidth)
         }
     }
+        if (loading) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                ZyoraLoadingCard(loading = true, modifier = Modifier.fillMaxSize())
+            }
+        }
 }
 
 @Composable
