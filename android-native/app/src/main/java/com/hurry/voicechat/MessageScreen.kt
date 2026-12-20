@@ -229,24 +229,27 @@ private fun resolveChatAvatar(value: String): String {
 private suspend fun fetchLatestChatProfile(peerId: String): JSONObject? = withContext(Dispatchers.IO) {
     if (peerId.isBlank() || peerId.startsWith("hurry_")) return@withContext null
     val encoded = java.net.URLEncoder.encode(peerId, "UTF-8")
-    val connection = (java.net.URL("https://zyora-group-voice-chat.onrender.com/api/users?uid=$encoded&accountId=$encoded")
-        .openConnection() as java.net.HttpURLConnection).apply {
-        requestMethod = "GET"
-        connectTimeout = 3500
-        readTimeout = 3500
-        setRequestProperty("Accept", "application/json")
+    val root = ZyoraDataCache.getJson(
+        context = appContext(),
+        key = "chat-peer-profile:$peerId",
+        maxAgeMs = 10_000L
+    ) {
+        val connection = (java.net.URL("https://zyora-group-voice-chat.onrender.com/api/users?uid=$encoded&accountId=$encoded")
+            .openConnection() as java.net.HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 6000
+            readTimeout = 8000
+            setRequestProperty("Accept", "application/json")
+        }
+        try {
+            if (connection.responseCode !in 200..299) return@getJson null
+            val body = connection.inputStream.bufferedReader().use { it.readText() }
+            JSONObject(body)
+        } finally {
+            connection.disconnect()
+        }
     }
-    try {
-        if (connection.responseCode !in 200..299) return@withContext null
-        val body = connection.inputStream.bufferedReader().use { it.readText() }
-        val response = JSONObject(body)
-        response.optJSONObject("user")
-            ?: response.optJSONArray("users")?.optJSONObject(0)
-    } catch (_: Exception) {
-        null
-    } finally {
-        connection.disconnect()
-    }
+    root?.optJSONObject("user") ?: root?.optJSONArray("users")?.optJSONObject(0)
 }
 
 @OptIn(ExperimentalGraphicsApi::class)

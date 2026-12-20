@@ -20,6 +20,16 @@ import okio.Path.Companion.toPath
  * on older phones without disabling image caching.
  */
 class ZyoraApplication : Application(), SingletonImageLoader.Factory {
+    override fun onCreate() {
+        super.onCreate()
+        appContext = applicationContext
+    }
+
+    companion object {
+        @Volatile
+        internal lateinit var appContext: Context
+            private set
+    }
     override fun newImageLoader(context: PlatformContext): ImageLoader {
         val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
         val lowRamDevice = activityManager?.isLowRamDevice == true

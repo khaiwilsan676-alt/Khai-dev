@@ -155,33 +155,45 @@ internal object ProfilePersistence {
             } finally {
                 connection.disconnect()
             }
-        }.getOrDefault(false)
+        }.getOrDefault(false).also { saved ->
+            if (saved) {
+                val uid = listOf(target?.uid, target?.id, target?.accountId, target?.displayAccountNumber)
+                    .firstOrNull { !it.isNullOrBlank() && it != "—" }.orEmpty().trim()
+                ZyoraDataCache.invalidatePrefix("public-user-profile:", appContext())
+                ZyoraDataCache.invalidate("chat-peer-profile:$uid", appContext())
+            }
+        }
     }
 
     suspend fun loadSellerCenterStatus(uid: String, accountId: String): Boolean? = withContext(Dispatchers.IO) {
         if (uid.isBlank() && accountId.isBlank()) return@withContext null
-        runCatching {
-            val query = buildList {
-                if (uid.isNotBlank()) add("uid=" + URLEncoder.encode(uid, "UTF-8"))
-                if (accountId.isNotBlank()) add("accountId=" + URLEncoder.encode(accountId, "UTF-8"))
-            }.joinToString("&")
+        val query = buildList {
+            if (uid.isNotBlank()) add("uid=" + URLEncoder.encode(uid, "UTF-8"))
+            if (accountId.isNotBlank()) add("accountId=" + URLEncoder.encode(accountId, "UTF-8"))
+        }.joinToString("&")
+        val cacheKey = "seller-center-status:$query"
+        val json = ZyoraDataCache.getJson(
+            context = appContext(),
+            key = cacheKey,
+            maxAgeMs = 10_000L
+        ) {
             val connection = (URL("$API/api/seller-center/status?$query").openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
-                connectTimeout = 6000
-                readTimeout = 6000
-                setRequestProperty("Cache-Control", "no-store")
+                connectTimeout = 8000
+                readTimeout = 8000
+                setRequestProperty("Accept", "application/json")
+                setRequestProperty("Cache-Control", "no-cache")
             }
             try {
                 val status = connection.responseCode
                 val stream = if (status in 200..299) connection.inputStream else connection.errorStream
                 val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
-                if (status !in 200..299 || body.isBlank()) return@runCatching null
-                val json = JSONObject(body)
-                if (!json.optBoolean("success")) null else json.optBoolean("active")
+                if (status !in 200..299 || body.isBlank()) null else JSONObject(body)
             } finally {
                 connection.disconnect()
             }
-        }.getOrNull()
+        }
+        if (json == null || !json.optBoolean("success")) null else json.optBoolean("active")
     }
 
     suspend fun loadLevelProfile(target: TargetUser?): JSONObject? = withContext(Dispatchers.IO) {
@@ -192,68 +204,77 @@ internal object ProfilePersistence {
             if (uid.isNotBlank()) add("uid=" + URLEncoder.encode(uid, "UTF-8"))
             if (accountId.isNotBlank()) add("accountId=" + URLEncoder.encode(accountId, "UTF-8"))
         }.joinToString("&")
-        // Render's free instance can cold-start and MongoDB can briefly reconnect.
-        // A 6-second timeout made the Level page silently fall back to stale local
-        // values, so different screens showed Lv.0/15/16 for the same account.
-        // Retry only transient transport/server failures; never treat a 404 as Lv.0.
-        var lastError: Throwable? = null
-        repeat(2) { attempt ->
-            val result = runCatching {
-                val connection = (URL("$API/api/level/profile?$query").openConnection() as HttpURLConnection).apply {
-                    requestMethod = "GET"
-                    connectTimeout = 10000
-                    readTimeout = 20000
-                    setRequestProperty("Accept", "application/json")
-                    setRequestProperty("Cache-Control", "no-store, no-cache")
-                    setRequestProperty("Pragma", "no-cache")
-                }
-                try {
-                    val status = connection.responseCode
-                    val stream = if (status in 200..299) connection.inputStream else connection.errorStream
-                    val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
-                    if (status in 200..299 && body.isNotBlank()) {
-                        JSONObject(body).optJSONObject("user")
-                            ?: throw IllegalStateException("Level API returned an empty user snapshot")
-                    } else {
-                        val message = runCatching { JSONObject(body).optString("error") }.getOrNull()
-                            ?.takeIf { it.isNotBlank() } ?: "Level API failed (HTTP $status)"
-                        if (status == 408 || status == 429 || status >= 500) {
-                            throw java.io.IOException(message)
-                        }
-                        null
+        val json = ZyoraDataCache.getJson(
+            context = appContext(),
+            key = "level-profile:$query",
+            maxAgeMs = 5_000L
+        ) {
+            var lastError: Throwable? = null
+            repeat(2) { attempt ->
+                val result = runCatching {
+                    val connection = (URL("$API/api/level/profile?$query").openConnection() as HttpURLConnection).apply {
+                        requestMethod = "GET"
+                        connectTimeout = 10000
+                        readTimeout = 20000
+                        setRequestProperty("Accept", "application/json")
+                        setRequestProperty("Cache-Control", "no-store, no-cache")
+                        setRequestProperty("Pragma", "no-cache")
                     }
-                } finally {
-                    connection.disconnect()
+                    try {
+                        val status = connection.responseCode
+                        val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+                        val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                        if (status in 200..299 && body.isNotBlank()) {
+                            val user = JSONObject(body).optJSONObject("user")
+                                ?: throw IllegalStateException("Level API returned an empty user snapshot")
+                            JSONObject().put("user", user)
+                        } else {
+                            val message = runCatching { JSONObject(body).optString("error") }.getOrNull()
+                                ?.takeIf { it.isNotBlank() } ?: "Level API failed (HTTP $status)"
+                            if (status == 408 || status == 429 || status >= 500) throw java.io.IOException(message)
+                            null
+                        }
+                    } finally {
+                        connection.disconnect()
+                    }
                 }
+                if (result.isSuccess) return@getJson result.getOrNull()
+                lastError = result.exceptionOrNull()
+                if (attempt == 0) kotlinx.coroutines.delay(650L)
             }
-            if (result.isSuccess) return@withContext result.getOrNull()
-            lastError = result.exceptionOrNull()
-            if (attempt == 0) kotlinx.coroutines.delay(650L)
+            android.util.Log.w("ZyoraLevel", "Level profile API failed after retry", lastError)
+            null
         }
-        android.util.Log.w("ZyoraLevel", "Level profile API failed after retry for uid/accountId lookup", lastError)
-        null
+        json?.optJSONObject("user")
     }
 
     suspend fun load(target: TargetUser?): JSONObject? = withContext(Dispatchers.IO) {
         val identifiers = listOf(target?.uid, target?.id, target?.accountId, target?.displayAccountNumber)
             .filterNotNull().map { it.trim() }.filter { it.isNotBlank() && it != "—" }.distinct()
         for (identifier in identifiers) {
-            val result = runCatching {
-                val encoded = URLEncoder.encode(identifier, "UTF-8")
-                val connection = (URL("$API/api/users?search=$encoded&uid=$encoded&accountId=$encoded").openConnection() as HttpURLConnection).apply {
+            val encoded = URLEncoder.encode(identifier, "UTF-8")
+            val query = "search=$encoded&uid=$encoded&accountId=$encoded"
+            val root = ZyoraDataCache.getJson(
+                context = appContext(),
+                key = "public-user-profile:$identifier",
+                maxAgeMs = 15_000L
+            ) {
+                val connection = (URL("$API/api/users?$query").openConnection() as HttpURLConnection).apply {
                     requestMethod = "GET"
                     connectTimeout = 12000
                     readTimeout = 12000
+                    setRequestProperty("Accept", "application/json")
                 }
-                val status = connection.responseCode
-                val stream = if (status in 200..299) connection.inputStream else connection.errorStream
-                val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
-                connection.disconnect()
-                if (status !in 200..299 || body.isBlank()) null else {
-                    val root = JSONObject(body)
-                    root.optJSONObject("user") ?: root.optJSONArray("users")?.optJSONObject(0)
+                try {
+                    val status = connection.responseCode
+                    val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+                    val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                    if (status !in 200..299 || body.isBlank()) null else JSONObject(body)
+                } finally {
+                    connection.disconnect()
                 }
-            }.getOrNull()
+            }
+            val result = root?.optJSONObject("user") ?: root?.optJSONArray("users")?.optJSONObject(0)
             if (result != null) return@withContext result
         }
         null

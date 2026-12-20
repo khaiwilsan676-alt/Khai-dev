@@ -126,6 +126,37 @@ private fun writeNativeStoreInventoryCache(context: android.content.Context, use
     context.getSharedPreferences(NativeStoreCachePrefs, android.content.Context.MODE_PRIVATE)
         .edit().putString("inventory_$userId", snapshot.toString()).apply()
 }
+private suspend fun loadNativeStoreInventorySnapshot(
+    context: android.content.Context,
+    userId: String
+): JSONArray? {
+    if (userId.isBlank()) return null
+    val json = ZyoraDataCache.getJson(
+        context = context,
+        key = "store-inventory:$userId",
+        maxAgeMs = 30_000L
+    ) {
+        val encoded = URLEncoder.encode(userId, "UTF-8")
+        val connection = (URL("https://zyora-group-voice-chat.onrender.com/api/store/inventory/$encoded")
+            .openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 10_000
+            readTimeout = 12_000
+            setRequestProperty("Accept", "application/json")
+        }
+        try {
+            val status = connection.responseCode
+            if (status !in 200..299) return@getJson null
+            JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+        } finally {
+            connection.disconnect()
+        }
+    } ?: return null
+    val items = json.optJSONArray("items") ?: JSONArray()
+    writeNativeStoreInventoryCache(context, userId, items)
+    return items
+}
+
 private fun upsertNativeStoreCachedItem(context: android.content.Context, userId: String, item: JSONObject) {
     val id = item.optString("itemId")
     if (userId.isBlank() || id.isBlank()) return
@@ -141,6 +172,7 @@ private fun upsertNativeStoreCachedItem(context: android.content.Context, userId
     }
     if (!replaced) merged.put(JSONObject(item.toString()))
     writeNativeStoreInventoryCache(context, userId, merged)
+    ZyoraDataCache.invalidate("store-inventory:$userId", context)
 }
 private fun updateNativeStoreCachedEquip(context: android.content.Context, userId: String, itemId: String, tab: String, equipped: Boolean) {
     val cached = readNativeStoreInventoryCache(context, userId)
@@ -153,6 +185,7 @@ private fun updateNativeStoreCachedEquip(context: android.content.Context, userI
         updated.put(item)
     }
     writeNativeStoreInventoryCache(context, userId, updated)
+    ZyoraDataCache.invalidate("store-inventory:$userId", context)
 }
 
 private data class NativeEquippedChatBubble(val itemId: String, val image: String, val expiresAt: Long)
@@ -717,23 +750,7 @@ internal fun NativeChatBubbleMessage(
             try {
                 val latest = withContext(Dispatchers.IO) {
                     runCatching {
-                        val encoded = URLEncoder.encode(userId, "UTF-8")
-                        val connection = (URL("https://zyora-group-voice-chat.onrender.com/api/store/inventory/$encoded").openConnection() as HttpURLConnection).apply {
-                            connectTimeout = 8000
-                            readTimeout = 8000
-                            useCaches = false
-                            setRequestProperty("Cache-Control", "no-cache, no-store")
-                            setRequestProperty("Pragma", "no-cache")
-                        }
-                        val code = connection.responseCode
-                        if (code !in 200..299) {
-                            connection.disconnect()
-                            error("Chat bubble inventory unavailable")
-                        }
-                        val json = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
-                        connection.disconnect()
-                        val items = json.optJSONArray("items") ?: JSONArray()
-                        writeNativeStoreInventoryCache(context, userId, items)
+                        val items = loadNativeStoreInventorySnapshot(context, userId) ?: error("Chat bubble inventory unavailable")
                         (0 until items.length()).mapNotNull { items.optJSONObject(it) }
                             .firstOrNull { it.optString("tab") == "Chat Bubble" && it.optBoolean("equipped") && it.optLong("expiresAt") > System.currentTimeMillis() }
                             ?.let { item ->
@@ -1246,23 +1263,7 @@ internal fun NativeEquippedVoiceWaveOverlay(userId: String, modifier: Modifier =
         if (userId.isBlank()) return@LaunchedEffect
         withContext(Dispatchers.IO) {
             runCatching {
-                val encoded = URLEncoder.encode(userId, "UTF-8")
-                val connection = (URL("https://zyora-group-voice-chat.onrender.com/api/store/inventory/$encoded").openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 8000
-                    readTimeout = 8000
-                    useCaches = false
-                    setRequestProperty("Cache-Control", "no-cache, no-store")
-                    setRequestProperty("Pragma", "no-cache")
-                }
-                val code = connection.responseCode
-                if (code !in 200..299) {
-                    connection.disconnect()
-                    error("Voice inventory unavailable")
-                }
-                val json = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
-                connection.disconnect()
-                val items = json.optJSONArray("items") ?: JSONArray()
-                writeNativeStoreInventoryCache(appContext, userId, items)
+                val items = loadNativeStoreInventorySnapshot(appContext, userId) ?: error("Voice inventory unavailable")
                 (0 until items.length()).mapNotNull { items.optJSONObject(it) }
                     .any { isNativeVoiceWaveEquipped(it) }
             }.onSuccess { equipped = it }
@@ -1363,23 +1364,7 @@ fun NativeAvatarFrameOverlay(
             val equippedFrame = withContext(Dispatchers.IO) {
                 lookupIds.firstNotNullOfOrNull { lookupId ->
                     runCatching {
-                        val encoded = URLEncoder.encode(lookupId, "UTF-8")
-                        val connection = (URL("https://zyora-group-voice-chat.onrender.com/api/store/inventory/$encoded").openConnection() as HttpURLConnection).apply {
-                            connectTimeout = 8000
-                            readTimeout = 8000
-                            useCaches = false
-                            setRequestProperty("Cache-Control", "no-cache, no-store")
-                            setRequestProperty("Pragma", "no-cache")
-                        }
-                        val code = connection.responseCode
-                        if (code !in 200..299) {
-                            connection.disconnect()
-                            return@runCatching null
-                        }
-                        val json = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
-                        connection.disconnect()
-                        val items = json.optJSONArray("items") ?: JSONArray()
-                        writeNativeStoreInventoryCache(appContext, lookupId, items)
+                        val items = loadNativeStoreInventorySnapshot(appContext, lookupId) ?: return@runCatching null
                         (0 until items.length()).map { items.getJSONObject(it) }
                             .firstOrNull { it.optString("tab") == "Avatar Frame" && it.optBoolean("equipped") && it.optLong("expiresAt") > System.currentTimeMillis() }
                     }.getOrNull()
@@ -1477,18 +1462,7 @@ fun NativeOwnedFrameShowcase(userId: String, onDataLoaded: ((Boolean) -> Unit)? 
     LaunchedEffect(userId, refreshVersion) {
         if (userId.isNotBlank()) withContext(Dispatchers.IO) {
             runCatching {
-                val encoded = URLEncoder.encode(userId, "UTF-8")
-                val c = (URL("https://zyora-group-voice-chat.onrender.com/api/store/inventory/$encoded").openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 8000
-                    readTimeout = 8000
-                }
-                val code = c.responseCode
-                val stream = if (code in 200..299) c.inputStream else c.errorStream
-                val json = JSONObject(stream.bufferedReader().use { it.readText() })
-                c.disconnect()
-                if (code !in 200..299) throw IllegalStateException("Inventory unavailable")
-                val items = json.optJSONArray("items") ?: JSONArray()
-                writeNativeStoreInventoryCache(appContext, userId, items)
+                val items = loadNativeStoreInventorySnapshot(appContext, userId) ?: error("Inventory unavailable")
                 (0 until items.length()).map { items.getJSONObject(it) }
                     .filter { it.optString("tab") == "Avatar Frame" && it.optLong("expiresAt") > System.currentTimeMillis() }
             }.onSuccess { frames = it; onDataLoaded?.invoke(it.isNotEmpty()) }
@@ -1577,18 +1551,7 @@ fun NativeOwnedMedalShowcase(userId: String, onDataLoaded: ((Boolean) -> Unit)? 
     LaunchedEffect(userId, refreshVersion) {
         if (userId.isNotBlank()) withContext(Dispatchers.IO) {
             runCatching {
-                val encoded = URLEncoder.encode(userId, "UTF-8")
-                val connection = (URL("https://zyora-group-voice-chat.onrender.com/api/store/inventory/$encoded").openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 8000; readTimeout = 8000; useCaches = false
-                    setRequestProperty("Cache-Control", "no-cache, no-store")
-                    setRequestProperty("Pragma", "no-cache")
-                }
-                try {
-                    val code = connection.responseCode
-                    if (code !in 200..299) error("Medal inventory unavailable")
-                    val json = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
-                    val items = json.optJSONArray("items") ?: JSONArray()
-                    writeNativeStoreInventoryCache(appContext, userId, items)
+                val items = loadNativeStoreInventorySnapshot(appContext, userId) ?: error("Medal inventory unavailable")
                     (0 until items.length()).mapNotNull { items.optJSONObject(it) }
                         .filter { it.optString("tab") == "Medal" && it.optLong("expiresAt") > System.currentTimeMillis() }
                 } finally { connection.disconnect() }
@@ -1653,20 +1616,7 @@ fun NativeOwnedVehicleShowcase(userId: String, onDataLoaded: ((Boolean) -> Unit)
     LaunchedEffect(userId, refreshVersion) {
         if (userId.isNotBlank()) withContext(Dispatchers.IO) {
             runCatching {
-                val encoded = URLEncoder.encode(userId, "UTF-8")
-                val connection = (URL("https://zyora-group-voice-chat.onrender.com/api/store/inventory/$encoded").openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 8000
-                    readTimeout = 8000
-                    useCaches = false
-                    setRequestProperty("Cache-Control", "no-cache, no-store")
-                }
-                val code = connection.responseCode
-                val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-                val json = JSONObject(stream.bufferedReader().use { it.readText() })
-                connection.disconnect()
-                if (code !in 200..299) throw IllegalStateException("Inventory unavailable")
-                val items = json.optJSONArray("items") ?: JSONArray()
-                writeNativeStoreInventoryCache(appContext, userId, items)
+                val items = loadNativeStoreInventorySnapshot(appContext, userId) ?: error("Inventory unavailable")
                 (0 until items.length()).map { items.getJSONObject(it) }
                     .filter { it.optString("tab") == "Vehicle" && it.optLong("expiresAt") > System.currentTimeMillis() }
             }.onSuccess { vehicles = it; onDataLoaded?.invoke(it.isNotEmpty()) }
@@ -1846,14 +1796,10 @@ fun StorePage(onBack: () -> Unit = {}, initialView: String = "store", userId: St
         if (storeUserId.isBlank() || storeInventoryUserId.isBlank()) return@LaunchedEffect
         withContext(Dispatchers.IO) {
             runCatching {
-                val encoded = URLEncoder.encode(storeInventoryUserId, "UTF-8")
-                val c = (URL("https://zyora-group-voice-chat.onrender.com/api/store/inventory/$encoded").openConnection() as HttpURLConnection).apply { connectTimeout=15000; readTimeout=15000; useCaches=false; setRequestProperty("Cache-Control", "no-cache, no-store"); setRequestProperty("Pragma", "no-cache") }
-                val code = c.responseCode
-                val stream = if (code in 200..299) c.inputStream else c.errorStream
-                val json = JSONObject(stream.bufferedReader().use { it.readText() }); c.disconnect()
-                if (code !in 200..299) throw IllegalStateException(json.optString("error", "Wallet unavailable"))
+                val inventoryItems = loadNativeStoreInventorySnapshot(appContext, storeInventoryUserId)
+                    ?: error("Store inventory unavailable")
                 val owned = mutableListOf<String>(); val equipped = mutableListOf<String>(); val expiries = mutableMapOf<String,Long>()
-                val arr = json.optJSONArray("items") ?: JSONArray()
+                val arr = inventoryItems
                 var newestPurchasedAt = Long.MIN_VALUE
                 for (i in 0 until arr.length()) {
                     val item = arr.getJSONObject(i)
