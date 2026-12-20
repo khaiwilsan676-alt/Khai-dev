@@ -602,7 +602,7 @@ fun HomeScreen(
     }
 
     var remoteBanners by remember { mutableStateOf<List<HomeBanner>>(emptyList()) }
-    var leaderboardAvatarsLoading by remember { mutableStateOf(false) }
+    var leaderboardAvatarsReady by remember { mutableStateOf(false) }
     LaunchedEffect(selectedTab) {
         if (selectedTab == HurryTab.HOME) {
             HurryApi.fetchHomeBanners()?.let { remoteBanners = it }
@@ -659,9 +659,27 @@ fun HomeScreen(
                 cache.avatars[category].orEmpty().all { it.isNotBlank() }
         }
         val cacheIsFresh = cacheHasAllDailyAvatars &&
-            System.currentTimeMillis() - cache.lastRefreshAt < 300_000L
-        if (cacheIsFresh || cache.refreshInFlight) return@LaunchedEffect
-        leaderboardAvatarsLoading = !cacheHasAllDailyAvatars
+            System.currentTimeMillis() - cache.lastRefreshAt < 15_000L
+        if (cacheIsFresh) {
+            leaderboardAvatarsReady = true
+            return@LaunchedEffect
+        }
+        if (cache.refreshInFlight) {
+            if (cacheHasAllDailyAvatars) leaderboardAvatarsReady = true
+            else {
+                withTimeoutOrNull(10_000L) {
+                    snapshotFlow {
+                        expectedCategories.all { category ->
+                            cache.avatars[category]?.size == 3 &&
+                                cache.avatars[category].orEmpty().all { it.isNotBlank() }
+                        }
+                    }.first { it }
+                }
+                leaderboardAvatarsReady = true
+            }
+            return@LaunchedEffect
+        }
+        leaderboardAvatarsReady = false
         cache.refreshInFlight = true
         var successfulCategories = 0
         try {
@@ -672,7 +690,7 @@ fun HomeScreen(
                             val response = ZyoraDataCache.getJson(
                                 context = context,
                                 key = "home-leaderboard:$category:daily",
-                                maxAgeMs = 300_000L
+                                maxAgeMs = 0L
                             ) {
                                 val connection = (java.net.URL("https://zyora-group-voice-chat.onrender.com/api/leaderboard?tab=$category&period=daily").openConnection() as java.net.HttpURLConnection).apply {
                                     connectTimeout = 8_000
@@ -731,7 +749,7 @@ fun HomeScreen(
             }
         } finally {
             cache.refreshInFlight = false
-            leaderboardAvatarsLoading = false
+            leaderboardAvatarsReady = true
         }
     }
     // Shared cache snapshot is read in HomeScreen scope for the three leaderboard cards.
@@ -775,12 +793,12 @@ fun HomeScreen(
         filteredRoomsPrepared = true
     }
 
-    LaunchedEffect(selectedTab, rooms, filteredRoomsPrepared) {
+    LaunchedEffect(selectedTab, rooms, filteredRoomsPrepared, leaderboardAvatarsReady) {
         if (selectedTab != HurryTab.HOME) return@LaunchedEffect
         // The first batch can legitimately contain fewer than six live rooms.
         // Leaderboard avatar requests are non-critical and must never hold the
         // startup overlay open after the room snapshot has been filtered.
-        if (rooms != null && filteredRoomsPrepared) ZyoraStartupSplashState.homeReady = true
+        if (rooms != null && filteredRoomsPrepared && leaderboardAvatarsReady) ZyoraStartupSplashState.homeReady = true
     }
 
     // Append the next six cards when the user approaches the end of the current batch.
@@ -1007,9 +1025,9 @@ fun HomeScreen(
                                     .graphicsLayer { translationY = -4.dp.toPx() },
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                HurryCategoryCard("Honour", HONOUR_BG, dailyTopThreeAvatars["honour"].orEmpty(), Modifier.weight(1f), loading = leaderboardAvatarsLoading) { onLeaderboard("honour") }
-                                HurryCategoryCard("Charm", CHARM_BG, dailyTopThreeAvatars["charm"].orEmpty(), Modifier.weight(1f), loading = leaderboardAvatarsLoading) { onLeaderboard("charm") }
-                                HurryCategoryCard("Room", ROOM_BG, dailyTopThreeAvatars["room"].orEmpty(), Modifier.weight(1f), loading = leaderboardAvatarsLoading) { onLeaderboard("room") }
+                                HurryCategoryCard("Honour", HONOUR_BG, dailyTopThreeAvatars["honour"].orEmpty(), Modifier.weight(1f)) { onLeaderboard("honour") }
+                                HurryCategoryCard("Charm", CHARM_BG, dailyTopThreeAvatars["charm"].orEmpty(), Modifier.weight(1f)) { onLeaderboard("charm") }
+                                HurryCategoryCard("Room", ROOM_BG, dailyTopThreeAvatars["room"].orEmpty(), Modifier.weight(1f)) { onLeaderboard("room") }
                             }
                         }
 
@@ -1528,7 +1546,6 @@ private fun HurryCategoryCard(
     bg: Int,
     topThreeAvatars: List<String>,
     modifier: Modifier = Modifier,
-    loading: Boolean = false,
     onClick: () -> Unit = {}
 ) {
     Box(modifier.height(92.dp).clip(RoundedCornerShape(16.dp)).clickable { onClick() }) {
@@ -1553,11 +1570,6 @@ private fun HurryCategoryCard(
             Image(painter = painterResource(id = CARD_FRAME), contentDescription = null, modifier = Modifier.fillMaxWidth().wrapContentHeight(), contentScale = ContentScale.FillWidth)
         }
     }
-        if (loading) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                ZyoraLoadingCard(loading = true, modifier = Modifier.fillMaxSize())
-            }
-        }
 }
 
 @Composable
