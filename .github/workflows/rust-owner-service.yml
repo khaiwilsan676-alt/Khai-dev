@@ -1,0 +1,30 @@
+name: Rust Owner Service CI
+
+on:
+  push:
+    branches: [rust-owner-panel-migration]
+    paths:
+      - "rust-owner-service/**"
+      - ".github/workflows/rust-owner-service.yml"
+  pull_request:
+    paths:
+      - "rust-owner-service/**"
+      - ".github/workflows/rust-owner-service.yml"
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: rust-owner-service
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust-owner-service
+      - run: cargo fmt --all -- --check
+      - run: cargo test
+      - run: cargo clippy --all-targets --all-features -- -D warnings
