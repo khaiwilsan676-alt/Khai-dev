@@ -2,6 +2,8 @@ package com.hurry.voicechat
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -14,8 +16,27 @@ data class RoomSyncResult(val rooms: List<HurryRoom>, val serverTime: Long)
 data class HomeBanner(val imageUrl: String, val link: String, val imageRes: Int? = null)
 
 object HurryApi {
-    suspend fun fetchHomeBanners(): List<HomeBanner>? = withContext(Dispatchers.IO) {
-        runCatching {
+    // HomeScreen leaves composition during tab navigation. Keep the last confirmed
+    // banner snapshot and coalesce refreshes so returning to Home does not issue
+    // another identical GET while the data is still fresh.
+    private val bannerRefreshMutex = Mutex()
+    @Volatile private var cachedHomeBanners: List<HomeBanner>? = null
+    @Volatile private var homeBannersFetchedAt: Long = 0L
+    private const val HOME_BANNERS_TTL_MS = 60_000L
+
+    suspend fun fetchHomeBanners(forceRefresh: Boolean = false): List<HomeBanner>? = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        val snapshot = cachedHomeBanners
+        if (!forceRefresh && snapshot != null && now - homeBannersFetchedAt in 0 until HOME_BANNERS_TTL_MS) {
+            return@withContext snapshot
+        }
+        bannerRefreshMutex.withLock {
+            val checkedAt = System.currentTimeMillis()
+            val latest = cachedHomeBanners
+            if (!forceRefresh && latest != null && checkedAt - homeBannersFetchedAt in 0 until HOME_BANNERS_TTL_MS) {
+                return@withLock latest
+            }
+            runCatching {
             val connection = URL("$API_BASE/api/banners").openConnection() as HttpURLConnection
             connection.requestMethod = "GET"
             connection.connectTimeout = 10_000
@@ -34,11 +55,15 @@ object HurryApi {
                             add(HomeBanner(image, item.optString("link").trim()))
                         }
                     }
+                }.also { fresh ->
+                    cachedHomeBanners = fresh
+                    homeBannersFetchedAt = System.currentTimeMillis()
                 }
             } finally {
                 connection.disconnect()
             }
-        }.getOrNull()
+            }.getOrElse { cachedHomeBanners }
+        }
     }
 
     suspend fun bindInvite(inviterId: String, targetId: String, idToken: String, source: String = "link"): JSONObject? = inviteRequest("/api/invites/bind", JSONObject().put("inviterId", inviterId).put("targetId", targetId).put("source", source), idToken)
