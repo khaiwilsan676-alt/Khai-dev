@@ -463,6 +463,7 @@ fun MeScreen(onOpen: (String) -> Unit = {}, onPublicProfile: (RoomProfileUser) -
                                         modifier = Modifier.height(22.dp).widthIn(max = 52.dp),
                                         contentScale = ContentScale.Fit
                                     )
+                                    Text("ID:$account", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = Color(0xFF111827))
                                 } else {
                                     Text("ID:$account", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = Color(0xFF111827))
                                 }
