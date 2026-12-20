@@ -5187,15 +5187,17 @@ io.on("connection", (socket) => {
     }
   );
 
-  socket.on("coin_transfer", async ({ roomId, senderId, recipientIds, amount, giftName, giftImage, giftType, transferId, luckyGift, comboReplay, senderName, senderImage, recipientName, recipientImage, recipientMode, multiplier, quantity } = {}) => {
+  socket.on("coin_transfer", async ({ roomId, senderId, senderWalletUid, senderAccountId, recipientIds, amount, giftName, giftImage, giftType, transferId, luckyGift, comboReplay, senderName, senderImage, recipientName, recipientImage, recipientMode, multiplier, quantity } = {}) => {
     const room = String(roomId || "");
     const sender = String(senderId || "");
+    const walletSender = String(senderWalletUid || sender);
+    const senderAccount = String(senderAccountId || sender);
     const value = Number(amount);
     const eventId = String(transferId || "").trim();
     const rejectTransfer = async (reason) => {
       let balance = -1;
-      if (sender && socketOwnsIdentity(socket, sender)) {
-        try { balance = await walletBalance(sender); } catch (_) {}
+      if (sender && (socketOwnsIdentity(socket, sender) || socketOwnsIdentity(socket, walletSender))) {
+        try { balance = await walletBalance(walletSender); } catch (_) {}
       }
       socket.emit("coin_transfer_failed", {
         roomId: room, transferId: eventId, reason, balance
@@ -5217,7 +5219,7 @@ io.on("connection", (socket) => {
     // so the wallet/room account identifier cannot block a valid gift transfer.
     if (
       String(socket.roomId || "") !== room ||
-      !socketOwnsIdentity(socket, sender)
+      !(socketOwnsIdentity(socket, sender) || socketOwnsIdentity(socket, walletSender))
     ) {
       await rejectTransfer("not_in_room");
       return;
@@ -5271,7 +5273,10 @@ io.on("connection", (socket) => {
       if (
         String(userId) === sender ||
         String(user?.userId || "") === sender ||
-        String(user?.accountId || "") === sender
+        String(user?.accountId || "") === sender ||
+        String(user?.accountId || "") === senderAccount ||
+        String(user?.userId || "") === walletSender ||
+        String(user?.uid || "") === walletSender
       ) {
         senderUser = user;
         break;
@@ -5340,19 +5345,19 @@ io.on("connection", (socket) => {
     try {
       if (!db) throw new Error("GitHub storage wallet unavailable");
       const paid = isLucky
-        ? await applyLuckySenderDelta(sender, Math.floor(value), luckyReturnAmount, eventId)
-        : await applyCoinTransferDelta(sender, Math.floor(value), eventId,
+        ? await applyLuckySenderDelta(walletSender, Math.floor(value), luckyReturnAmount, eventId)
+        : await applyCoinTransferDelta(walletSender, Math.floor(value), eventId,
             "coinTransferDebits", "coins", -1);
       if (paid) {
         try {
-          await applyGiftSpendLevelExp(sender, Math.floor(value), eventId);
+          await applyGiftSpendLevelExp(walletSender, Math.floor(value), eventId);
         } catch (levelExpError) {
           console.error("gift spend level EXP update failed:", levelExpError.message);
         }
       }
       if (!paid) {
         let balance = -1;
-        try { balance = await walletBalance(sender); } catch (_) {}
+        try { balance = await walletBalance(walletSender); } catch (_) {}
         socket.emit("coin_transfer_failed", {
           roomId: room, transferId: eventId, reason: "insufficient_coins", balance
         });
