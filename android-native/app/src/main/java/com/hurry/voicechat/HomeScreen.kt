@@ -1063,7 +1063,6 @@ fun HomeScreen(
                                 ) {
                                     RoomListCard(
                                         firstRoom, onRoom, Modifier.weight(1f),
-                                        isLoading = loadingRoomId == firstRoom.id,
                                         entryLoading = loadingRoomId != null,
                                         rankFrameUrl = when (firstIndex) {
                                             0 -> "https://raw.githubusercontent.com/khaiwilsan676-alt/khai_dev2/main/public/IMG_20261213_214159.png"
@@ -1076,7 +1075,6 @@ fun HomeScreen(
                                         val secondIndex = firstIndex + 1
                                         RoomListCard(
                                             secondRoom, onRoom, Modifier.weight(1f),
-                                            isLoading = loadingRoomId == secondRoom.id,
                                             entryLoading = loadingRoomId != null,
                                             rankFrameUrl = when (secondIndex) {
                                                 0 -> "https://raw.githubusercontent.com/khaiwilsan676-alt/khai_dev2/main/public/IMG_20261213_214159.png"
@@ -1312,7 +1310,6 @@ fun RoomListCard(
     room: HurryRoom,
     onRoom: (HurryRoom) -> Unit,
     modifier: Modifier = Modifier,
-    isLoading: Boolean = false,
     entryLoading: Boolean = false,
     rankFrameUrl: String? = null
 ) {
@@ -1396,17 +1393,6 @@ fun RoomListCard(
                                 .background(Color.White)
                         )
                     }
-                }
-            }
-            if (isLoading) {
-                Box(
-                    Modifier.fillMaxSize().clip(RoundedCornerShape(10.dp)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    BlueDotsLoadingOverlay(
-                        modifier = Modifier.fillMaxSize(),
-                        scrim = false
-                    )
                 }
             }
         }
