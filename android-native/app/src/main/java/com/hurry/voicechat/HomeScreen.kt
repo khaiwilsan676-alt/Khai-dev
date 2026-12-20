@@ -752,16 +752,12 @@ fun HomeScreen(
         val liveCounts = NativeRoomMemoryCache.liveRoomCounts
         val country = selectedCountry
         val preparedRooms = withContext(Dispatchers.Default) {
-            // Require a positive live server count for every card, including official rooms.
-            val liveRooms = sourceRooms.filter { room ->
-                val id = room.id.trim()
-                val accountId = room.accountId.trim()
-                (liveCounts[id] ?: liveCounts[accountId] ?: 0) >= 1
-            }
-            val officialRoom = liveRooms.firstOrNull {
+            // Keep room cards visible from the server room snapshot. Socket presence
+            // can be delayed or missed during reconnects and must not hide valid rooms.
+            val officialRoom = sourceRooms.firstOrNull {
                 it.id.trim() == "100002" || it.accountId.trim() == "100002"
             }
-            val otherRooms = liveRooms.filterNot {
+            val otherRooms = sourceRooms.filterNot {
                 it.id.trim() == "100002" || it.accountId.trim() == "100002"
             }
             val visibleOthers = if (country == "all") otherRooms
