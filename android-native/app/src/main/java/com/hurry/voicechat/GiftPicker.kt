@@ -32,8 +32,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -57,6 +55,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -73,6 +72,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
@@ -759,26 +760,54 @@ fun GiftPicker(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                Box {
-                                    DropdownMenu(
-                                        expanded = showMultipliers,
-                                        onDismissRequest = { showMultipliers = false },
-                                    ) {
-                                        multipliers.forEach { m ->
-                                            DropdownMenuItem(
-                                                text = {
-                                                    Text(
-                                                        text = m,
-                                                        color = if (selectedMultiplier == m) Color.White else Color(0xFFD1D5DB),
-                                                        fontSize = 10.sp,
-                                                        fontWeight = FontWeight.Medium,
-                                                    )
-                                                },
-                                                onClick = {
-                                                    selectedMultiplier = m
-                                                    showMultipliers = false
-                                                },
-                                            )
+                                var multiplierAnchorHeightPx by remember { mutableIntStateOf(0) }
+                                val density = LocalDensity.current
+                                Box(Modifier.onSizeChanged { multiplierAnchorHeightPx = it.height }) {
+                                    // Restore the original compact dark quantity panel exactly:
+                                    // 50dp wide, 12dp corners, subtle border and 8dp shadow.
+                                    // Popup gives it a real measured/touchable area without changing
+                                    // the quantity selector's original position above the button.
+                                    if (showMultipliers) {
+                                        Popup(
+                                            alignment = Alignment.BottomStart,
+                                            offset = IntOffset(
+                                                0,
+                                                -multiplierAnchorHeightPx - with(density) { 15.dp.roundToPx() }
+                                            ),
+                                            onDismissRequest = { showMultipliers = false },
+                                            properties = PopupProperties(focusable = true)
+                                        ) {
+                                            Surface(
+                                                color = Color(0xFF0C1418),
+                                                shape = RoundedCornerShape(12.dp),
+                                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.15f)),
+                                                shadowElevation = 8.dp,
+                                                modifier = Modifier.width(50.dp)
+                                            ) {
+                                                Column(Modifier.padding(0.dp)) {
+                                                    multipliers.forEach { m ->
+                                                        val active = selectedMultiplier == m
+                                                        Box(
+                                                            Modifier
+                                                                .fillMaxWidth()
+                                                                .background(Color.Transparent)
+                                                                .clickable {
+                                                                    selectedMultiplier = m
+                                                                    showMultipliers = false
+                                                                }
+                                                                .padding(vertical = 4.dp),
+                                                            contentAlignment = Alignment.Center,
+                                                        ) {
+                                                            Text(
+                                                                text = m,
+                                                                color = if (active) Color.White else Color(0xFFD1D5DB),
+                                                                fontSize = 10.sp,
+                                                                fontWeight = FontWeight.Medium,
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
                                         }
                                     }
 
