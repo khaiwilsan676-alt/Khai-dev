@@ -70,6 +70,7 @@ fun JitsiRoomAudio(
         roomId = roomId,
         roomSocket = roomSocket,
         canPublish = canSpeak,
+        playbackEnabled = playbackVoiceEnabled,
         onSpeakingChanged = onSpeakingChanged
     )
     // Preserve the existing music relay; disable its legacy microphone path.
