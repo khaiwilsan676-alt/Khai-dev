@@ -245,10 +245,11 @@ fun RoomProfile(
     var displayCountry by remember(user.uid, user.id, user.accountId, user.country) { mutableStateOf(sequenceOf(user.country, user.countryCode, user.flag).map { it?.trim().orEmpty() }.firstOrNull { it.isNotBlank() && it != "null" }.orEmpty()) }
 
     val isCoreOfficialAccount = user.accountId == "100002" || user.accountId == "100003" || user.id == "100002" || user.id == "100003"
+    val isNewOfficialAccount = user.accountId in setOf("1000", "1001", "1002", "1003") || user.id in setOf("1000", "1001", "1002", "1003")
     val isRedOfficialAccount = user.accountId == "500001" || user.id == "500001"
     val is500002OfficialAccount = user.accountId in setOf("500002", "500003", "500004", "500005", "500005") || user.id in setOf("500002", "500003", "500004", "500005", "500005")
     var adminTag by remember(user.adminTag, loadedProfile, isCoreOfficialAccount) { mutableStateOf(isCoreOfficialAccount || user.adminTag == true || loadedProfile?.optBoolean("adminTag", false) == true) }
-    var officialTag by remember(user.officialTag, loadedProfile, isCoreOfficialAccount, isRedOfficialAccount, is500002OfficialAccount) { mutableStateOf(isCoreOfficialAccount || isRedOfficialAccount || is500002OfficialAccount || user.officialTag == true || loadedProfile?.optBoolean("officialTag", false) == true) }
+    var officialTag by remember(user.officialTag, loadedProfile, isCoreOfficialAccount, isRedOfficialAccount, is500002OfficialAccount) { mutableStateOf(isCoreOfficialAccount || isNewOfficialAccount || isRedOfficialAccount || is500002OfficialAccount || user.officialTag == true || loadedProfile?.optBoolean("officialTag", false) == true) }
     var officialHeadTag by remember(user.officialHeadTag, loadedProfile, isCoreOfficialAccount) { mutableStateOf(isCoreOfficialAccount || user.officialHeadTag == true || loadedProfile?.optBoolean("officialHeadTag", false) == true) }
     var serviceTag by remember(user.serviceTag, loadedProfile, isCoreOfficialAccount) { mutableStateOf(isCoreOfficialAccount || user.serviceTag == true || loadedProfile?.optBoolean("serviceTag", false) == true) }
     var coinSellerTag by remember(user.coinSellerTag, loadedProfile, isCoreOfficialAccount) { mutableStateOf(isCoreOfficialAccount || user.coinSellerTag == true || loadedProfile?.optBoolean("coinSellerTag", false) == true) }
@@ -392,7 +393,7 @@ fun RoomProfile(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.Center
                         ) {
-                            if (ownerImageTagUrl != null || activeSpecialId != null || hasSpecialIdBadge || isCoreOfficialAccount || is500002OfficialAccount || isRedOfficialAccount) {
+                            if (ownerImageTagUrl != null || activeSpecialId != null || hasSpecialIdBadge || isCoreOfficialAccount || isNewOfficialAccount || is500002OfficialAccount || isRedOfficialAccount) {
                                 AsyncImage(model = ownerImageTagUrl ?: "IMG_20261101_125212.png".fullUrl(), contentDescription = "Purple ID Badge", contentScale = ContentScale.Fit, modifier = Modifier.height(24.dp).widthIn(min = 18.dp, max = 30.dp).padding(end = 4.dp))
                                 Text(accountId, color = Color.DarkGray, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 4.dp))
                             } else {
