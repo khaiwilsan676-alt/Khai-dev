@@ -3853,7 +3853,7 @@ if (musicControllerVisible && miniMusicTrack != null && !musicControllerMinimize
                         }
                     }
                 }
-                roomSocketRef.value?.emit("coin_transfer", JSONObject(transfer))
+                roomSocketRef.value?.emit("coin_transfer", JSONObject(transfer).put("senderId", canonicalWalletUserId).put("senderWalletUid", canonicalWalletUserId).put("senderAccountId", accountId))
             },
             onSendGiftVideoPlay = { payload -> roomSocketRef.value?.emit("gift_video_play", JSONObject(payload)) }
         )
