@@ -1291,7 +1291,10 @@ private fun WelcomeAgreementDialog(
 }
 
 @Composable
-internal fun BlueDotsLoadingOverlay() {
+internal fun BlueDotsLoadingOverlay(
+    modifier: Modifier = Modifier,
+    scrim: Boolean = true
+) {
     val infiniteTransition = rememberInfiniteTransition(label = "blueDotsLoader")
     val progress by infiniteTransition.animateFloat(
         initialValue = 0f,
@@ -1304,9 +1307,9 @@ internal fun BlueDotsLoadingOverlay() {
     )
 
     Box(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.45f))
+            .then(if (scrim) Modifier.background(Color.Black.copy(alpha = 0.45f)) else Modifier)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null
