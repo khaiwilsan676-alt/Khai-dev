@@ -646,6 +646,7 @@ fun PublicProfileScreen(
     val hasSpecialIdBadge = activeSpecialId != null && liveProfileTags?.optBoolean("vipIdBadge", false) == true
     val profileIdentityIds = setOf(displayAccNum, originalAccNum, targetUser?.id.orEmpty(), targetUser?.uid.orEmpty(), targetUser?.accountId.orEmpty()).map { it.trim() }.filter { it.isNotBlank() }.toSet()
     val isCoreOfficial = profileIdentityIds.any { it == "100002" || it == "100003" }
+    val isNewOfficial = profileIdentityIds.any { it in setOf("1000", "1001", "1002", "1003") }
     val isRedOfficial = profileIdentityIds.contains("500001")
     val is500002Official = profileIdentityIds.any { it in setOf("500002", "500003", "500004", "500005") }
     val isProfileTagActive: (String, Boolean?) -> Boolean = { key, targetValue ->
@@ -655,7 +656,7 @@ fun PublicProfileScreen(
         (targetValue == true && withinDuration) || (liveProfileTags?.optBoolean(key, false) == true && withinDuration)
     }
     val showOfficialHead = !is500002Official && (isCoreOfficial || isProfileTagActive("officialHeadTag", targetUser?.officialHeadTag))
-    val showOfficial = isCoreOfficial || isRedOfficial || is500002Official || isProfileTagActive("officialTag", targetUser?.officialTag)
+    val showOfficial = isCoreOfficial || isNewOfficial || isRedOfficial || is500002Official || isProfileTagActive("officialTag", targetUser?.officialTag)
     val showAdmin = !is500002Official && (isCoreOfficial || isProfileTagActive("adminTag", targetUser?.adminTag))
     val showService = !is500002Official && (isCoreOfficial || isProfileTagActive("serviceTag", targetUser?.serviceTag) || liveProfileTags?.optBoolean("csTag", false) == true)
     val showHost = !is500002Official && (isCoreOfficial || isProfileTagActive("hostTag", null) || liveProfileTags?.optBoolean("isHost", false) == true)
@@ -1345,7 +1346,7 @@ fun PublicProfileScreen(
                         else "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/${value.trimStart('/').removePrefix("public/")}"
                     }
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
-                        if (ownerImageTagUrl != null || hasSpecialIdBadge || isCoreOfficial || isRedOfficial || is500002Official || displayAccNum in setOf("500003", "500004", "500005")) {
+                        if (ownerImageTagUrl != null || hasSpecialIdBadge || isCoreOfficial || isNewOfficial || isRedOfficial || is500002Official || displayAccNum in setOf("500003", "500004", "500005")) {
                             AsyncImage(model = ownerImageTagUrl ?: profileAsset("/IMG_20261101_125212.png"), contentDescription = "Official ID image", contentScale = ContentScale.Fit, modifier = Modifier.height(25.dp).widthIn(min = 22.dp, max = 35.dp).padding(end = 4.dp))
                             Text(displayAccNum, fontSize = 12.sp, color = Color.Gray)
                         } else Text("ID: $displayAccNum", fontSize = 12.sp, color = Color.Gray)
