@@ -1,8 +1,13 @@
 package com.hurry.voicechat
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
+import android.util.Log
 import android.os.Handler
 import android.os.Looper
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -11,6 +16,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.core.content.ContextCompat
 import io.agora.rtc2.ChannelMediaOptions
 import io.agora.rtc2.Constants
 import io.agora.rtc2.IRtcEngineEventHandler
@@ -42,7 +48,17 @@ fun AgoraRoomVoice(
     canPublish: Boolean,
     onSpeakingChanged: (Boolean) -> Unit = {}
 ) {
+    var hasMicPermission by remember(context) {
+        mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
+    }
+    val micPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        hasMicPermission = granted || ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+    }
+    LaunchedEffect(canPublish, hasMicPermission) {
+        if (canPublish && !hasMicPermission) micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+    }
     val latestCanPublish = rememberUpdatedState(canPublish)
+    val latestMicPermission = rememberUpdatedState(hasMicPermission)
     val latestSpeakingChanged = rememberUpdatedState(onSpeakingChanged)
     var refreshAgoraRole by remember(context, roomId, roomSocket) {
         mutableStateOf<(() -> Unit)?>(null)
@@ -50,7 +66,7 @@ fun AgoraRoomVoice(
 
     // Seat occupancy and mute state can change while the room remains open.
     // Sync the role on those changes without restarting the Agora engine.
-    LaunchedEffect(canPublish, roomSocket, roomId) {
+    LaunchedEffect(canPublish, hasMicPermission, roomSocket, roomId) {
         refreshAgoraRole?.invoke()
     }
 
@@ -67,6 +83,7 @@ fun AgoraRoomVoice(
         val engine = AtomicReference<RtcEngine?>(null)
         val channelJoined = AtomicBoolean(false)
         val joinedAsPublisher = AtomicReference<Boolean?>(null)
+        val localAgoraUid = AtomicInteger(0)
         lateinit var requestTokenAndSync: () -> Unit
         fun scheduleTokenRetry() {
             if (!alive.get() || !roomSocket.connected()) return
@@ -78,7 +95,9 @@ fun AgoraRoomVoice(
 
         val eventHandler = object : IRtcEngineEventHandler() {
             override fun onJoinChannelSuccess(channel: String?, uid: Int, elapsed: Int) {
+                localAgoraUid.set(uid)
                 channelJoined.set(true)
+                Log.i("ZyoraAgora", "Joined channel=$channel uid=$uid")
                 latestSpeakingChanged.value(false)
             }
 
@@ -91,7 +110,8 @@ fun AgoraRoomVoice(
                 speakers: Array<out AudioVolumeInfo>?,
                 totalVolume: Int
             ) {
-                val localVolume = speakers?.firstOrNull { it.uid == 0 }?.volume ?: 0
+                val expectedUid = localAgoraUid.get()
+                val localVolume = speakers?.firstOrNull { it.uid == expectedUid }?.volume ?: 0
                 val speaking = latestCanPublish.value && localVolume > 5
                 latestSpeakingChanged.value(speaking)
                 if (roomSocket.connected()) {
@@ -115,6 +135,7 @@ fun AgoraRoomVoice(
             }
 
             override fun onError(err: Int) {
+                Log.e("ZyoraAgora", "RTC error=$err")
                 latestSpeakingChanged.value(false)
             }
         }
@@ -147,7 +168,7 @@ fun AgoraRoomVoice(
                             return@Ack
                         }
 
-                        val shouldPublish = serverCanPublish && latestCanPublish.value
+                        val shouldPublish = serverCanPublish && latestCanPublish.value && latestMicPermission.value
                         val previousRole = joinedAsPublisher.get()
                         val roleChanged = previousRole != null && previousRole != shouldPublish
                         var activeEngine = engine.get()
@@ -169,11 +190,10 @@ fun AgoraRoomVoice(
                         }
 
                         val options = ChannelMediaOptions().apply {
-                            channelProfile = Constants.CHANNEL_PROFILE_COMMUNICATION
-                            // Communication profile is a two-way voice-call profile;
-                            // gate microphone publishing through the channel media option
-                            // and the server-issued publisher/subscriber token.
-                            clientRoleType = Constants.CLIENT_ROLE_BROADCASTER
+                            // Zyora rooms have seated publishers and listening audience members.
+                            // Live-broadcasting mode is required for Agora audience/broadcaster roles.
+                            channelProfile = Constants.CHANNEL_PROFILE_LIVE_BROADCASTING
+                            clientRoleType = if (shouldPublish) Constants.CLIENT_ROLE_BROADCASTER else Constants.CLIENT_ROLE_AUDIENCE
                             publishMicrophoneTrack = shouldPublish
                             autoSubscribeAudio = true
                             autoSubscribeVideo = false
@@ -185,6 +205,7 @@ fun AgoraRoomVoice(
                                 channelJoined.set(true)
                                 joinedAsPublisher.set(shouldPublish)
                             } else {
+                                Log.e("ZyoraAgora", "joinChannel failed result=$result")
                                 latestSpeakingChanged.value(false)
                                 scheduleTokenRetry()
                             }
