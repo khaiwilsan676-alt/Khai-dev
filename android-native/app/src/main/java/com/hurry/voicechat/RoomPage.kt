@@ -4855,16 +4855,17 @@ private object NativeRoomMessageProfileRefresh {
 
     val isRoomOwnerMessage = m.senderAccountId == roomOwnerId
     val isCoreOfficial = m.senderAccountId == "100002" || m.senderAccountId == "100003"
+    val isNewOfficial = m.senderAccountId in setOf("1000", "1001", "1002", "1003")
     val isRedOfficial = m.senderAccountId == "500001"
     val is500002Official = m.senderAccountId in setOf("500002", "500003", "500004", "500005", "500005")
     
     val officialHeadTag = !is500002Official && (isCoreOfficial || profileTags?.optBoolean("officialHeadTag", false) == true)
-    val officialTag = isCoreOfficial || isRedOfficial || is500002Official || profileTags?.optBoolean("officialTag", false) == true
+    val officialTag = isCoreOfficial || isNewOfficial || isRedOfficial || is500002Official || profileTags?.optBoolean("officialTag", false) == true
     val adminTag = !is500002Official && (isCoreOfficial || profileTags?.optBoolean("adminTag", false) == true)
     val serviceTag = !is500002Official && (isCoreOfficial || profileTags?.optBoolean("serviceTag", false) == true || profileTags?.optBoolean("csTag", false) == true)
     val hostTag = !is500002Official && (isCoreOfficial || profileTags?.optBoolean("hostTag", false) == true || profileTags?.optBoolean("isHost", false) == true)
     val coinSellerTag = !is500002Official && (isCoreOfficial || profileTags?.optBoolean("coinSellerTag", false) == true || profileTags?.optBoolean("coinSeller", false) == true || profileTags?.optBoolean("sellerTag", false) == true)
-    val showPurpleIdImage = isCoreOfficial || isRedOfficial || is500002Official
+    val showPurpleIdImage = isCoreOfficial || isNewOfficial || isRedOfficial || is500002Official
     
     Row(Modifier.fillMaxWidth().padding(vertical=2.dp),verticalAlignment=Alignment.Top,horizontalArrangement=Arrangement.Start){
         val cachedName = profileTags?.let { profile -> sequenceOf("name", "displayName", "userName").map { profile.optString(it, "") }.firstOrNull { it.isNotBlank() && it != "null" } }.orEmpty()
