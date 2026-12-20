@@ -37,31 +37,31 @@ object HurryApi {
                 return@withLock latest
             }
             runCatching {
-            val connection = URL("$API_BASE/api/banners").openConnection() as HttpURLConnection
-            connection.requestMethod = "GET"
-            connection.connectTimeout = 10_000
-            connection.readTimeout = 20_000
-            connection.useCaches = false
-            connection.setRequestProperty("Cache-Control", "no-cache")
-            try {
-                if (connection.responseCode !in 200..299) throw java.io.IOException("Banner request failed")
-                val root = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
-                val rows = root.optJSONArray("banners") ?: JSONArray()
-                buildList {
-                    for (index in 0 until rows.length()) {
-                        val item = rows.optJSONObject(index) ?: continue
-                        val image = item.optString("imageUrl").trim()
-                        if (image.startsWith("https://")) {
-                            add(HomeBanner(image, item.optString("link").trim()))
+                val connection = URL("$API_BASE/api/banners").openConnection() as HttpURLConnection
+                connection.requestMethod = "GET"
+                connection.connectTimeout = 10_000
+                connection.readTimeout = 20_000
+                connection.useCaches = false
+                connection.setRequestProperty("Cache-Control", "no-cache")
+                try {
+                    if (connection.responseCode !in 200..299) throw java.io.IOException("Banner request failed")
+                    val root = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+                    val rows = root.optJSONArray("banners") ?: JSONArray()
+                    buildList {
+                        for (index in 0 until rows.length()) {
+                            val item = rows.optJSONObject(index) ?: continue
+                            val image = item.optString("imageUrl").trim()
+                            if (image.startsWith("https://")) {
+                                add(HomeBanner(image, item.optString("link").trim()))
+                            }
                         }
+                    }.also { fresh ->
+                        cachedHomeBanners = fresh
+                        homeBannersFetchedAt = System.currentTimeMillis()
                     }
-                }.also { fresh ->
-                    cachedHomeBanners = fresh
-                    homeBannersFetchedAt = System.currentTimeMillis()
+                } finally {
+                    connection.disconnect()
                 }
-            } finally {
-                connection.disconnect()
-            }
             }.getOrElse { cachedHomeBanners }
         }
     }
