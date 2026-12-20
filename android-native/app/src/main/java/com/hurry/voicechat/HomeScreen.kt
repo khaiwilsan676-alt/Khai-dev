@@ -1403,9 +1403,9 @@ fun RoomListCard(
                     Modifier.fillMaxSize().clip(RoundedCornerShape(10.dp)),
                     contentAlignment = Alignment.Center
                 ) {
-                    ZyoraLoadingCard(
-                        loading = true,
-                        modifier = Modifier.fillMaxSize()
+                    BlueDotsLoadingOverlay(
+                        modifier = Modifier.fillMaxSize(),
+                        scrim = false
                     )
                 }
             }
