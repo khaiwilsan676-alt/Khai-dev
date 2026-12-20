@@ -232,6 +232,13 @@ internal class NativeIndexDatabase(context: Context) : SQLiteOpenHelper(context.
             return if (cursor.moveToFirst()) runCatching { JSONObject(cursor.getString(0)) }.getOrNull() else null
         }
     }
+    fun deleteProfile(key: String) {
+        if (key.isNotBlank()) writableDatabase.delete("profile_cache", "profile_key=?", arrayOf(key))
+    }
+
+    fun deleteProfilesWithPrefix(prefix: String) {
+        if (prefix.isNotBlank()) writableDatabase.delete("profile_cache", "profile_key LIKE ?", arrayOf(prefix + "%"))
+    }
 
     /** Age check for cache-first screens; does not change the cached payload/schema. */
     fun isProfileFresh(keys: List<String>, maxAgeMs: Long, now: Long = System.currentTimeMillis()): Boolean {
