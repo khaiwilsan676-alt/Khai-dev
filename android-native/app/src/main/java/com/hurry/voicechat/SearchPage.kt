@@ -93,7 +93,8 @@ fun SearchPage(onBack:()->Unit={},onOpenProfile:(RoomProfileUser)->Unit={},onOpe
     }
 
     suspend fun performSearch(qInput:String, requestToken:Int) {
-        val q=qInput.trim(); if(q.isBlank()) { results=emptyList(); hasSearched=false; searching=false; return }
+        val q=qInput.trim()
+        if(q.length != 4 && q.length != 8) { results=emptyList(); hasSearched=false; searching=false; return }
 
         if (requestToken == requestId) { searching=true; hasSearched=true }
         val fetched=withContext(Dispatchers.IO) {
@@ -148,11 +149,12 @@ fun SearchPage(onBack:()->Unit={},onOpenProfile:(RoomProfileUser)->Unit={},onOpe
                                 else -> rawRoomImage
                             }
                             if (roomId.isBlank() || !seen.add(roomId)) continue
-                            if (!roomId.contains(q,true) && !roomAccountId.contains(q,true) && !roomName.contains(q,true)) continue
+                            if (!roomId.equals(q,true) && !roomAccountId.equals(q,true)) continue
                             list.add(SearchUserNative(id = roomId, accountId = roomAccountId, name = roomName, country = sequenceOf("countryName", "country", "countryCode").map { u.optString(it, "").trim() }.firstOrNull { it.isNotBlank() && it != "null" }.orEmpty(), image = roomImage, bio = "", isRoom = true, locked = u.optBoolean("isLocked", false)))
                             continue
                         }
                         if(acc.isBlank() || !seen.add(acc)) continue
+                        if (!acc.equals(q, true) && !id.equals(q, true)) continue
                         list.add(SearchUserNative(id.ifBlank{acc},acc,
                             u.optString("name").takeUnless{it=="null"}.orEmpty().ifBlank{u.optString("displayName").ifBlank{u.optString("userName","User")}},
                             sequenceOf("countryName", "country", "countryCode").map { u.optString(it, "").trim() }.firstOrNull { it.isNotBlank() && it != "null" }.orEmpty(),
@@ -176,9 +178,7 @@ fun SearchPage(onBack:()->Unit={},onOpenProfile:(RoomProfileUser)->Unit={},onOpe
     LaunchedEffect(query,tab) {
         val token = ++requestId
         val q = query.trim()
-        if (q.isBlank()) { results=emptyList(); hasSearched=false; searching=false; return@LaunchedEffect }
-        // Debounce both User and Room lookups so typing an ID does not
-        // send a request for every digit; the backend prefix index handles it.
+        if (q.length != 4 && q.length != 8) { results=emptyList(); hasSearched=false; searching=false; return@LaunchedEffect }
         delay(90)
         if (token != requestId) return@LaunchedEffect
         performSearch(q, token)
@@ -379,3 +379,4 @@ fun SearchPage(onBack:()->Unit={},onOpenProfile:(RoomProfileUser)->Unit={},onOpe
         }
     }
 }
+
