@@ -482,15 +482,21 @@ fun HomeScreen(
                         accountId = entity.accountId
                     )
                 }
-                // Never let a slower disk read overwrite a newer server snapshot.
-                if (NativeRoomMemoryCache.rooms == null && cached.isNotEmpty()) {
+                // A successful previous sync is represented by last_sync_at, even
+                // when the server snapshot legitimately contained zero rooms. Restore
+                // that empty snapshot too; otherwise every new process treats an empty
+                // Room table as a cache miss and repeats the same full GET.
+                val hasConfirmedSnapshot = roomSyncPrefs.getLong("last_sync_at", 0L) > 0L
+                if (NativeRoomMemoryCache.rooms == null && (cached.isNotEmpty() || hasConfirmedSnapshot)) {
                     NativeRoomMemoryCache.rooms = cached
                 }
             }
         } else null
-        // Do not join the disk warm-up here: the server refresh must start
-        // immediately in parallel. The cache job checks rooms == null before
-        // publishing, so a newer server snapshot can never be overwritten.
+        // Complete the small local snapshot read before evaluating the persisted
+        // network throttle. Starting the GET before this read finishes causes a
+        // redundant request on every cold process start, even when Room already
+        // contains a fresh snapshot. The read remains off the main thread.
+        roomCacheWarmJob?.join()
 
         // Keep the warm Room DB/memory snapshot visible and persist the sync throttle
         // across app restarts. Incremental requests fetch only changed rooms; a periodic
