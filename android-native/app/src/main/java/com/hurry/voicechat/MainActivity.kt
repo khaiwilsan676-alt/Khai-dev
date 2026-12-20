@@ -1016,13 +1016,13 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
                         }
                         }
                     }
-                    }
                         if (roomEntryLoadingRoomId != null && tab == HurryTab.HOME && !discoverPage) {
                             ZyoraLoadingCard(
                                 loading = roomEntryLoading,
                                 modifier = Modifier.fillMaxSize()
                             )
                         }
+                    }
                 }
                 if (discoverPage && tab == HurryTab.HOME && openedMePage == null) DiscoverPage()
                 if (openedRoom == null && (tab != HurryTab.HOME || discoverPage) && openedMePage == null) {
