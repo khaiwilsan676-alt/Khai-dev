@@ -726,6 +726,8 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
     }
     var showRules by remember { mutableStateOf(false) }
     var leaderboardRows by remember { mutableStateOf<List<ZyoraRank>>(emptyList()) }
+    var leaderboardLoadedKey by remember { mutableStateOf("") }
+    val showLeaderboardLoading = leaderboardLoadedKey != "$tab|$period"
     var leaderboardEndsAt by remember { mutableLongStateOf(0L) }
     var leaderboardNow by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var ownRoom by remember { mutableStateOf<ZyoraOwnRoom?>(null) }
@@ -842,6 +844,7 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
     LaunchedEffect(tab, period, liveRefreshSignal) {
         // Fetch once on entry/selection, then refresh only when the backend
         // broadcasts a confirmed leaderboard change over Socket.IO.
+        val requestedKey = "$tab|$period"
         val latest = runCatching {
             loadZyoraLeaderboard(if (tab == "honour") "rich" else tab, period)
         }.getOrNull()
@@ -849,6 +852,7 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
             leaderboardRows = latest.rows
             leaderboardEndsAt = latest.endsAt
         }
+        leaderboardLoadedKey = requestedKey
     }
     // Socket.IO is the fast path; this periodic read is the recovery path
     // for missed invalidations, reconnect gaps, and older clients. It refreshes
@@ -1463,6 +1467,20 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
                         fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
                     )
                 }
+            }
+        }
+
+        if (showLeaderboardLoading) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0xFF1A0204)),
+                contentAlignment = Alignment.Center
+            ) {
+                CircularProgressIndicator(
+                    color = Color(0xFFD4AF37),
+                    strokeWidth = 3.dp
+                )
             }
         }
 
