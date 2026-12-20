@@ -2572,7 +2572,7 @@ Column(Modifier.fillMaxSize()) { // REMOVED imePadding() FROM HERE TO PREVENT TO
                                             modifier = Modifier.height(13.dp).widthIn(min = 12.dp, max = 18.dp)
                                         )
                                         Text(ownerVipId, color = Color.White.copy(alpha = 0.9f), fontSize = 10.sp, maxLines = 1, softWrap = false)
-                                    } else if (roomOwnerAccountId in setOf("100002", "100003", "500001", "500002", "500003", "500004", "500005")) {
+                                    } else if (roomOwnerAccountId in setOf("1000", "1001", "1002", "1003", "100002", "100003", "500001", "500002", "500003", "500004", "500005")) {
                                         AsyncImage(
                                             model = "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/IMG_20261101_125212.png",
                                             contentDescription = "Purple ID Badge",
