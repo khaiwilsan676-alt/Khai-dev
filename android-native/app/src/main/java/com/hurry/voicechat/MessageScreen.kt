@@ -582,16 +582,7 @@ fun MessageScreen(onChat: (String, String, String) -> Unit, embeddedSheet: Boole
             val systemSaved = savedConversations.firstOrNull { it.optString("peerId") == "hurry_system_official" }
             add(MessagePreview("hurry_team_official", "Zyora Team", RAW_MSG + "logo.png",
                 teamSaved?.optString("lastMessage").orEmpty(), teamSaved?.optString("time").orEmpty(),
-                unreadPrefs.getInt("unread_${currentUserId}_hurry_team_official", 0)))
-            add(MessagePreview("1001", "Customer Service 1001", RAW_MSG + "default-avatar.png",
-                savedConversations.firstOrNull { it.optString("peerId") == "1001" }?.optString("lastMessage").orEmpty(),
-                savedConversations.firstOrNull { it.optString("peerId") == "1001" }?.optString("time").orEmpty(),
-                unreadPrefs.getInt("unread_${currentUserId}_1001", 0)))
-            add(MessagePreview("1002", "Customer Service 1002", RAW_MSG + "default-avatar.png",
-                savedConversations.firstOrNull { it.optString("peerId") == "1002" }?.optString("lastMessage").orEmpty(),
-                savedConversations.firstOrNull { it.optString("peerId") == "1002" }?.optString("time").orEmpty(),
-                unreadPrefs.getInt("unread_${currentUserId}_1002", 0)))
-            add(MessagePreview("hurry_system_official", "Zyora System", RAW_MSG + "file_00000000a66881f8aa9e15d2fe2b9a0c.png",
+                unreadPrefs.getInt("unread_${currentUserId}_hurry_team_official", 0)))add(MessagePreview("hurry_system_official", "Zyora System", RAW_MSG + "file_00000000a66881f8aa9e15d2fe2b9a0c.png",
                 systemSaved?.optString("lastMessage").orEmpty(), systemSaved?.optString("time").orEmpty(),
                 unreadPrefs.getInt("unread_${currentUserId}_hurry_system_official", 0)))
             savedConversations.forEach { saved ->
