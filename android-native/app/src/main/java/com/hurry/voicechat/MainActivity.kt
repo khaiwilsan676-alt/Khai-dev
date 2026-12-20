@@ -137,19 +137,13 @@ class MainActivity : ComponentActivity() {
             }
             LaunchedEffect(authenticated, profileSetupComplete) {
                 if (authenticated && profileSetupComplete && !getSharedPreferences("hurry_auth", android.content.Context.MODE_PRIVATE).getBoolean("needsProfileSetup", false)) {
-                    // A successful Room sync is persisted across process death. When that
-                    // snapshot exists, let Home render from its local Room cache immediately
-                    // instead of showing the blocking startup overlay on every app reopen.
-                    val hasCachedRoomSnapshot = getSharedPreferences(
-                        "native_room_sync",
-                        android.content.Context.MODE_PRIVATE
-                    ).getLong("last_sync_at", 0L) > 0L
-                    ZyoraStartupSplashState.homeReady = hasCachedRoomSnapshot
-                    showHomeWarmup = !hasCachedRoomSnapshot
-                    if (!hasCachedRoomSnapshot) {
-                        kotlinx.coroutines.withTimeoutOrNull(12_000L) {
-                            snapshotFlow { ZyoraStartupSplashState.homeReady }.first { it }
-                        }
+                    // Keep the launch splash visible until Home's room snapshot and the
+                    // Honour/Charm/Room daily avatars are ready. Cached room data still
+                    // renders immediately underneath; the splash loader stays off Home cards.
+                    ZyoraStartupSplashState.homeReady = false
+                    showHomeWarmup = true
+                    kotlinx.coroutines.withTimeoutOrNull(12_000L) {
+                        snapshotFlow { ZyoraStartupSplashState.homeReady }.first { it }
                     }
                     showHomeWarmup = false
                 } else {
