@@ -1471,17 +1471,10 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
         }
 
         if (showLeaderboardLoading) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color(0xFF1A0204)),
-                contentAlignment = Alignment.Center
-            ) {
-                CircularProgressIndicator(
-                    color = Color(0xFFD4AF37),
-                    strokeWidth = 3.dp
-                )
-            }
+            ZyoraLoadingCard(
+                loading = true,
+                modifier = Modifier.fillMaxSize()
+            )
         }
 
         if (showRules) {
