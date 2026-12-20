@@ -1007,7 +1007,15 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
                                     openedMePage = null
                                     onLogout()
                                 })
-                                "Customer Service" -> HurrySupport(onBack = { openedMePage = null })
+                                "Customer Service" -> MessageScreen(
+                                    onChat = { receiverId, name, image ->
+                                        openedMePage = null
+                                        openedChat = Triple(receiverId, name, image)
+                                    },
+                                    onBack = { openedMePage = null },
+                                    onJoinRoom = { targetRoomId -> tryOpenRoomById(targetRoomId) },
+                                    onOpenProfile = { profile -> openedPublicProfile = profile }
+                                )
                                 "Help & Feedback" -> HelpFeedbackPage(onBack = { openedMePage = null })
                                 "Friends", "Fans", "Following", "Visitors" -> FollowPage(
                                     openedMePage!!,
