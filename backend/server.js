@@ -2,6 +2,7 @@ require("dotenv").config();
 
 const express = require("express");
 const http = require("http");
+const { RtcTokenBuilder, RtcRole } = require("agora-token");
 const cors = require("cors");
 const { Server } = require("socket.io");
 const { createRateLimiter } = require("./request-guard");
@@ -5537,6 +5538,49 @@ io.on("connection", (socket) => {
       socket.emit("coin_transfer_failed", {
         roomId: room, transferId: eventId, reason: "wallet_unavailable", balance
       });
+    }
+  });
+
+  // Agora RTC credentials are issued only to a socket already authenticated into
+  // this room. The client never supplies an account ID or publisher permission.
+  socket.on("room_agora_token", (data = {}, reply) => {
+    const respond = typeof reply === "function" ? reply : () => {};
+    try {
+      const room = String(data.roomId || "");
+      const appId = String(process.env.AGORA_APP_ID || "").trim();
+      const certificate = String(process.env.AGORA_APP_CERTIFICATE || "").trim();
+      if (!room || !socketIsInRoom(socket, room)) {
+        respond({ ok: false, error: "room_membership_required" });
+        return;
+      }
+      if (!appId || !certificate) {
+        respond({ ok: false, error: "agora_server_not_configured" });
+        return;
+      }
+      const accountId = String(socket.roomAccountId || socket.accountId || "");
+      if (!accountId) {
+        respond({ ok: false, error: "authenticated_account_required" });
+        return;
+      }
+      const canPublish = getRoomSeats(room).some((seat) =>
+        seat?.isOccupied && !seat?.isMuted && roomSeatBelongsToSocket(seat, socket)
+      );
+      socket.roomVoiceActive = canPublish;
+      socket.roomVoiceRoomId = canPublish ? room : null;
+      const channelName = "zyora_" + crypto.createHash("sha256").update(room).digest("hex").slice(0, 32);
+      // Stable non-zero 32-bit UID derived from the server-verified account ID.
+      const uidBytes = crypto.createHash("sha256").update(accountId).digest();
+      const uid = (uidBytes.readUInt32BE(0) & 0x7fffffff) || 1;
+      const now = Math.floor(Date.now() / 1000);
+      const expiresAt = now + 60 * 60;
+      const role = canPublish ? RtcRole.PUBLISHER : RtcRole.SUBSCRIBER;
+      const token = RtcTokenBuilder.buildTokenWithUid(
+        appId, certificate, channelName, uid, role, expiresAt
+      );
+      respond({ ok: true, appId, channelName, uid, token, canPublish, expiresAt });
+    } catch (error) {
+      console.error("Agora RTC token issuance failed:", error.message);
+      respond({ ok: false, error: "agora_token_generation_failed" });
     }
   });
 
