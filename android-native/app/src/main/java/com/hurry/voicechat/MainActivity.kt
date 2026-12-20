@@ -499,10 +499,11 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
     }
     var roomAccessCheckInProgress by remember { mutableStateOf(false) }
     var roomEntryLoading by remember { mutableStateOf(false) }
+    var roomEntryLoadingRoomId by remember { mutableStateOf<String?>(null) }
     var roomAccessPromptRoom by remember { mutableStateOf<HurryRoom?>(null) }
     var roomAccessPassword by remember { mutableStateOf("") }
     var roomAccessError by remember { mutableStateOf(false) }
-    fun tryOpenRoom(room: HurryRoom, roomPassword: String = "") {
+    fun tryOpenRoom(room: HurryRoom, roomPassword: String = "", fromHomeCard: Boolean = false) {
         val roomIdToCheck = room.id.ifBlank { room.accountId }
         val joiningAccountId = authPrefs.getString("accountId", userId).orEmpty().ifBlank { userId }
         if (roomIdToCheck.isBlank() || joiningAccountId.isBlank() || roomAccessCheckInProgress) return
@@ -511,6 +512,7 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
         // even a brief room flash for users who are not allowed to enter.
         roomAccessCheckInProgress = true
         roomEntryLoading = true
+        roomEntryLoadingRoomId = room.id.takeIf { fromHomeCard }
         roomCreateScope.launch {
           try {
             val access = withContext(Dispatchers.IO) {
@@ -592,6 +594,7 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
           } finally {
             roomAccessCheckInProgress = false
             roomEntryLoading = false
+            roomEntryLoadingRoomId = null
           }
         }
     }
@@ -757,7 +760,7 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
 
     HurryTheme {
         Box(Modifier.fillMaxSize().navigationBarsPadding()) {
-            if (roomEntryLoading) BlueDotsLoadingOverlay()
+            if (roomEntryLoading && roomEntryLoadingRoomId == null) BlueDotsLoadingOverlay()
             if (roomSession != null) {
                 Box(if (openedRoom != null) Modifier.fillMaxSize() else Modifier.size(1.dp).alpha(0f)) {
                     key(roomSession!!.id) {
@@ -856,7 +859,8 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
                                     if (selected == HurryTab.ME) meTabVisited = true
                                     tab = selected
                                 },
-                                onRoom = { tryOpenRoom(it) },
+                                onRoom = { tryOpenRoom(it, fromHomeCard = true) },
+                                loadingRoomId = roomEntryLoadingRoomId,
                                 onMine = {
                                     homeMine = true
                                     authPrefs.edit().putBoolean("last_home_mine_$userId", true).apply()
