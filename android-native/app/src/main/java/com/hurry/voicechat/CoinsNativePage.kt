@@ -526,8 +526,14 @@ private fun WalletNativePage(onBack: () -> Unit, initialTab: Int, onChat: (Strin
         // Only fall back to Room when this account has no saved wallet snapshot.
         // Existing cached values remain visible while any refresh is in flight.
         if (!walletCachePrefs.contains(balanceKey) || !walletCachePrefs.contains(diamondsKey)) {
-            val localBalance = loadBalance(dao)
-            val localDiamonds = loadDiamonds(dao)
+            val hasAccountSnapshot = walletCachePrefs.contains("balance_$walletAccountId") &&
+                walletCachePrefs.contains("diamonds_$walletAccountId")
+            val localBalance = if (hasAccountSnapshot) {
+                walletCachePrefs.getLong("balance_$walletAccountId", 0L).coerceAtLeast(0L)
+            } else loadBalance(dao)
+            val localDiamonds = if (hasAccountSnapshot) {
+                walletCachePrefs.getLong("diamonds_$walletAccountId", 0L).coerceAtLeast(0L)
+            } else loadDiamonds(dao)
             coins = localBalance
             diamonds = localDiamonds
             walletCachePrefs.edit()
