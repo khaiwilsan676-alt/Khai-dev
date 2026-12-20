@@ -1623,6 +1623,10 @@ app.get("/api/users", async (req, res) => {
 
     // Official IDs remain resolvable even when legacy profile rows lack accountId.
     const OFFICIAL_UID_BY_ACCOUNT_ID = {
+      "1000": "sOYIW23fT7PPcYAXbpXGrIZpDSx2",
+      "1001": "stGZhZLE7jNHKHjGJM0uJsKLhop1",
+      "1002": "mG3CJHcfaQPbvVkWnnMJJjkmLHA3",
+      "1003": "uNLAMrqeTaYq3G95SxjcbKPlCMc2",
       "500002": "g0d2pU1SIcMdSAA9UjayDsIPjYv1",
       "500003": "nB0zGbJu5yf7ZeHMt5pnMIhzjGB3",
       "500004": "i8uHx21ZMOSL8tR2Gim14bDJ36E3",
@@ -1672,6 +1676,7 @@ app.get("/api/users", async (req, res) => {
         email: user.email || user.gmail || user.emailPhone || user.emailAddress || user.Email || "",
         image: [user.image, user.dp, user.photo, user.photoURL, user.photoUrl, user.avatar, user.avatarUrl, user.profileImage, user.profileImageUrl, user.profile_image, user.imageUrl, user.picture, user.profile?.image, user.profile?.avatar, user.profile?.photo, user.userData?.image, user.userData?.avatar].find((value) => typeof value === "string" && value.trim() && value.trim() !== "null" && value.trim() !== "undefined") || "/default-avatar.png",
         country: user.country || "🇮🇳",
+        officialTag: Boolean(user.officialTag) || ["1000", "1001", "1002", "1003"].includes(numberId),
       };
     };
 
