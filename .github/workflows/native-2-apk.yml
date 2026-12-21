@@ -144,13 +144,26 @@ jobs:
           RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
         run: gradle bundleRelease --no-daemon --stacktrace --max-workers=2
 
+      - name: Verify native debug symbols were generated
+        shell: bash
+        run: |
+          SYMBOLS="android-native/app/build/outputs/native-debug-symbols/release/native-debug-symbols.zip"
+          if [ ! -s "$SYMBOLS" ]; then
+            echo "::error::Native debug symbols ZIP was not generated. Confirm android.defaultConfig/buildTypes.release.ndk.debugSymbolLevel is FULL and inspect the Gradle bundleRelease output."
+            find android-native/app/build/outputs -maxdepth 5 -type f -print | sort
+            exit 1
+          fi
+          echo "Native debug symbols archive found:"
+          ls -lh "$SYMBOLS"
+          unzip -t "$SYMBOLS"
+
       - name: Upload native debug symbols for Play Console
         uses: actions/upload-artifact@v4
         with:
           name: zyora-native-debug-symbols
           path: android-native/app/build/outputs/native-debug-symbols/release/native-debug-symbols.zip
-          if-no-files-found: warn
-          retention-days: 30
+          if-no-files-found: error
+          retention-days: 90
 
       - name: Upload signed Release AAB
         uses: actions/upload-artifact@v4
