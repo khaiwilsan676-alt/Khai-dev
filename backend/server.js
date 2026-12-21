@@ -1005,6 +1005,7 @@ function markUserOnline(userId, socket, accountId = null) {
   });
 
   socket.userId = id;
+  socket.accountId = account || socket.accountId || null;
   // Keep global presence identity separate from room membership's accountId.
   socket.presenceAccountId = account;
   socket.presenceIds = presenceIds;
@@ -6149,8 +6150,10 @@ io.on("connection", (socket) => {
 
     if (db) {
       const users = db.collection("users");
-      const sender = await users.findOne({ $or: [{ uid: senderAccountId }, { id: senderAccountId }, { appLongId: senderAccountId }, { accountId: senderAccountId }, { accountNumber: senderAccountId }] }, { projection: { blockedUsers: 1 } });
-      const receiver = await users.findOne({ $or: [{ uid: receiverAccountId }, { id: receiverAccountId }, { appLongId: receiverAccountId }, { accountId: receiverAccountId }, { accountNumber: receiverAccountId }] }, { projection: { blockedUsers: 1 } });
+      const [sender, receiver] = await Promise.all([
+        users.findOne({ $or: [{ uid: senderAccountId }, { id: senderAccountId }, { appLongId: senderAccountId }, { accountId: senderAccountId }, { accountNumber: senderAccountId }] }, { projection: { blockedUsers: 1 } }),
+        users.findOne({ $or: [{ uid: receiverAccountId }, { id: receiverAccountId }, { appLongId: receiverAccountId }, { accountId: receiverAccountId }, { accountNumber: receiverAccountId }] }, { projection: { blockedUsers: 1 } })
+      ]);
       const senderBlocks = Array.isArray(sender?.blockedUsers) ? sender.blockedUsers.map(String) : [];
       const receiverBlocks = Array.isArray(receiver?.blockedUsers) ? receiver.blockedUsers.map(String) : [];
       if (senderBlocks.includes(receiverAccountId)) {
