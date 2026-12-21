@@ -1360,11 +1360,14 @@ fun NativeChatScreen(
     DisposableEffect(receiverId, currentUserId, name) {
         if (isOfficial || receiverId.isBlank() || currentUserId.isBlank()) return@DisposableEffect onDispose { }
         val opts = IO.Options().apply {
-            transports = arrayOf("websocket")
+            // Keep Socket.IO's polling-to-WebSocket upgrade fallback. Forcing
+            // WebSocket-only disconnects chats on mobile networks that briefly
+            // block or reset upgraded connections.
             reconnection = true
             reconnectionAttempts = Int.MAX_VALUE
             reconnectionDelay = 1000
             reconnectionDelayMax = 5000
+            timeout = 20000
         }
         val chatSocket = IO.socket(SocketIOConfig.BASE_URL, opts)
         directSocket = chatSocket
@@ -1510,6 +1513,9 @@ fun NativeChatScreen(
         chatSocket.on("private_message", incoming)
         chatSocket.on("private_message_history", history)
         chatSocket.on("registration_ready", registrationReady)
+        chatSocket.on(Socket.EVENT_DISCONNECT) {
+            mainHandler.post { chatRegistered = false }
+        }
         chatSocket.on(Socket.EVENT_CONNECT) {
             mainHandler.post { chatRegistered = false }
             chatSocket.emit("register", JSONObject().put("userId", currentUserId).put("accountId", currentAccountId).put("deviceName", "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}").put("deviceId", context.getSharedPreferences("hurry_auth", android.content.Context.MODE_PRIVATE).getString("deviceId", "").orEmpty()))
