@@ -4445,16 +4445,16 @@ private fun RoomChatMessages(
                                         Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp), modifier=Modifier.clickable { onSelectMessage(message) }){
                                             FallbackAsyncImage(model=message.senderImage,contentDescription=message.sender,modifier=Modifier.size(24.dp).clip(CircleShape),contentScale=ContentScale.Crop)
                                             Text(message.sender,color=Color.White.copy(alpha=.95f),fontSize=12.sp,fontWeight=androidx.compose.ui.text.font.FontWeight.SemiBold)
-                                            if (message.senderAccountId == roomOwnerId) {
-                                                AsyncImage(model="https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/IMG_20261027_235537.png", contentDescription="Owner", contentScale=ContentScale.Fit, modifier=Modifier.height(16.dp))
-                                            } else if (message.senderAccountId in roomAdminIds) {
-                                                AsyncImage(model=ROOM_ADMIN_TAG, contentDescription="Room Admin", contentScale=ContentScale.Fit, modifier=Modifier.height(16.dp))
-                                            }
-                                            
-
-                                            val hasPublicProfileIdImage = message.senderAccountId in setOf("100002", "100003", "500001", "500002", "500003", "500004", "500005", "500005", "500005")
+                                            // Official ID image also appears in the black Enter the Room card.
+                                            // Keep the same allowlist as the regular room chat messages.
+                                            val hasPublicProfileIdImage = message.senderAccountId in setOf("1000", "1001", "1002", "1003", "100002", "100003", "500001", "500002", "500003", "500004", "500005")
                                             if (hasPublicProfileIdImage) {
-                                                AsyncImage(model = "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/IMG_20261101_125212.png", contentDescription = "Purple ID", contentScale = ContentScale.Fit, modifier = Modifier.height(16.dp).widthIn(min = 14.dp, max = 22.dp))
+                                                AsyncImage(model = "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/IMG_20261101_125212.png", contentDescription = "Official ID", contentScale = ContentScale.Fit, modifier = Modifier.height(16.dp).widthIn(min = 14.dp, max = 22.dp))
+                                            }
+                                            if (message.senderAccountId == roomOwnerId) {
+                                                AsyncImage(model="https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/IMG_20261027_235537.png", contentDescription="Owner", contentScale = ContentScale.Fit, modifier = Modifier.height(16.dp))
+                                            } else if (message.senderAccountId in roomAdminIds) {
+                                                AsyncImage(model=ROOM_ADMIN_TAG, contentDescription="Room Admin", contentScale = ContentScale.Fit, modifier=Modifier.height(16.dp))
                                             }
                                             
 
