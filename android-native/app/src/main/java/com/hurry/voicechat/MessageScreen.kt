@@ -1290,13 +1290,41 @@ fun NativeChatScreen(
                     messageTimestamps.add(sentAt)
                     messageIds.add(messageId)
                     saveConversationPreview(receiverId, name, image, "Room invitation", sentAt)
-                    directSocket?.emit("private_message", JSONObject()
+                    val invitationPayload = JSONObject()
                         .put("id", messageId).put("senderId", currentUserId).put("senderAccountId", currentAccountId)
                         .put("receiverId", receiverId).put("receiverAccountId", receiverId)
                         .put("senderName", currentName).put("senderPhoto", currentPhoto)
                         .put("receiverName", name).put("receiverPhoto", image)
                         .put("text", "Room invitation").put("type", "room_invitation")
-                        .put("roomData", roomData).put("timestamp", sentAt))
+                        .put("roomData", roomData).put("timestamp", sentAt)
+                    val activeSocket = directSocket
+                    if (activeSocket?.connected() == true) {
+                        activeSocket.emit("private_message", invitationPayload, io.socket.client.Ack { ackArgs ->
+                            val ack = ackArgs.firstOrNull() as? JSONObject
+                            if (ack?.optBoolean("ok") != true) {
+                                prefs.edit().remove(sentKey).apply()
+                                mainHandler.post {
+                                    val index = messageIds.indexOf(messageId)
+                                    if (index >= 0) {
+                                        messages.removeAt(index)
+                                        messageTimestamps.removeAt(index)
+                                        messageIds.removeAt(index)
+                                    }
+                                    roomInvitationSent = false
+                                    android.widget.Toast.makeText(
+                                        context,
+                                        ack?.optString("message").takeUnless { it.isNullOrBlank() }
+                                            ?: "Room invite could not be sent. Please try again.",
+                                        android.widget.Toast.LENGTH_LONG
+                                    ).show()
+                                }
+                            }
+                        })
+                    } else {
+                        prefs.edit().remove(sentKey).apply()
+                        roomInvitationSent = false
+                        android.widget.Toast.makeText(context, "Chat connection lost. Please try again.", android.widget.Toast.LENGTH_LONG).show()
+                    }
                 } else {
                     roomInvitationSent = true
                 }
