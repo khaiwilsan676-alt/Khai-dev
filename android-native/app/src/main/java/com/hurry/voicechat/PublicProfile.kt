@@ -702,7 +702,7 @@ fun PublicProfileScreen(
     
     val followers = followersCount
     var location by remember(profileCacheKey, cachedProfile, targetUser?.country, targetUser?.location) {
-        mutableStateOf(sequenceOf(cachedProfile?.optString("countryName", ""), cachedProfile?.optString("country", ""), cachedProfile?.optString("countryCode", ""), cachedProfile?.optString("country_code", ""), targetUser?.country, targetUser?.countryCode, targetUser?.location).map { it?.trim().orEmpty() }.firstOrNull { it.isNotBlank() && it != "null" }.orEmpty())
+        mutableStateOf(if (targetUser?.accountId?.trim() == "1001" || targetUser?.id?.trim() == "1001" || targetUser?.uid?.trim() == "1001") "Singapore" else sequenceOf(cachedProfile?.optString("countryName", ""), cachedProfile?.optString("country", ""), cachedProfile?.optString("countryCode", ""), cachedProfile?.optString("country_code", ""), targetUser?.country, targetUser?.countryCode, targetUser?.location).map { it?.trim().orEmpty() }.firstOrNull { it.isNotBlank() && it != "null" }.orEmpty())
     }
 
     val followPrefs = remember(context) { context.getSharedPreferences("hurry_auth", Context.MODE_PRIVATE) }
@@ -1031,7 +1031,8 @@ fun PublicProfileScreen(
         merged.optString("bio").let { userBio = if (it != "null") it else "" }
         if (merged.has("age")) userAge = merged.optInt("age", userAge)
         merged.optString("gender").takeIf { it.isNotBlank() && it != "null" }?.let { userGender = it }
-        sequenceOf("country", "countryName", "countryCode", "country_code", "nationality", "location").map { merged.optString(it, "").trim() }.firstOrNull { it.isNotBlank() && it != "null" }?.let { location = it }
+        if (targetFollowIdentity.trim() == "1001" || targetUser?.accountId?.trim() == "1001" || targetUser?.id?.trim() == "1001" || targetUser?.uid?.trim() == "1001") location = "Singapore"
+        else sequenceOf("country", "countryName", "countryCode", "country_code", "nationality", "location").map { merged.optString(it, "").trim() }.firstOrNull { it.isNotBlank() && it != "null" }?.let { location = it }
         
         val albums = ProfilePersistence.stringList(merged.optString("albumImages", ""))
         albumImages = albums
