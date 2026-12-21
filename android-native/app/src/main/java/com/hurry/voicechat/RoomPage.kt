@@ -1408,7 +1408,7 @@ fun RoomPage(
                             roomAuthPrefs.edit().putInt("level", preserved).apply()
                             preserved
                         } else incomingLevel
-                        val roomCountry = sequenceOf("flag", "countryName", "country", "countryCode", "country_code")
+                        val roomCountry = if (userId.trim() == "1001") "Singapore" else sequenceOf("flag", "countryName", "country", "countryCode", "country_code")
                             .map { user.optString(it, "").trim() }
                             .firstOrNull { it.isNotBlank() && it != "null" }.orEmpty()
                         parsed.add(ActiveUserNative(
