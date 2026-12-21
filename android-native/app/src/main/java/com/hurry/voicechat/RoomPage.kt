@@ -3864,6 +3864,20 @@ if (musicControllerVisible && miniMusicTrack != null && !musicControllerMinimize
                         }
                     }
                 }
+                // Pizza and ChocolateBar use the same seat-flight image animation as
+                // Lucky gifts, but must not enter Lucky's combo/return flow. Start the
+                // sender-side flight immediately; the confirmed socket echo is deduped
+                // by the transfer ID in LuckyAnimationController.
+                if (transfer["avatarAnimation"] == true && transfer["luckyGift"] != true) {
+                    val transferId = transfer["transferId"]?.toString().orEmpty()
+                    val recipients = (transfer["recipientIds"] as? List<*>)
+                        ?.mapNotNull { it?.toString()?.takeIf { id -> id.isNotBlank() } }
+                        .orEmpty()
+                    val image = transfer["giftImage"]?.toString().orEmpty()
+                    if (transferId.isNotBlank() && image.isNotBlank() && recipients.isNotEmpty()) {
+                        luckyAnimation.launchToRecipients(transferId, image, recipients)
+                    }
+                }
                 roomSocketRef.value?.emit("coin_transfer", JSONObject(transfer).put("senderWalletUid", canonicalWalletUserId).put("senderAccountId", accountId))
             },
             onSendGiftVideoPlay = { payload -> roomSocketRef.value?.emit("gift_video_play", JSONObject(payload)) }
