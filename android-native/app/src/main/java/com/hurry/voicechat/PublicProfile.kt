@@ -73,54 +73,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.abs
 
-@Composable
-private fun PublicProfileThreeDotLoadingCard(modifier: Modifier = Modifier) {
-    val transition = rememberInfiniteTransition(label = "publicProfileSaveDots")
-    val phases = (0..2).map { index ->
-        transition.animateFloat(
-            initialValue = 0.35f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = keyframes {
-                    durationMillis = 720
-                    0.35f at 0
-                    1f at 180
-                    0.35f at 360
-                    0.35f at 720
-                },
-                repeatMode = RepeatMode.Restart,
-                initialStartOffset = StartOffset(index * 180)
-            ),
-            label = "saveDot$index"
-        )
-    }
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(9.dp),
-        color = Color.White,
-        shadowElevation = 3.dp
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            phases.forEach { phase ->
-                Box(
-                    Modifier
-                        .size(5.dp)
-                        .graphicsLayer {
-                            alpha = phase.value
-                            scaleX = 0.75f + phase.value * 0.25f
-                            scaleY = 0.75f + phase.value * 0.25f
-                        }
-                        .background(Color(0xFF1DC4E9), CircleShape)
-                )
-            }
-        }
-    }
-}
-
 private enum class AvatarCropDragMode {
     NONE, MOVE, TOP_LEFT, TOP_RIGHT, BOTTOM_LEFT, BOTTOM_RIGHT, IMAGE_PAN
 }
@@ -2068,8 +2020,7 @@ fun PublicProfileScreen(
                             .padding(8.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        if (avatarSaving) PublicProfileThreeDotLoadingCard()
-                        else Text("Save", color = Color(0xFF1DC4E9), fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                        Text("Save", color = Color(0xFF1DC4E9), fontSize = 16.sp, fontWeight = FontWeight.Bold)
                     }
                 }
 
@@ -2709,8 +2660,7 @@ fun PublicProfileScreen(
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1DC4E9)),
                     shape = RoundedCornerShape(12.dp)
                 ) {
-                    if (nameSaving) PublicProfileThreeDotLoadingCard()
-                    else Text("Save", fontSize = 16.sp, color = Color.White)
+                    Text("Save", fontSize = 16.sp, color = Color.White)
                 }
             }
         }
@@ -2883,6 +2833,24 @@ fun PublicProfileScreen(
                     contentScale = ContentScale.Fit
                 )
             }
+        }
+    }
+
+    // Match the login screen's blue three-dot card, centered above the entire profile UI.
+    if (avatarSaving || nameSaving) {
+        Dialog(
+            onDismissRequest = {},
+            properties = DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false
+            )
+        ) {
+            BlueDotsLoadingOverlay(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer(scaleX = 0.72f, scaleY = 0.72f),
+                scrim = false
+            )
         }
     }
 }
