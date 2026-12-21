@@ -994,6 +994,22 @@ fun NativeChatScreen(
         }
     }
     val isOfficial = name == "Zyora Team" || name == "Zyora System"
+    val isCustomerServiceChat = receiverId == "1001" || receiverId == "1002"
+    var chatHeaderName by remember(receiverId, name) {
+        mutableStateOf(if (isCustomerServiceChat) "" else name)
+    }
+    LaunchedEffect(receiverId, name) {
+        if (isCustomerServiceChat) {
+            chatHeaderName = ""
+            val profile = runCatching { fetchLatestChatProfile(receiverId) }.getOrNull()
+            val actualName = sequenceOf(
+                profile?.optString("name", "").orEmpty(),
+                profile?.optString("displayName", "").orEmpty(),
+                profile?.optString("userName", "").orEmpty()
+            ).firstOrNull { it.isNotBlank() && it != "null" && it != "undefined" }
+            chatHeaderName = actualName ?: "User"
+        }
+    }
     var directSocket by remember(receiverId, currentUserId) { mutableStateOf<Socket?>(null) }
     var chatRegistered by remember(receiverId, currentUserId) { mutableStateOf(false) }
     var reconnectNoticeShown by remember(receiverId, currentUserId) { mutableStateOf(false) }
@@ -1739,7 +1755,7 @@ fun NativeChatScreen(
                     horizontalAlignment = Alignment.CenterHorizontally 
                 ) {
                     Text(
-                        name,
+                        chatHeaderName.ifBlank { if (isCustomerServiceChat) " " else name },
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
                         color = Color.Black, 
