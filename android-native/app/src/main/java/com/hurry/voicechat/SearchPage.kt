@@ -127,11 +127,15 @@ fun SearchPage(onBack:()->Unit={},onOpenProfile:(RoomProfileUser)->Unit={},onOpe
                             .ifBlank{u.optString("uid").takeUnless{it=="null"}.orEmpty()}
                             .ifBlank{u.optString("appLongId").takeUnless{it=="null"}.orEmpty()}
                             .ifBlank{u.optString("_id").takeUnless{it=="null"}.orEmpty()}
-                        val acc=u.optString("accountId").takeUnless{it=="null"}.orEmpty()
-                            .ifBlank{u.optString("accountNumber").takeUnless{it=="null"}.orEmpty()}
-                            .ifBlank{u.optString("displayUserNumber").takeUnless{it=="null"}.orEmpty()}
-                            .ifBlank{u.optString("Account Number").takeUnless{it=="null"}.orEmpty()}
-                            .ifBlank{id}
+                        // Public Zyora account number is distinct from Firebase UID/internal document ID.
+                        // Never substitute the internal UID as the visible/searchable account number.
+                        val acc=sequenceOf(
+                            "accountId", "accountNumber", "displayAccountNumber",
+                            "displayUserNumber", "zyoraId", "hurryId", "publicUserId",
+                            "appId", "userNumber", "Account Number", "Account ID"
+                        ).map { key -> u.optString(key, "").trim() }
+                            .firstOrNull { it.isNotBlank() && it != "null" && it != "undefined" }
+                            .orEmpty()
                         if (tab == "Room") {
                             val roomId = u.optString("roomId").takeUnless{it=="null"}.orEmpty()
                                 .ifBlank{u.optString("accountId").takeUnless{it=="null"}.orEmpty()}
