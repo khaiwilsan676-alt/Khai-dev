@@ -556,6 +556,8 @@ fun PrivateMessageInboxSync() {
 @Composable
 fun MessageScreen(onChat: (String, String, String) -> Unit, embeddedSheet: Boolean = false, onBack: () -> Unit = {}, onJoinRoom: (String) -> Unit = {}, onOpenProfile: (RoomProfileUser) -> Unit = {}) {
     val context = LocalContext.current
+    // Shared main-thread dispatcher for callbacks that update Compose state.
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }
     val prefs = remember { context.getSharedPreferences("hurry_user", Context.MODE_PRIVATE) }
     val authPrefs = remember { context.getSharedPreferences("hurry_auth", Context.MODE_PRIVATE) }
     val unreadPrefs = remember { context.getSharedPreferences("zyora_unread_messages", Context.MODE_PRIVATE) }
