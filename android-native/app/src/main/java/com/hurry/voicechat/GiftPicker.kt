@@ -105,6 +105,7 @@ data class GiftPickerGift(
     val sideFade: Boolean = false,
     val fitNoFade: Boolean = false,
     val greenRemove: Boolean = false,
+    val avatarAnimation: Boolean = false,
 )
 
 data class GiftPickerSeat(
@@ -183,6 +184,8 @@ private val hotGifts = listOf(
         video = "${GITHUB_PUBLIC_BASE_URL}alioss_29_2026031617445981861~2.mp4", videoStyle = "fade", sideFade = true),
     GiftPickerGift(2016, "Dragon Flame", 520000, "${GITHUB_PUBLIC_BASE_URL}IMG_20261126_131057.png",
         video = "${GITHUB_PUBLIC_BASE_URL}alioss_19_2026031609505116054~2.mp4", videoStyle = "fade", sideFade = true),
+    GiftPickerGift(2023, "Pizza", 1999, "https://raw.githubusercontent.com/khaiwilsan676-alt/khai_dev2/main/public/IMG_20261221_182526.png", avatarAnimation = true),
+    GiftPickerGift(2024, "ChocolateBar", 5000, "https://raw.githubusercontent.com/khaiwilsan676-alt/khai_dev2/main/public/IMG_20261221_182845.png", avatarAnimation = true),
 )
 
 private val luxuryGifts = listOf(
@@ -197,6 +200,9 @@ private val luxuryGifts = listOf(
 )
 
 private val standardGifts = listOf(
+    GiftPickerGift(2116, "Donut", 299, "https://raw.githubusercontent.com/khaiwilsan676-alt/khai_dev2/main/public/IMG_20261221_182921.png", noMask = true),
+    GiftPickerGift(2117, "Candy", 100, "https://raw.githubusercontent.com/khaiwilsan676-alt/khai_dev2/main/public/IMG_20261221_182650.png", noMask = true),
+    GiftPickerGift(2118, "Chai", 499, "https://raw.githubusercontent.com/khaiwilsan676-alt/khai_dev2/main/public/IMG_20261221_182620.png", noMask = true),
     GiftPickerGift(2101, "Apple", 999, "${GITHUB_PUBLIC_BASE_URL}IMG_20261124_162823.png", noMask = true),
     GiftPickerGift(2102, "Cherry", 1299, "${GITHUB_PUBLIC_BASE_URL}IMG_20261124_162846.png", noMask = true),
     GiftPickerGift(2103, "Strawberry", 1500, "${GITHUB_PUBLIC_BASE_URL}IMG_20261124_162906.png", noMask = true),
@@ -401,6 +407,7 @@ fun GiftPicker(
                     "quantity" to multiplierToSend,
                     "multiplier" to if (isLuckyToSend) 1 else multiplierToSend,
                     "luckyGift" to isLuckyToSend,
+                    "avatarAnimation" to giftToSend.avatarAnimation,
                     "luckyImage" to resolvedGiftImage,
                     "transferId" to uniqueTransferId,
                     "eventId" to uniqueTransferId,
