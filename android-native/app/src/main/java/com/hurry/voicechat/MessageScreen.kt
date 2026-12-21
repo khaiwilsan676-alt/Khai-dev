@@ -1271,6 +1271,7 @@ fun NativeChatScreen(
         }
     }
     LaunchedEffect(initialRoomInvitation, chatRegistered, receiverId) {
+        val mainHandler = Handler(Looper.getMainLooper())
         if (!roomInvitationSent && !initialRoomInvitation.isNullOrBlank() && chatRegistered &&
             directSocket?.connected() == true && receiverId.isNotBlank()) {
             val roomData = runCatching { JSONObject(initialRoomInvitation) }.getOrNull()
