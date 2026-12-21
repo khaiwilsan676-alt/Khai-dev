@@ -1676,7 +1676,20 @@ app.get("/api/users", async (req, res) => {
           .find((value) => value && value.toLowerCase() !== "user" && value !== "null") || "User",
         email: user.email || user.gmail || user.emailPhone || user.emailAddress || user.Email || "",
         image: [user.image, user.dp, user.photo, user.photoURL, user.photoUrl, user.avatar, user.avatarUrl, user.profileImage, user.profileImageUrl, user.profile_image, user.imageUrl, user.picture, user.profile?.image, user.profile?.avatar, user.profile?.photo, user.userData?.image, user.userData?.avatar].find((value) => typeof value === "string" && value.trim() && value.trim() !== "null" && value.trim() !== "undefined") || "/default-avatar.png",
-        country: user.country || "🇮🇳",
+        // Official support account 1001 is based in Singapore. Override every
+        // country field in this normalized profile so stale India values cannot
+        // leak into profile, search, room, or active-user displays.
+        ...(numberId === "1001" ? {
+          country: "Singapore",
+          countryName: "Singapore",
+          countryCode: "SG",
+          country_code: "SG",
+          nationality: "Singapore",
+          location: "Singapore",
+          flag: "Singapore",
+        } : {
+          country: user.country || "🇮🇳",
+        }),
         officialTag: Boolean(user.officialTag) || ["1000", "1001", "1002", "1003"].includes(numberId),
       };
     };
