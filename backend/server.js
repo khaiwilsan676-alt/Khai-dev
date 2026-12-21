@@ -5190,7 +5190,7 @@ io.on("connection", (socket) => {
     }
   );
 
-  socket.on("coin_transfer", async ({ roomId, senderId, senderWalletUid, senderAccountId, recipientIds, amount, giftName, giftImage, giftType, transferId, luckyGift, comboReplay, senderName, senderImage, recipientName, recipientImage, recipientMode, multiplier, quantity } = {}) => {
+  socket.on("coin_transfer", async ({ roomId, senderId, senderWalletUid, senderAccountId, recipientIds, amount, giftName, giftImage, giftType, transferId, luckyGift, avatarAnimation, comboReplay, senderName, senderImage, recipientName, recipientImage, recipientMode, multiplier, quantity } = {}) => {
     const room = String(roomId || "");
     const sender = String(senderId || "");
     const walletSender = String(senderWalletUid || sender);
@@ -5329,6 +5329,7 @@ io.on("connection", (socket) => {
       giftImage: String(giftImage || ""),
       giftType: String(giftType || ""),
       luckyGift: isLucky,
+      avatarAnimation: avatarAnimation === true,
       comboReplay: comboReplay === true,
       senderName: String(senderName || senderUser?.name || "User"),
       senderImage: String(senderImage || senderUser?.image || "/default-avatar.png"),
