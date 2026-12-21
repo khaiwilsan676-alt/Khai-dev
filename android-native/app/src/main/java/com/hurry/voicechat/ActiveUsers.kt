@@ -78,7 +78,7 @@ fun ActiveUsers(
    roomUsers.asSequence().filter { it.accountId.isNotBlank() }.distinctBy { it.accountId }.toList().map { user ->
     async(kotlinx.coroutines.Dispatchers.IO) {
      limiter.withPermit {
-      val country = ActiveUsersCountryCache.get(context,user.accountId) ?: runCatching {
+      val country = if (user.accountId.trim() == "1001") "Singapore" else ActiveUsersCountryCache.get(context,user.accountId) ?: runCatching {
        loadRoomProfileCountry(context, user.accountId, user.name, user.image, user.country)
       }.getOrDefault(user.country).also { ActiveUsersCountryCache.put(context,user.accountId,it) }
       user.accountId to country
