@@ -6122,11 +6122,14 @@ io.on("connection", (socket) => {
     io.to(`room:${roomId}`).emit("room_chat_cleared", { roomId, timestamp: clearedAt });
   });
 
-  socket.on("private_message", async (message = {}) => {
+  socket.on("private_message", async (message = {}, acknowledgeResult) => {
     const messageId = String(message?.id || "");
-    const rejectPrivateMessage = (code, text) => socket.emit("private_message_error", {
-      id: messageId, code, message: text
-    });
+    const acknowledge = typeof acknowledgeResult === "function" ? acknowledgeResult : null;
+    const rejectPrivateMessage = (code, text) => {
+      const failure = { ok: false, id: messageId, code, message: text };
+      socket.emit("private_message_error", failure);
+      if (acknowledge) acknowledge(failure);
+    };
     if (!message?.senderId || !message?.receiverId) {
       rejectPrivateMessage("INVALID_MESSAGE", "Message details are incomplete. Please try again.");
       return;
@@ -6230,6 +6233,9 @@ io.on("connection", (socket) => {
     livePrivateMessageMonitorBuffer.set(String(normalizedMessage.id || `${normalizedMessage.senderId || ""}_${normalizedMessage.timestamp || Date.now()}`), normalizedMessage);
     while (livePrivateMessageMonitorBuffer.size > 5000) livePrivateMessageMonitorBuffer.delete(livePrivateMessageMonitorBuffer.keys().next().value);
     io.to("owner-panel").emit("private_message_monitor", normalizedMessage);
+    if (typeof acknowledgeResult === "function") {
+      acknowledgeResult({ ok: true, id: normalizedMessage.id, queued: connectedRecipients.length === 0 });
+    }
   });
 
   socket.on("owner_private_message_history_request", () => {
