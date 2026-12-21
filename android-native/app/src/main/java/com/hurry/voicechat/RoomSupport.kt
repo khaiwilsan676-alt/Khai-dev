@@ -266,6 +266,7 @@ fun RoomSupportContent(bgColor:Color,onShowPopup:(String)->Unit,onBack:()->Unit,
    }catch(_:Exception){ /* Keep the last good snapshot and retry next cycle. */ }
   }
  }
+ Box(Modifier.fillMaxSize()) {
  Column(Modifier.fillMaxSize().verticalScroll(scroll)){
   Box(Modifier.fillMaxWidth()){
    AsyncImage(model=ROOM_SUPPORT_HEADER,contentDescription=null,modifier=Modifier.fillMaxWidth().drawWithCache{val g=Brush.verticalGradient(listOf(Color.Transparent,bgColor),startY=size.height*.9f,endY=size.height);onDrawWithContent{drawContent();drawRect(g,blendMode=BlendMode.SrcOver)}},contentScale=ContentScale.FillWidth)
@@ -276,8 +277,9 @@ fun RoomSupportContent(bgColor:Color,onShowPopup:(String)->Unit,onBack:()->Unit,
    ThisWeekCountdownCard(onShowPopup,data){id->if(token.isBlank())throw IllegalStateException("Please sign in again");roomSupportRequest("POST",token,JSONObject().put("accountId",id));data=parseRoomSupport(roomSupportRequest("GET",token))}
    Spacer(Modifier.height(16.dp));TargetRewardTable();Spacer(Modifier.height(16.dp));RewardCountdownCard();Spacer(Modifier.height(24.dp));RulesSection()
   }
-  if(loading)Text("Loading your room data...",color=Color.White,modifier=Modifier.padding(16.dp))
   Spacer(Modifier.height(32.dp))
+ }
+ if(loading) ZyoraLoadingCard(loading=true, modifier=Modifier.align(Alignment.Center))
  }
 }
 @Composable
