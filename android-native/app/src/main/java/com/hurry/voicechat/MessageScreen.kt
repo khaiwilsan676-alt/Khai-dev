@@ -1273,12 +1273,12 @@ fun NativeChatScreen(
             directSocket?.connected() == true && receiverId.isNotBlank()) {
             val roomData = runCatching { JSONObject(initialRoomInvitation) }.getOrNull()
             if (roomData != null) {
-                // One invitation may be emitted only once. Persist the guard before
-                // touching the socket so reconnects/recomposition cannot resend it.
+                // Use a versioned delivery key: older builds marked invites sent before
+                // server confirmation, which could permanently suppress failed invites.
                 val inviteId = roomData.optString("inviteId").ifBlank {
                     currentUserId + "_" + receiverId + "_" + roomData.optString("roomId")
                 }
-                val sentKey = "room_invitation_sent_${currentUserId}_${receiverId}_${inviteId}"
+                val sentKey = "room_invitation_ack_v2_${currentUserId}_${receiverId}_${inviteId}"
                 val alreadySent = prefs.getBoolean(sentKey, false)
                 if (!alreadySent) {
                     prefs.edit().putBoolean(sentKey, true).commit()
