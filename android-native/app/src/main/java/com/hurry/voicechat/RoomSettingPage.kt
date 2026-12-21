@@ -239,7 +239,10 @@ fun RoomSettingPage(
     val scope = rememberCoroutineScope()
     val authPrefs = remember(context) { context.getSharedPreferences("hurry_auth", Context.MODE_PRIVATE) }
     var currentUserLevel by remember { mutableIntStateOf(0) }
-    val adminLimit = when {
+    // Official room IDs get a fixed 20-admin capacity; every other room
+    // continues to use the existing owner-level-based limits.
+    val isOfficialAdminRoom = roomOwnerId.trim() in setOf("1000", "1001", "1002", "1003")
+    val adminLimit = if (isOfficialAdminRoom) 20 else when {
         currentUserLevel >= 35 -> 20
         currentUserLevel >= 30 -> 15
         currentUserLevel >= 25 -> 10
@@ -1182,7 +1185,7 @@ fun RoomSettingPage(
                         }
 
                         Text(
-                            "Admin ${admins.distinct().size}/5",
+                            "Admin ${admins.distinct().size}/$adminLimit",
                             modifier = Modifier.padding(start = 16.dp, top = 0.dp, bottom = 0.dp),
                             color = gray400,
                             fontSize = 12.sp
