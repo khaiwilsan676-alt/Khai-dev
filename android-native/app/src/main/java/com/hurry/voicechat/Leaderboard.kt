@@ -710,7 +710,7 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
     var tab by remember { mutableStateOf(initialTab) }
     var period by remember { mutableStateOf("daily") }
     var liveRefreshSignal by remember { mutableIntStateOf(0) }
-    DisposableEffect(tab, period) {
+    DisposableEffect(Unit) {
         val liveSocket = IO.socket(SocketIOConfig.BASE_URL)
         val listener = Emitter.Listener { liveRefreshSignal++ }
         val reconnectListener = Emitter.Listener { liveRefreshSignal++ }
@@ -725,10 +725,14 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
         }
     }
     var showRules by remember { mutableStateOf(false) }
-    var leaderboardRows by remember { mutableStateOf<List<ZyoraRank>>(emptyList()) }
-    var leaderboardLoadedKey by remember { mutableStateOf("") }
-    val showLeaderboardLoading = leaderboardLoadedKey != "$tab|$period"
-    var leaderboardEndsAt by remember { mutableLongStateOf(0L) }
+    // Keep each tab/period result warm while users switch between leaderboard tabs.
+    // A cached tab renders immediately; background refreshes update it when complete.
+    var leaderboardCache by remember { mutableStateOf<Map<String, ZyoraLeaderboardData>>(emptyMap()) }
+    val leaderboardKey = "$tab|$period"
+    val cachedLeaderboard = leaderboardCache[leaderboardKey]
+    val leaderboardRows = cachedLeaderboard?.rows.orEmpty()
+    val leaderboardEndsAt = cachedLeaderboard?.endsAt ?: 0L
+    val showLeaderboardLoading = cachedLeaderboard == null
     var leaderboardNow by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var ownRoom by remember { mutableStateOf<ZyoraOwnRoom?>(null) }
 
@@ -849,10 +853,12 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
             loadZyoraLeaderboard(if (tab == "honour") "rich" else tab, period)
         }.getOrNull()
         if (latest != null) {
-            leaderboardRows = latest.rows
-            leaderboardEndsAt = latest.endsAt
+            leaderboardCache = leaderboardCache + (requestedKey to latest)
+        } else if (requestedKey !in leaderboardCache) {
+            // Stop the blocking loader on an initial failed/empty request;
+            // a later socket/periodic refresh can still populate this key.
+            leaderboardCache = leaderboardCache + (requestedKey to ZyoraLeaderboardData(emptyList(), 0L))
         }
-        leaderboardLoadedKey = requestedKey
     }
     // Socket.IO is the fast path; this periodic read is the recovery path
     // for missed invalidations, reconnect gaps, and older clients. It refreshes
