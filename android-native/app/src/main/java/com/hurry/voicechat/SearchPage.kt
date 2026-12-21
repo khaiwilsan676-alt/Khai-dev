@@ -158,7 +158,9 @@ fun SearchPage(onBack:()->Unit={},onOpenProfile:(RoomProfileUser)->Unit={},onOpe
                             continue
                         }
                         if(acc.isBlank() || !seen.add(acc)) continue
-                        if (!acc.equals(q, true) && !id.equals(q, true)) continue
+                        // User search is by the public Zyora account number only.
+                        // A matching Firebase UID/internal ID must never make another account appear.
+                        if (!acc.equals(q, true)) continue
                         list.add(SearchUserNative(id.ifBlank{acc},acc,
                             u.optString("name").takeUnless{it=="null"}.orEmpty().ifBlank{u.optString("displayName").ifBlank{u.optString("userName","User")}},
                             sequenceOf("countryName", "country", "countryCode").map { u.optString(it, "").trim() }.firstOrNull { it.isNotBlank() && it != "null" }.orEmpty(),
