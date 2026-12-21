@@ -1884,6 +1884,17 @@ fun RoomPage(
                     }
                 }
             }
+            if (payload.optBoolean("avatarAnimation", false) && giftImage.isNotBlank()) {
+                val avatarRecipientsJson = payload.optJSONArray("recipientIds") ?: JSONArray()
+                val avatarRecipients = (0 until avatarRecipientsJson.length())
+                    .map { avatarRecipientsJson.optString(it) }
+                    .filter { it.isNotBlank() }
+                    .toSet()
+                if (avatarRecipients.isNotEmpty()) {
+                    // Reuse the Lucky seat-flight animation without enabling Lucky returns or combo UI.
+                    luckyAnimation.launchToRecipients(chatTransferId, giftImage, avatarRecipients)
+                }
+            }
             if (!payload.optBoolean("luckyGift", false)) return@Listener
             val recipientIdsJson = payload.optJSONArray("recipientIds") ?: JSONArray()
             val recipientIds = (0 until recipientIdsJson.length()).map { recipientIdsJson.optString(it) }.toSet()
