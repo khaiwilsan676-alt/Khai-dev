@@ -178,17 +178,23 @@ private suspend fun loadAuthoritativePublicProfileGifts(
     target: TargetUser?,
     baseUrl: String
 ): List<Pair<String, Int>>? = withContext(Dispatchers.IO) {
+    // Public Profile must use the dedicated giftsOnly contract. The generic
+    // /api/users identity-search response intentionally omits receivedGifts,
+    // so parsing that response made real gift history look empty and hid both
+    // gift artwork and counts even though the server still had the receipts.
+    // Send each stable identity alias using the parameter names supported by
+    // giftsOnly; never use the generic search-only "q" parameter here.
     val lookups = listOf(
         "uid" to target?.uid.orEmpty(),
-        "q" to target?.id.orEmpty(),
         "accountId" to target?.accountId.orEmpty(),
-        "q" to target?.displayAccountNumber.orEmpty()
+        "uid" to target?.id.orEmpty(),
+        "accountId" to target?.displayAccountNumber.orEmpty()
     ).filter { it.second.isNotBlank() && it.second != "—" }.distinct()
     var successfulEmpty: List<Pair<String, Int>>? = null
     for ((key, value) in lookups) {
         val result = runCatching {
             val encoded = java.net.URLEncoder.encode(value, "UTF-8")
-            val connection = (URL("$baseUrl/api/users?$key=$encoded").openConnection() as HttpURLConnection).apply {
+            val connection = (URL("$baseUrl/api/users?giftsOnly=true&$key=$encoded").openConnection() as HttpURLConnection).apply {
                 connectTimeout = 8000
                 readTimeout = 8000
                 useCaches = false
