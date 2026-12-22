@@ -918,13 +918,7 @@ export default function StaffPanel() {
               });
             });
           }
-          const hasUsersArray =
-            Array.isArray(usersPayload) ||
-            Array.isArray(usersPayload?.users) ||
-            Array.isArray(usersPayload?.data?.users) ||
-            Array.isArray(usersPayload?.data) ||
-            Array.isArray(usersPayload?.results);
-          if (!hasUsersArray) {
+          if (!hasUsersArray(usersPayload)) {
             throw new Error('Owner users API returned an invalid or incomplete response');
           }
           rawUsers = Array.isArray(usersPayload) ? usersPayload :
