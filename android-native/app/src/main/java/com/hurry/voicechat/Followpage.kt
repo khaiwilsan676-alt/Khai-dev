@@ -254,16 +254,24 @@ fun OtherSocialPages(type: String, onBack: () -> Unit, onOpenProfile: (RoomUser)
             val prefs = remember(context) { context.getSharedPreferences("hurry_auth", Context.MODE_PRIVATE) }
             val myId = prefs.getString("accountId", "").orEmpty().ifBlank { prefs.getString("uid", "").orEmpty() }
             var rows by remember(type, myId) { mutableStateOf(emptyList<SocialFollowUser>()) }
+            var loading by remember(type, myId) { mutableStateOf(true) }
             LaunchedEffect(type, myId) {
-                // Read SQLite on IO; cachedList() is synchronous and must not run
-                // from remember{} or any other main-thread Compose code.
+                // Render a valid local snapshot immediately. Only show the centered
+                // loader when there is no usable cached list for this destination.
                 rows = withContext(Dispatchers.IO) {
                     SocialFollowApi.cachedList(context, myId, type.lowercase())
                 }
-                // Refresh from the server after the local snapshot is available.
-                rows = SocialFollowApi.list(context, myId, type.lowercase())
+                loading = rows.isEmpty()
+                try {
+                    rows = SocialFollowApi.list(context, myId, type.lowercase())
+                } finally {
+                    loading = false
+                }
             }
             when {
+                loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    ZyoraLoadingCard(loading = true, modifier = Modifier.size(82.dp, 58.dp))
+                }
                 rows.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
