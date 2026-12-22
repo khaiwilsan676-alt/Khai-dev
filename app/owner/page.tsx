@@ -885,7 +885,7 @@ export default function StaffPanel() {
           else controller.signal.addEventListener('abort', abortHttpWithPage, { once: true });
           const timeoutId = window.setTimeout(() => httpController.abort(), 15000);
           try {
-            const response = await fetch(`${ROOM_API_BASE}/api/users`, {
+            const response = await fetch(`${ROOM_API_BASE}/api/owner/users`, {
               method: 'GET',
               cache: 'no-store',
               signal: httpController.signal,
