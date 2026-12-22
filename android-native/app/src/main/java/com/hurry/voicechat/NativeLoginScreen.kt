@@ -1928,11 +1928,17 @@ private fun lookupAccountEmail(accountId: String): String {
     if (code !in 200..299) throw IllegalArgumentException("Zyora Account ID not found.")
     val candidates = buildList {
         root.optJSONObject("user")?.let(::add)
+        root.optJSONObject("data")?.let(::add)
+        root.optJSONObject("profile")?.let(::add)
         val users = root.optJSONArray("users")
         if (users != null) {
             for (index in 0 until users.length()) {
                 users.optJSONObject(index)?.let(::add)
             }
+        }
+        // Support a direct user-object response without weakening exact ID verification.
+        if (root.has("accountId") || root.has("accountNumber") || root.has("displayUserNumber")) {
+            add(root)
         }
     }
     val profile = candidates.firstOrNull { candidate ->
