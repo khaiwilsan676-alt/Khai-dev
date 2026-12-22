@@ -1750,9 +1750,10 @@ app.get("/api/users", async (req, res) => {
             );
           }
           if (exactUsers.length) {
-            const enrichedUsers = await attachReceivedGifts(exactUsers);
+            // Search cards do not render received-gift history. Keep ID lookup
+            // to the user document only; profile/gift endpoints remain unchanged.
             res.set("Cache-Control", "no-store, no-cache, must-revalidate");
-            return res.json({ users: enrichedUsers, user: enrichedUsers[0] });
+            return res.json({ users: exactUsers, user: exactUsers[0] });
           }
           // Do not fall back to a collection scan for an online-only numeric ID search.
           if (isOnlineCheck) {
@@ -1828,11 +1829,12 @@ app.get("/api/users", async (req, res) => {
         return res.status(404).json({ error: "User not found" });
       }
 
-      const enrichedUsers = await attachReceivedGifts(filteredUsers);
+      // ID-search rows use only fields from the user document; avoid an
+      // unrelated received_gifts query on every search request.
       res.set("Cache-Control", "no-store, no-cache, must-revalidate");
       return res.json({
-        users: enrichedUsers,
-        user: enrichedUsers[0] || null,
+        users: filteredUsers,
+        user: filteredUsers[0] || null,
       });
     }
 
