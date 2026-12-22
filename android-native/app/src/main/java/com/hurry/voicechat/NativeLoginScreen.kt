@@ -1864,17 +1864,34 @@ private fun backendEmailAuth(context: android.content.Context, email: String, pa
 }
 
 private fun postAuthJson(path: String, payload: JSONObject): JSONObject {
-    val connection = (URL("$AUTH_API_BASE$path").openConnection() as HttpURLConnection).apply {
-        requestMethod = "POST"; connectTimeout = 15000; readTimeout = 20000; doOutput = true
-        setRequestProperty("Content-Type", "application/json; charset=utf-8")
+    var lastNetworkError: java.io.IOException? = null
+    // Firebase auth writes are idempotent (MongoDB upsert). Retry only transport
+    // failures so a brief Render/Mongo pool stall or closed socket does not
+    // strand Official accounts on the login screen or duplicate account records.
+    for (attempt in 0 until 3) {
+        val connection = (URL("$AUTH_API_BASE$path").openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"; connectTimeout = 20000; readTimeout = 45000; doOutput = true
+            setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            setRequestProperty("Connection", "close")
+        }
+        try {
+            connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+            val code = connection.responseCode
+            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+            val response = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+            val json = runCatching { JSONObject(response) }.getOrElse { JSONObject() }
+            if (code !in 200..299) {
+                throw IllegalStateException(json.optString("error").ifBlank { "Authentication failed. Please try again." })
+            }
+            return json
+        } catch (networkError: java.io.IOException) {
+            lastNetworkError = networkError
+            if (attempt < 2) Thread.sleep(500L * (attempt + 1))
+        } finally {
+            connection.disconnect()
+        }
     }
-    connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
-    val code = connection.responseCode
-    val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-    val response = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
-    val json = runCatching { JSONObject(response) }.getOrElse { JSONObject() }
-    if (code !in 200..299) throw IllegalStateException(json.optString("error").ifBlank { "Authentication failed. Please try again." })
-    return json
+    throw IllegalStateException("Zyora sign-in service is temporarily busy. Please try again.", lastNetworkError)
 }
 
 private fun lookupAccountEmail(accountId: String): String {
@@ -2038,7 +2055,7 @@ private fun syncHurryUser(
         .put("country", country).put("countryName", existingProfile.optString("countryName", country)).put("countryCode", existingProfile.optString("countryCode", "")).put("deviceId", deviceId)
 
     val save = (URL("$HURRY_API_BASE/api/users").openConnection() as HttpURLConnection).apply {
-        requestMethod = "PUT"; connectTimeout = 12000; readTimeout = 12000; doOutput = true
+        requestMethod = "PUT"; connectTimeout = 20000; readTimeout = 45000; doOutput = true
         setRequestProperty("Content-Type", "application/json")
         val firebaseIdToken = user.optString("idToken").trim()
         if (firebaseIdToken.isNotBlank()) setRequestProperty("Authorization", "Bearer $firebaseIdToken")
