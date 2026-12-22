@@ -1904,10 +1904,16 @@ private fun lookupAccountEmail(accountId: String): String {
         requestMethod = "GET"; connectTimeout = 12000; readTimeout = 15000
         setRequestProperty("Accept", "application/json")
     }
-    val code = connection.responseCode
-    val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-    val response = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
-    val root = runCatching { JSONObject(response) }.getOrElse { JSONObject() }
+    val code: Int
+    val root: JSONObject
+    try {
+        code = connection.responseCode
+        val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+        val response = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+        root = runCatching { JSONObject(response) }.getOrElse { JSONObject() }
+    } finally {
+        connection.disconnect()
+    }
     if (code !in 200..299) throw IllegalArgumentException("Zyora Account ID not found.")
     val candidates = buildList {
         root.optJSONObject("user")?.let(::add)
