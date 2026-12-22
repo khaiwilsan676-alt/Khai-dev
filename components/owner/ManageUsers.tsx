@@ -1,5 +1,6 @@
 'use client';
 
+import { useEffect, useState } from 'react';
 import { Search } from 'lucide-react';
 
 type ManageUsersProps = {
@@ -29,6 +30,30 @@ export default function ManageUsers({
   setUsersPage, usersPage, usersPageSize, usersPageCount,
   paginatedUsers, filteredUsers, ownerUserImageUrl
 }: ManageUsersProps) {
+  const [visibleUserCount, setVisibleUserCount] = useState(0);
+
+  // Reveal the current page progressively in batches of five instead of
+  // mounting the entire user table at once.
+  useEffect(() => {
+    if (loadingUsers) {
+      setVisibleUserCount(0);
+      return;
+    }
+
+    const total = paginatedUsers.length;
+    setVisibleUserCount(Math.min(5, total));
+    if (total <= 5) return;
+
+    const timer = window.setInterval(() => {
+      setVisibleUserCount((current) => Math.min(current + 5, total));
+    }, 180);
+
+    return () => window.clearInterval(timer);
+  }, [loadingUsers, usersPage, usersPageSize, searchQuery, selectedRoleFilter, selectedUserStatusFilter, paginatedUsers.length]);
+
+  const progressivelyVisibleUsers = paginatedUsers.slice(0, visibleUserCount);
+  const isRevealingUsers = !loadingUsers && visibleUserCount < paginatedUsers.length;
+
   return (
     <>
         {!selectedManageUser && (
@@ -102,7 +127,7 @@ export default function ManageUsers({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {paginatedUsers.map((u, idx) => {
+                      {progressivelyVisibleUsers.map((u, idx) => {
                         const userData = u as any;
                         const isOnline = Boolean(userData.isOnline || userData.online || userData.onlineStatus || userData.roomId || userData.currentRoomId);
                         const userState = String(userData.accountStatus || userData.state || (userData.isBlocked ? 'Blocked' : 'Active'));
@@ -177,10 +202,15 @@ export default function ManageUsers({
                   </table>
                 </div>
               )}
+              {isRevealingUsers && (
+                <div className="mt-3 text-center text-xs font-medium text-slate-400" role="status" aria-live="polite">
+                  Loading next 5 users... ({visibleUserCount}/{paginatedUsers.length})
+                </div>
+              )}
               {!loadingUsers && filteredUsers.length > 0 && (
                 <div className="mt-5 flex items-center justify-between border-t border-slate-100 pt-4">
                   <span className="text-xs font-medium text-slate-500">
-                    Showing {(usersPage - 1) * usersPageSize + 1}–{Math.min(usersPage * usersPageSize, filteredUsers.length)} of {filteredUsers.length} users
+                    Showing {(usersPage - 1) * usersPageSize + 1}–{(usersPage - 1) * usersPageSize + visibleUserCount} of {filteredUsers.length} users
                   </span>
                   <div className="flex items-center gap-2">
                     <button type="button" disabled={usersPage <= 1} onClick={() => setUsersPage(page => Math.max(1, page - 1))} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 disabled:cursor-not-allowed disabled:opacity-40">Previous</button>
