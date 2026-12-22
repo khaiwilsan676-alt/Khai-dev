@@ -1399,9 +1399,12 @@ fun PublicProfileScreen(
                         else "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/${value.trimStart('/').removePrefix("public/")}"
                     }
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
-                        // Always show the readable account ID on public profiles.
-                        // Official/owner badge artwork must not replace the user's ID text.
-                        Text("ID: $displayAccNum", fontSize = 12.sp, color = Color.Gray)
+                        // Show Official ID artwork only when the PROFILE OWNER has an official badge.
+                        // Never use the current viewer's account ID to decide another user's badge.
+                        if (ownerImageTagUrl != null || hasSpecialIdBadge || isCoreOfficial || isNewOfficial || isRedOfficial || is500002Official || displayAccNum in setOf("500003", "500004", "500005")) {
+                            AsyncImage(model = ownerImageTagUrl ?: profileAsset("/IMG_20261101_125212.png"), contentDescription = "Official ID image", contentScale = ContentScale.Fit, modifier = Modifier.height(25.dp).widthIn(min = 22.dp, max = 35.dp).padding(end = 4.dp))
+                            Text(displayAccNum, fontSize = 12.sp, color = Color.Gray)
+                        } else Text("ID: $displayAccNum", fontSize = 12.sp, color = Color.Gray)
 
                         IconButton(
                             onClick = {
