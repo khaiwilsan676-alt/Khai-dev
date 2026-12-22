@@ -268,9 +268,47 @@ fun OtherSocialPages(type: String, onBack: () -> Unit, onOpenProfile: (RoomUser)
                     loading = false
                 }
             }
+            val followScope = rememberCoroutineScope()
+            DisposableEffect(type, myId) {
+                if (myId.isBlank()) return@DisposableEffect onDispose { }
+                val socket = IO.socket(VISITOR_API, IO.Options().apply {
+                    transports = arrayOf("websocket")
+                    reconnection = true
+                })
+                val listener = Emitter.Listener { args ->
+                    val event = args.firstOrNull() as? JSONObject ?: return@Listener
+                    val targetMatches = event.optString("targetUid") == myId ||
+                        (event.optJSONArray("targetAliases")?.let { aliases ->
+                            (0 until aliases.length()).any { aliases.optString(it) == myId }
+                        } ?: false)
+                    val followerMatches = event.optString("followerId") == myId ||
+                        (event.optJSONArray("followerAliases")?.let { aliases ->
+                            (0 until aliases.length()).any { aliases.optString(it) == myId }
+                        } ?: false)
+                    val affected = when (type.lowercase()) {
+                        "fans" -> targetMatches
+                        "following" -> followerMatches
+                        "friends" -> targetMatches || followerMatches
+                        else -> false
+                    }
+                    if (affected) followScope.launch {
+                        withContext(Dispatchers.IO) {
+                            SocialFollowApi.invalidateList(context, myId, type.lowercase())
+                        }
+                        rows = SocialFollowApi.list(context, myId, type.lowercase())
+                    }
+                }
+                socket.on("follow_updated", listener)
+                socket.connect()
+                onDispose {
+                    socket.off("follow_updated", listener)
+                    socket.disconnect()
+                    socket.close()
+                }
+            }
             when {
                 loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    ZyoraLoadingCard(loading = true, compact = true)
+                    BlueDotsLoadingOverlay(modifier = Modifier.fillMaxSize(), scrim = false, compact = true)
                 }
                 rows.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Column(
