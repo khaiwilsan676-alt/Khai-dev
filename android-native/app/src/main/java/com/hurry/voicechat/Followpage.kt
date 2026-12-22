@@ -255,6 +255,7 @@ fun OtherSocialPages(type: String, onBack: () -> Unit, onOpenProfile: (RoomUser)
             val myId = prefs.getString("accountId", "").orEmpty().ifBlank { prefs.getString("uid", "").orEmpty() }
             var rows by remember(type, myId) { mutableStateOf(emptyList<SocialFollowUser>()) }
             var loading by remember(type, myId) { mutableStateOf(true) }
+            var listError by remember(type, myId) { mutableStateOf(false) }
             LaunchedEffect(type, myId) {
                 // Render a valid local snapshot immediately. Only show the centered
                 // loader when there is no usable cached list for this destination.
@@ -264,6 +265,7 @@ fun OtherSocialPages(type: String, onBack: () -> Unit, onOpenProfile: (RoomUser)
                 loading = rows.isEmpty()
                 try {
                     rows = SocialFollowApi.list(context, myId, type.lowercase())
+                    listError = SocialFollowApi.listFailed(context, myId, type.lowercase())
                 } finally {
                     loading = false
                 }
@@ -296,6 +298,7 @@ fun OtherSocialPages(type: String, onBack: () -> Unit, onOpenProfile: (RoomUser)
                             SocialFollowApi.invalidateList(context, myId, type.lowercase())
                         }
                         rows = SocialFollowApi.list(context, myId, type.lowercase())
+                        listError = SocialFollowApi.listFailed(context, myId, type.lowercase())
                     }
                 }
                 socket.on("follow_updated", listener)
@@ -318,6 +321,21 @@ fun OtherSocialPages(type: String, onBack: () -> Unit, onOpenProfile: (RoomUser)
                         modifier = Modifier.fillMaxSize(),
                         scrim = false,
                         compact = true
+                    )
+                }
+                listError -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text(
+                        "Unable to load. Tap to retry",
+                        color = Color(0xFF6B7280),
+                        fontSize = 14.sp,
+                        modifier = Modifier.clickable {
+                            followScope.launch {
+                                loading = true
+                                rows = SocialFollowApi.list(context, myId, type.lowercase())
+                                listError = SocialFollowApi.listFailed(context, myId, type.lowercase())
+                                loading = false
+                            }
+                        }
                     )
                 }
                 rows.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
