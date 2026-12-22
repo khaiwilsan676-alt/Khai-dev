@@ -796,7 +796,6 @@ internal fun nativeMeAccountNumber(uid: String): String {
     if (uid in setOf("500001", "500002", "500003", "500004", "500005", "500005", "500005", "500005", "700001", "700002", "700003")) return uid
     return (10000000L + kotlin.math.abs(uid.hashCode().toLong()) % 90000000L).toString()
 }
-}
 
 @Composable private fun Stat(value: String, label: String, onClick: () -> Unit) {
     Column(
