@@ -270,7 +270,7 @@ fun OtherSocialPages(type: String, onBack: () -> Unit, onOpenProfile: (RoomUser)
             }
             when {
                 loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    ZyoraLoadingCard(loading = true, modifier = Modifier.size(82.dp, 58.dp))
+                    ZyoraLoadingCard(loading = true, compact = true)
                 }
                 rows.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Column(
