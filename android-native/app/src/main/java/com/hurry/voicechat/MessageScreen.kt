@@ -16,6 +16,7 @@ import io.socket.client.Socket
 import io.socket.emitter.Emitter
 import org.json.JSONObject
 import androidx.compose.animation.core.*
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -42,13 +43,16 @@ import androidx.core.content.ContextCompat
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ExperimentalGraphicsApi
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.input.pointer.pointerInput
@@ -75,6 +79,9 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 private const val RAW_MSG = "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/"
 
@@ -336,6 +343,64 @@ fun SmallMusicEqualizer() {
         Box(Modifier.width(1.5.dp).height(bar1.dp).background(Color.White, CircleShape))
         Box(Modifier.width(1.5.dp).height(bar2.dp).background(Color.White, CircleShape))
         Box(Modifier.width(1.5.dp).height(bar3.dp).background(Color.White, CircleShape))
+    }
+}
+
+// Official Blue Verified Tick Badge (Sirf Zyora Team & Zyora System ke DP ke liye)
+@Composable
+private fun OfficialVerifiedTickBadge(modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val cx = w / 2f
+        val cy = h / 2f
+        val half = size.minDimension / 2f
+        val lobes = 10
+        val steps = 120
+
+        fun buildScallopPath(baseRadius: Float, amplitude: Float): Path {
+            return Path().apply {
+                for (i in 0..steps) {
+                    val theta = (2.0 * PI * i / steps) - (PI / 2.0)
+                    val r = baseRadius + amplitude * cos(lobes * (theta + PI / 2.0)).toFloat()
+                    val x = cx + r * cos(theta).toFloat()
+                    val y = cy + r * sin(theta).toFloat()
+                    if (i == 0) moveTo(x, y) else lineTo(x, y)
+                }
+                close()
+            }
+        }
+
+        // White outer scalloped border
+        val outerPath = buildScallopPath(baseRadius = half * 0.90f, amplitude = half * 0.09f)
+        drawPath(path = outerPath, color = Color.White)
+
+        // Glossy blue gradient scalloped badge
+        val innerPath = buildScallopPath(baseRadius = half * 0.77f, amplitude = half * 0.075f)
+        drawPath(
+            path = innerPath,
+            brush = Brush.linearGradient(
+                colors = listOf(Color(0xFF38BDF8), Color(0xFF0EA5E9), Color(0xFF2563EB)),
+                start = Offset(0f, 0f),
+                end = Offset(w, h)
+            )
+        )
+
+        // White checkmark
+        val checkPath = Path().apply {
+            moveTo(cx - w * 0.19f, cy + h * 0.02f)
+            lineTo(cx - w * 0.04f, cy + h * 0.16f)
+            lineTo(cx + w * 0.21f, cy - h * 0.14f)
+        }
+        drawPath(
+            path = checkPath,
+            color = Color.White,
+            style = Stroke(
+                width = size.minDimension * 0.125f,
+                cap = StrokeCap.Round,
+                join = StrokeJoin.Round
+            )
+        )
     }
 }
 
@@ -880,6 +945,15 @@ private fun MessageRow(chat: MessagePreview, onClick: () -> Unit, onJoinRoom: (S
                     .clip(CircleShape),
                 contentScale = ContentScale.Crop
             )
+
+            // Official verified tick badge bottom-right corner par (Sirf Zyora Team & Zyora System ke liye)
+            if (isOfficial) {
+                OfficialVerifiedTickBadge(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .size(18.dp)
+                )
+            }
             
             // Online-only users get a small green status dot; room presence takes priority.
             if (showOnlineDot) {
@@ -1961,16 +2035,26 @@ fun NativeChatScreen(
                         }
 
                         if (!mine && isOfficial) {
-                            AsyncImage(
-                                model = image,
-                                contentDescription = name,
+                            Box(
                                 modifier = Modifier
                                     .size(28.dp)
-                                    .clip(CircleShape)
+                                    .align(Alignment.Top) // Ye ouper aayega ab
                                     .clickable { onOpenPublicProfile() }
-                                    .align(Alignment.Top), // Ye ouper aayega ab
-                                contentScale = ContentScale.Crop
-                            )
+                            ) {
+                                AsyncImage(
+                                    model = image,
+                                    contentDescription = name,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .clip(CircleShape),
+                                    contentScale = ContentScale.Crop
+                                )
+                                OfficialVerifiedTickBadge(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .size(11.dp)
+                                )
+                            }
                             Spacer(Modifier.width(8.dp)) // PEHLE KI TARAH ISKO 8 DP KAR DIYA
                         }
 
@@ -2418,11 +2502,11 @@ fun NativeChatScreen(
                     "YOU_ARE_BLOCKED" -> blockPopupText = "You are blocked"
                     "SENDER_NOT_REGISTERED" -> {
                         chatRegistered = false
-                        android.widget.Toast.makeText(context, "Chat reconnecting. Please try again.", android.widget.Toast.LENGTH_SHORT).show()
+                        android.widget.Toast.makeText(context, "try again", android.widget.Toast.LENGTH_SHORT).show()
                         socket?.connect()
                     }
                     else -> {
-                        val errorText = payload.optString("message").ifBlank { "Message could not be sent. Please try again." }
+                        val errorText = payload.optString("message").ifBlank { "Please try again or Check your Internet" }
                         android.widget.Toast.makeText(context, errorText, android.widget.Toast.LENGTH_LONG).show()
                     }
                 }
