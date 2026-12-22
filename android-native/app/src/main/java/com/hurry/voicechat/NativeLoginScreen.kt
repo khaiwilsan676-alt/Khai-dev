@@ -1941,17 +1941,21 @@ private fun fetchExistingUserProfile(uid: String): JSONObject {
             requestMethod = "GET"; connectTimeout = 10000; readTimeout = 10000
             setRequestProperty("Accept", "application/json")
         }
-        val code = get.responseCode
-        val stream = if (code in 200..299) get.inputStream else get.errorStream
-        val response = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
-        if (code !in 200..299 || response.isBlank()) JSONObject()
-        else {
-            val root = JSONObject(response)
-            root.optJSONObject("user")
-                ?: root.optJSONObject("data")
-                ?: root.optJSONArray("users")?.optJSONObject(0)
-                ?: root.optJSONArray("results")?.optJSONObject(0)
-                ?: if (root.has("name") || root.has("displayName") || root.has("image") || root.has("photo")) root else JSONObject()
+        try {
+            val code = get.responseCode
+            val stream = if (code in 200..299) get.inputStream else get.errorStream
+            val response = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+            if (code !in 200..299 || response.isBlank()) JSONObject()
+            else {
+                val root = JSONObject(response)
+                root.optJSONObject("user")
+                    ?: root.optJSONObject("data")
+                    ?: root.optJSONArray("users")?.optJSONObject(0)
+                    ?: root.optJSONArray("results")?.optJSONObject(0)
+                    ?: if (root.has("name") || root.has("displayName") || root.has("image") || root.has("photo")) root else JSONObject()
+            }
+        } finally {
+            get.disconnect()
         }
     }.getOrDefault(JSONObject())
 }
