@@ -457,14 +457,45 @@ fun PublicProfileScreen(
             }
         }
         val followListener = Emitter.Listener { args ->
-            val payload = args.firstOrNull() as? JSONObject ?: return@Listener
-            val changedTarget = payload.optString("targetUid").trim()
-            val changedAliases = payload.optJSONArray("targetAliases")
+            val event = args.firstOrNull() as? JSONObject ?: return@Listener
+            val changedTarget = event.optString("targetUid").trim()
+            val changedAliases = event.optJSONArray("targetAliases")
             val matchesTarget = changedTarget in targetPresenceIds ||
                 (0 until (changedAliases?.length() ?: 0)).any { index ->
                     targetPresenceIds.contains(changedAliases?.optString(index).orEmpty())
                 }
-            if (matchesTarget) mainHandler.post { followRefreshTick++ }
+            if (matchesTarget) {
+                val changedFollower = event.optString("followerId").trim()
+                val followerAliases = event.optJSONArray("followerAliases")
+                val matchesViewer = changedFollower == myFollowIdentity ||
+                    (0 until (followerAliases?.length() ?: 0)).any { index ->
+                        followerAliases?.optString(index).orEmpty() == myFollowIdentity
+                    }
+                mainHandler.post {
+                    if (matchesViewer) {
+                        // This event is emitted after the server commits the follow.
+                        // Apply its authoritative state directly instead of starting
+                        // a GET that can race with the in-flight toggle response.
+                        val action = event.optString("action").lowercase()
+                        val committedFollowing = event.optBoolean("isFollowing", action == "follow")
+                        isFollowing = committedFollowing
+                        if (event.has("followers")) followersCount = event.optInt("followers")
+                        followStateVersion++
+                        kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
+                            SocialFollowApi.cacheSnapshot(
+                                context, targetFollowIdentity,
+                                SocialFollowSnapshot(
+                                    followers = event.optInt("followers", followersCount.coerceAtLeast(0)),
+                                    isFollowing = committedFollowing
+                                )
+                            )
+                        }
+                    } else {
+                        // Another viewer changed this profile's follower count.
+                        followRefreshTick++
+                    }
+                }
+            }
         }
         val giftsListener = Emitter.Listener { args ->
             val payload = args.firstOrNull() as? JSONObject ?: return@Listener
@@ -1804,6 +1835,7 @@ fun PublicProfileScreen(
                             val previousFollowing = isFollowing
                             val previousCount = followersCount
                             followStateVersion++
+                            val requestVersion = followStateVersion
                             val next = !previousFollowing
                             val optimisticCount = if (previousCount >= 0) (previousCount + if (next) 1 else -1).coerceAtLeast(0) else previousCount
                             isFollowing = next
@@ -1827,10 +1859,14 @@ fun PublicProfileScreen(
                                     }
                                     val result = SocialFollowApi.toggle(context, myFollowIdentity, targetFollowIdentity, next)
                                     if (result != null) {
-                                        followStateVersion++
-                                        isFollowing = result.isFollowing
-                                        followersCount = result.followers
-                                    } else {
+                                        // A committed socket event may arrive before this HTTP
+                                        // response. Never let an older response overwrite it.
+                                        if (requestVersion == followStateVersion) {
+                                            followStateVersion++
+                                            isFollowing = result.isFollowing
+                                            followersCount = result.followers
+                                        }
+                                    } else if (requestVersion == followStateVersion) {
                                         followStateVersion++
                                         isFollowing = previousFollowing
                                         followersCount = previousCount
