@@ -31,6 +31,8 @@ import coil3.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import io.socket.client.IO
+import io.socket.emitter.Emitter
 
 // --- Helper Data Classes & Functions ---
 
@@ -310,6 +312,45 @@ fun RoomProfile(
     LaunchedEffect(user.uid, user.id, user.accountId, myFollowId) {
         if (myFollowId.isNotBlank() && targetFollowId.isNotBlank()) {
             SocialFollowApi.snapshot(context, myFollowId, targetFollowId)?.let { isFollowing = it.isFollowing; followersCount = it.followers }
+        }
+    }
+    DisposableEffect(myFollowId, targetFollowId) {
+        if (myFollowId.isBlank() || targetFollowId.isBlank()) return@DisposableEffect onDispose { }
+        val followSocket = IO.socket(SocketIOConfig.BASE_URL, IO.Options().apply {
+            transports = arrayOf("websocket")
+            reconnection = true
+        })
+        val followListener = Emitter.Listener { args ->
+            val event = args.firstOrNull() as? org.json.JSONObject ?: return@Listener
+            val targetMatches = event.optString("targetUid") == targetFollowId ||
+                (event.optJSONArray("targetAliases")?.let { aliases ->
+                    (0 until aliases.length()).any { aliases.optString(it) == targetFollowId }
+                } ?: false)
+            val viewerMatches = event.optString("followerId") == myFollowId ||
+                (event.optJSONArray("followerAliases")?.let { aliases ->
+                    (0 until aliases.length()).any { aliases.optString(it) == myFollowId }
+                } ?: false)
+            if (targetMatches && viewerMatches) {
+                coroutineScope.launch {
+                    SocialFollowApi.snapshot(context, myFollowId, targetFollowId)?.let { snapshot ->
+                        isFollowing = snapshot.isFollowing
+                        followersCount = snapshot.followers
+                    }
+                }
+            } else if (targetMatches) {
+                coroutineScope.launch {
+                    SocialFollowApi.snapshot(context, myFollowId, targetFollowId)?.let {
+                        followersCount = it.followers
+                    }
+                }
+            }
+        }
+        followSocket.on("follow_updated", followListener)
+        followSocket.connect()
+        onDispose {
+            followSocket.off("follow_updated", followListener)
+            followSocket.disconnect()
+            followSocket.close()
         }
     }
 
