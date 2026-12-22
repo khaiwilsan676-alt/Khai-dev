@@ -762,6 +762,22 @@ fun MeScreen(onOpen: (String) -> Unit = {}, onPublicProfile: (RoomProfileUser) -
             }
         }
     }
+    if (!followCountsReady || !meProfileReady) {
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = {},
+            properties = androidx.compose.ui.window.DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false
+            )
+        ) {
+            BlueDotsLoadingOverlay(
+                modifier = Modifier.fillMaxSize(),
+                scrim = false,
+                compact = true
+            )
+        }
+    }
+
 }
 
 internal fun nativeMeAccountNumber(uid: String): String {
@@ -780,22 +796,6 @@ internal fun nativeMeAccountNumber(uid: String): String {
     if (uid in setOf("500001", "500002", "500003", "500004", "500005", "500005", "500005", "500005", "700001", "700002", "700003")) return uid
     return (10000000L + kotlin.math.abs(uid.hashCode().toLong()) % 90000000L).toString()
 }
-
-    if (!followCountsReady || !meProfileReady) {
-        androidx.compose.ui.window.Dialog(
-            onDismissRequest = {},
-            properties = androidx.compose.ui.window.DialogProperties(
-                usePlatformDefaultWidth = false,
-                decorFitsSystemWindows = false
-            )
-        ) {
-            BlueDotsLoadingOverlay(
-                modifier = Modifier.fillMaxSize(),
-                scrim = false,
-                compact = true
-            )
-        }
-    }
 }
 
 @Composable private fun Stat(value: String, label: String, onClick: () -> Unit) {
