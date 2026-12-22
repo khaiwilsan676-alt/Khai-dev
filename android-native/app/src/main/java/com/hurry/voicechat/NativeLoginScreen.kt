@@ -2132,6 +2132,18 @@ private fun syncHurryUser(
         .putBoolean("profileSyncPending", true)
         .apply()
 
+    // Official identities are now durably upserted by /api/auth/firebase
+    // after Firebase token verification. Avoid a duplicate client-side PUT
+    // that can time out with HTTP -1 and misleadingly report a failed save.
+    if (isOfficialSupportAccount && user.optBoolean("profileSaved", false)) {
+        save.disconnect()
+        authPrefs.edit()
+            .remove("pendingProfileJson")
+            .putBoolean("profileSyncPending", false)
+            .apply()
+        return
+    }
+
     var saveCode = -1
     var saveResponse = ""
     try {
