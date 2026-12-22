@@ -453,9 +453,12 @@ fun PublicProfileScreen(
         val followListener = Emitter.Listener { args ->
             val payload = args.firstOrNull() as? JSONObject ?: return@Listener
             val changedTarget = payload.optString("targetUid").trim()
-            if (changedTarget.isNotBlank() && changedTarget in targetPresenceIds) {
-                mainHandler.post { followRefreshTick++ }
-            }
+            val changedAliases = payload.optJSONArray("targetAliases")
+            val matchesTarget = changedTarget in targetPresenceIds ||
+                (0 until (changedAliases?.length() ?: 0)).any { index ->
+                    targetPresenceIds.contains(changedAliases?.optString(index).orEmpty())
+                }
+            if (matchesTarget) mainHandler.post { followRefreshTick++ }
         }
         val giftsListener = Emitter.Listener { args ->
             val payload = args.firstOrNull() as? JSONObject ?: return@Listener
