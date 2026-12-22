@@ -861,7 +861,6 @@ export default function StaffPanel() {
       activeUsersController?.abort();
       const controller = new AbortController();
       activeUsersController = controller;
-      let authoritativeEmptyResponse = false;
       try {
         // Loading is an initial-load state only. Background synchronization must
         // never replace the visible list with a blocking loader.
@@ -945,12 +944,9 @@ export default function StaffPanel() {
           if (Number.isFinite(declaredTotal) && declaredTotal >= 0 && declaredTotal !== rawUsers.length) {
             throw new Error('Owner users API returned an incomplete user list');
           }
-          authoritativeEmptyResponse =
-            Array.isArray(usersPayload?.users) &&
-            declaredTotal === 0 &&
-            usersPayload?.serverTime != null;
-          if (rawUsers.length === 0 && lastKnownUsers.length > 0 && !authoritativeEmptyResponse) {
-            throw new Error('Owner users API returned an unconfirmed empty list; preserving last known users');
+          // Empty startup/recovery responses are transient; production already has registered users.
+          if (rawUsers.length === 0) {
+            throw new Error('Owner users API returned an empty snapshot; preserving users and retrying');
           }
 
           fetchedList = rawUsers.map((u: any, index: number) => ({
@@ -1051,7 +1047,6 @@ export default function StaffPanel() {
           } catch (cacheError) {
             console.warn('Owner users session cache could not be saved:', cacheError);
           }
-          setLoadingUsers(false);
         }
 
         try {
@@ -1256,21 +1251,14 @@ export default function StaffPanel() {
           };
         }
 
-        if (isMounted && requestId === usersRequestSequence && !controller.signal.aborted) {
-          // An older refresh must never overwrite a newer result. A valid explicit
-          // backend snapshot with total=0 is the only response allowed to clear a
-          // previously populated list; transport/shape/partial failures preserve it.
-          if (fetchedList.length === 0 && lastKnownUsers.length > 0 && !authoritativeEmptyResponse) {
-            throw new Error('Refusing to replace cached users with an unconfirmed empty response');
-          }
-          // Render the complete list in one update; never clear the dashboard
-          // or reveal users in artificial delayed batches.
+        if (isMounted && requestId === usersRequestSequence && !controller.signal.aborted && fetchedList.length > 0) {
+          // Only a non-empty, successfully normalized snapshot may replace the list.
           lastKnownUsers = fetchedList;
           setUsers(fetchedList);
           try {
             sessionStorage.setItem('zyora_owner_users_cache_v1', JSON.stringify(fetchedList));
           } catch (cacheError) {
-            console.warn('Owner users session cache could not be saved:', cacheError);
+            console.warn('Owner users cache could not be saved:', cacheError);
           }
         }
       } catch (error) {
@@ -1291,7 +1279,7 @@ export default function StaffPanel() {
         }
       } finally {
         if (isMounted && requestId === usersRequestSequence) {
-          if (lastKnownUsers.length > 0 || authoritativeEmptyResponse) {
+          if (lastKnownUsers.length > 0) {
             setLoadingUsers(false);
           } else if (ownerSessionToken) {
             setLoadingUsers(true);
