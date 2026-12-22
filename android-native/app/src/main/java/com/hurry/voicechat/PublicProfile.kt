@@ -427,6 +427,13 @@ fun PublicProfileScreen(
             followRefreshTick++
         }
     }
+    val followPrefs = remember(context) { context.getSharedPreferences("hurry_auth", Context.MODE_PRIVATE) }
+    val myFollowIdentity = followPrefs.getString("accountId", "").orEmpty().ifBlank { followPrefs.getString("uid", "").orEmpty() }
+    val targetFollowIdentity = targetUser?.accountId?.takeIf { it.isNotBlank() } ?: targetUser?.uid?.takeIf { it.isNotBlank() } ?: targetUser?.id.orEmpty()
+    var isFollowing by remember { mutableStateOf(false) }
+    var followersCount by remember(targetUser?.uid, targetUser?.id, targetUser?.accountId) { mutableIntStateOf(targetUser?.followers?.takeIf { it > 0 } ?: -1) }
+    var followBusy by remember { mutableStateOf(false) }
+    var followStateVersion by remember(targetUser?.uid, targetUser?.id, targetUser?.accountId) { mutableIntStateOf(0) }
     DisposableEffect(targetPresenceId) {
         if (targetPresenceId.isBlank()) return@DisposableEffect onDispose { }
         val presenceSocket = IO.socket(SocketIOConfig.BASE_URL, IO.Options().apply {
@@ -664,10 +671,7 @@ fun PublicProfileScreen(
     var showChat by remember { mutableStateOf(false) }
 
     var fullImageIndex by remember { mutableStateOf<Int?>(null) }
-    var isFollowing by remember { mutableStateOf(false) }
-    var followersCount by remember(targetUser?.uid, targetUser?.id, targetUser?.accountId) { mutableIntStateOf(targetUser?.followers?.takeIf { it > 0 } ?: -1) }
-    var followBusy by remember { mutableStateOf(false) }
-    var followStateVersion by remember(targetUser?.uid, targetUser?.id, targetUser?.accountId) { mutableIntStateOf(0) }
+
     
     var uriToCrop by remember { mutableStateOf<String?>(null) }
     var avatarSaving by remember { mutableStateOf(false) }
@@ -745,9 +749,7 @@ fun PublicProfileScreen(
         mutableStateOf(if (targetUser?.accountId?.trim() == "1001" || targetUser?.id?.trim() == "1001" || targetUser?.uid?.trim() == "1001") "Singapore" else sequenceOf(cachedProfile?.optString("countryName", ""), cachedProfile?.optString("country", ""), cachedProfile?.optString("countryCode", ""), cachedProfile?.optString("country_code", ""), targetUser?.country, targetUser?.countryCode, targetUser?.location).map { it?.trim().orEmpty() }.firstOrNull { it.isNotBlank() && it != "null" }.orEmpty())
     }
 
-    val followPrefs = remember(context) { context.getSharedPreferences("hurry_auth", Context.MODE_PRIVATE) }
-    val myFollowIdentity = followPrefs.getString("accountId", "").orEmpty().ifBlank { followPrefs.getString("uid", "").orEmpty() }
-    val targetFollowIdentity = targetUser?.accountId?.takeIf { it.isNotBlank() } ?: targetUser?.uid?.takeIf { it.isNotBlank() } ?: targetUser?.id.orEmpty()
+
     LaunchedEffect(myFollowIdentity, targetFollowIdentity, followRefreshTick) {
         if (myFollowIdentity.isNotBlank() && targetFollowIdentity.isNotBlank() && !followBusy) {
             val requestVersion = followStateVersion
