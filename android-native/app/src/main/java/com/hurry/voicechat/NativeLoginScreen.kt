@@ -2034,19 +2034,23 @@ private fun syncHurryUser(
             requestMethod = "POST"; connectTimeout = 8000; readTimeout = 8000; doOutput = true
             setRequestProperty("Content-Type", "application/json")
         }
-        banConnection.outputStream.use {
-            it.write(JSONObject().put("accountId", accountId).put("deviceId", deviceId).toString().toByteArray(Charsets.UTF_8))
+        try {
+            banConnection.outputStream.use {
+                it.write(JSONObject().put("accountId", accountId).put("deviceId", deviceId).toString().toByteArray(Charsets.UTF_8))
+            }
+            val banCode = banConnection.responseCode
+            val banStream = if (banCode in 200..299) banConnection.inputStream else banConnection.errorStream
+            val banJson = runCatching {
+                JSONObject(banStream?.bufferedReader()?.use { it.readText() }.orEmpty())
+            }.getOrDefault(JSONObject())
+            if (banJson.optBoolean("banned")) {
+                val reason = banJson.optString("reason").ifBlank { banJson.optJSONObject("banData")?.optString("description").orEmpty() }
+                throw IllegalStateException("Your account has been banned" + if (reason.isNotBlank()) ": $reason" else ".")
+            }
+            false
+        } finally {
+            banConnection.disconnect()
         }
-        val banCode = banConnection.responseCode
-        val banStream = if (banCode in 200..299) banConnection.inputStream else banConnection.errorStream
-        val banJson = runCatching {
-            JSONObject(banStream?.bufferedReader()?.use { it.readText() }.orEmpty())
-        }.getOrDefault(JSONObject())
-        if (banJson.optBoolean("banned")) {
-            val reason = banJson.optString("reason").ifBlank { banJson.optJSONObject("banData")?.optString("description").orEmpty() }
-            throw IllegalStateException("Your account has been banned" + if (reason.isNotBlank()) ": $reason" else ".")
-        }
-        false
     }.onFailure {
         if (isBanError(it.message)) throw it
         android.util.Log.w("ZyoraAuth", "Ban check unavailable; allowing Firebase login and continuing profile sync", it)
