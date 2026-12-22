@@ -847,7 +847,12 @@ export default function StaffPanel() {
     const loadRealUsers = async () => {
       // Keep the last known MongoDB-backed list while the saved owner session is being restored.
       // An initially empty token is a temporary auth-hydration state, not an empty user database.
-      if (!ownerSessionToken) { setLoadingUsers(false); return; }
+      if (!ownerSessionToken) {
+        // Keep the initial loading indicator visible while the owner session token
+        // is still being restored; an empty token is not an empty user database.
+        if (users.length === 0) setLoadingUsers(true);
+        return;
+      }
 
       // Only the newest refresh may publish state. Socket events can arrive in bursts;
       // aborting the previous read prevents a slow, older response replacing newer data.
