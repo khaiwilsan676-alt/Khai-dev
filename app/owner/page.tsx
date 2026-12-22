@@ -894,7 +894,8 @@ export default function StaffPanel() {
             Array.isArray(payload?.data) ||
             Array.isArray(payload?.results);
 
-          if (!hasUsersArray(usersPayload)) {
+          const httpUserRows = Array.isArray(usersPayload?.users) ? usersPayload.users : Array.isArray(usersPayload) ? usersPayload : Array.isArray(usersPayload?.data?.users) ? usersPayload.data.users : Array.isArray(usersPayload?.data) ? usersPayload.data : Array.isArray(usersPayload?.results) ? usersPayload.results : null;
+          if (!hasUsersArray(usersPayload) || (Array.isArray(httpUserRows) && httpUserRows.length === 0)) {
             usersPayload = await new Promise((resolve, reject) => {
               const fallbackTimeout = window.setTimeout(
                 () => reject(httpFailure || new Error('Owner users recovery timed out')),
