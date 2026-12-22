@@ -18,7 +18,6 @@ const ROOM_CACHE_TTL = 20_000;
 const PAGE_SIZE = 25;
 const roomsStorageKey = (token: string) => `zyora_owner_rooms_cache_v1:${String(token || '').slice(0, 24)}`;
 const readRoomsCache = (token: string): RoomCache | null => {
-  if (roomsCache?.rooms?.length) return roomsCache;
   if (typeof window === 'undefined') return null;
   try {
     const raw = sessionStorage.getItem(roomsStorageKey(token));
@@ -272,7 +271,9 @@ export default function ManageRooms({ ownerSessionToken, initialOwnerIds, embedd
             });
           })();
         }
-        const mapped = await roomsRequest;
+        const pendingRoomsRequest = roomsRequest;
+        const mapped = await pendingRoomsRequest;
+        if (roomsRequest === pendingRoomsRequest) roomsRequest = null;
         writeRoomsCache(ownerSessionToken, mapped);
         if (active) {
           setRooms(mapped);
@@ -286,6 +287,7 @@ export default function ManageRooms({ ownerSessionToken, initialOwnerIds, embedd
           }
         }
       } catch (error) {
+        roomsRequest = null;
         console.error('Owner Manage Rooms load failed:', error);
         // Keep the last good snapshot on transient failures; never blank a loaded list.
         if (active && !cached?.rooms?.length) setRooms([]);
@@ -297,7 +299,6 @@ export default function ManageRooms({ ownerSessionToken, initialOwnerIds, embedd
     return () => { active = false; };
   }, [ownerSessionToken, embedded, initialOwnerIds?.join('|')]);
 
-  useEffect(() => () => { roomsRequest = null; }, []);
   const filteredRooms = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
     return rooms.filter((room) => {
