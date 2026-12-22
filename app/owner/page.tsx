@@ -871,12 +871,19 @@ export default function StaffPanel() {
           // time, then recover from the authenticated Owner socket snapshot.
           let usersPayload: any = null;
           let httpFailure: unknown = null;
-          const timeoutId = window.setTimeout(() => controller.abort(), 60000);
+          // Keep the page-lifecycle controller separate from the HTTP timeout.
+          // Aborting the shared controller here also cancelled the later socket
+          // recovery and prevented a successful MongoDB snapshot from rendering.
+          const httpController = new AbortController();
+          const abortHttpWithPage = () => httpController.abort();
+          if (controller.signal.aborted) httpController.abort();
+          else controller.signal.addEventListener('abort', abortHttpWithPage, { once: true });
+          const timeoutId = window.setTimeout(() => httpController.abort(), 15000);
           try {
             const response = await fetch(`${ROOM_API_BASE}/api/users`, {
               method: 'GET',
               cache: 'no-store',
-              signal: controller.signal,
+              signal: httpController.signal,
               headers: { Accept: 'application/json', 'Cache-Control': 'no-cache', Authorization: `Bearer ${ownerSessionToken}` },
             });
             if (!response.ok) throw new Error(`Owner users API failed: ${response.status}`);
@@ -885,6 +892,7 @@ export default function StaffPanel() {
             httpFailure = error;
           } finally {
             window.clearTimeout(timeoutId);
+            controller.signal.removeEventListener('abort', abortHttpWithPage);
           }
 
           const hasUsersArray = (payload: any) =>
