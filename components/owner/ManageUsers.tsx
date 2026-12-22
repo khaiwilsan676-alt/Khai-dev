@@ -80,8 +80,10 @@ export default function ManageUsers({
             <div className="p-5 md:p-6 flex-1 overflow-y-auto">
 
               {loadingUsers ? (
-                <div className="py-12 text-center text-slate-400 font-medium text-sm">
-                  Loading real user database...
+                <div className="py-12 flex flex-col items-center justify-center gap-3 text-slate-500" role="status" aria-live="polite">
+                  <div className="h-8 w-8 rounded-full border-2 border-slate-200 border-t-[#197477] animate-spin" />
+                  <span className="text-sm font-semibold">Loading users...</span>
+                  <span className="text-xs text-slate-400">Users will appear in small batches of 5.</span>
                 </div>
               ) : (
                 <div className="w-full overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
