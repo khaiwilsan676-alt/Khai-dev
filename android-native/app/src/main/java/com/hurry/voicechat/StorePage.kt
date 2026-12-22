@@ -2357,13 +2357,21 @@ fun StorePage(onBack: () -> Unit = {}, initialView: String = "store", userId: St
                                             },
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        Text(
-                                            if (owned) {
-                                                if (isBag) if (equipped) "Remove" else "Use"
-                                                else "Owned"
-                                            } else "Buy",
-                                            color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold
-                                        )
+                                        if (purchaseBusy && purchaseItemId == item.id) {
+                                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+                                                CircularProgressIndicator(modifier = Modifier.size(12.dp), strokeWidth = 1.5.dp, color = Color.White)
+                                                Spacer(Modifier.width(5.dp))
+                                                Text("Please wait", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                            }
+                                        } else {
+                                            Text(
+                                                if (owned) {
+                                                    if (isBag) if (equipped) "Remove" else "Use"
+                                                    else "Owned"
+                                                } else "Buy",
+                                                color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold
+                                            )
+                                        }
                                     }
                                 }
                             }
