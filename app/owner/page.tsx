@@ -842,7 +842,9 @@ export default function StaffPanel() {
     let isMounted = true;
 
     const loadRealUsers = async () => {
-      if (!ownerSessionToken) { setUsers([]); setLoadingUsers(false); return; }
+      // Keep the last known MongoDB-backed list while the saved owner session is being restored.
+      // An initially empty token is a temporary auth-hydration state, not an empty user database.
+      if (!ownerSessionToken) { setLoadingUsers(false); return; }
       try {
         // Keep the last rendered dashboard visible while fresh MongoDB data loads.
         if (users.length === 0) setLoadingUsers(true);
@@ -869,7 +871,11 @@ export default function StaffPanel() {
           }
           if (!response.ok) throw new Error(`Owner users API failed: ${response.status}`);
           const usersPayload = await response.json();
-          rawUsers = Array.isArray(usersPayload?.users) ? usersPayload.users : [];
+          rawUsers = Array.isArray(usersPayload) ? usersPayload :
+            Array.isArray(usersPayload?.users) ? usersPayload.users :
+            Array.isArray(usersPayload?.data?.users) ? usersPayload.data.users :
+            Array.isArray(usersPayload?.data) ? usersPayload.data :
+            Array.isArray(usersPayload?.results) ? usersPayload.results : [];
           fetchedList = rawUsers.map((u: any, index: number) => ({
             id: String(u._id || u.id || u.uid || index + 1),
             name: String(u.name || u.displayName || u.userName || 'User'),
@@ -1220,10 +1226,18 @@ export default function StaffPanel() {
       const userData = u as any;
       const matchesSearch =
         !q ||
-        u.name.toLowerCase().includes(q) ||
-        u.username.toLowerCase().includes(q) ||
-        u.email.toLowerCase().includes(q) ||
-        u.hurryId.toLowerCase().includes(q);
+        String(u.name || '').toLowerCase().includes(q) ||
+        String(u.username || '').toLowerCase().includes(q) ||
+        String(u.email || '').toLowerCase().includes(q) ||
+        String(u.hurryId || '').toLowerCase().includes(q) ||
+        String(userData.uid || '').toLowerCase().includes(q) ||
+        String(userData.appLongId || '').toLowerCase().includes(q) ||
+        String(userData.longId || '').toLowerCase().includes(q) ||
+        String(userData.appShortId || '').toLowerCase().includes(q) ||
+        String(userData.accountId || '').toLowerCase().includes(q) ||
+        String(userData.accountNumber || '').toLowerCase().includes(q) ||
+        String(userData.displayUserNumber || '').toLowerCase().includes(q) ||
+        String(userData._id || '').toLowerCase().includes(q);
       const matchesRole = selectedRoleFilter === 'All Roles' || u.role.toUpperCase() === selectedRoleFilter.toUpperCase();
       const isBanned = Boolean(
         userData.isBanned || userData.isBlocked || /banned|blocked/i.test(String(userData.accountStatus || userData.state || ''))
