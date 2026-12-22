@@ -995,6 +995,20 @@ export default function StaffPanel() {
           throw err;
         }
 
+        // Publish the MongoDB user snapshot immediately. Room ownership is
+        // supplementary table metadata; a slow /api/rooms request must never
+        // keep the actual registered-user list hidden behind the loading state.
+        if (isMounted && requestId === usersRequestSequence && !controller.signal.aborted) {
+          lastKnownUsers = fetchedList;
+          setUsers(fetchedList);
+          try {
+            sessionStorage.setItem('zyora_owner_users_cache_v1', JSON.stringify(fetchedList));
+          } catch (cacheError) {
+            console.warn('Owner users session cache could not be saved:', cacheError);
+          }
+          setLoadingUsers(false);
+        }
+
         try {
           const roomsResponse = await fetch(apiUrl('/api/rooms'), {
             method: 'GET',
