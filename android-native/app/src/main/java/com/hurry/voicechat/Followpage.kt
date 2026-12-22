@@ -376,43 +376,44 @@ fun OtherSocialPages(type: String, onBack: () -> Unit, onOpenProfile: (RoomUser)
                             )
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(
-                                        person.name,
-                                        color = Color(0xFF111827),
-                                        fontSize = 15.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1
-                                    )
-                                    if (person.gender.isNotBlank()) {
-                                        Spacer(Modifier.width(5.dp))
-                                        val male = person.gender.equals("male", true) ||
-                                            person.gender.equals("m", true) ||
-                                            person.gender == "♂"
-                                        Box(
-                                            Modifier
-                                                .size(20.dp)
-                                                .clip(CircleShape)
-                                                .background(if (male) Color(0xFF3B82F6) else Color(0xFFFF5874)),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            CustomGenderIcon(isFemale = !male, modifier = Modifier.size(10.dp))
-                                        }
-                                    }
+                                Text(
+                                    person.name,
+                                    color = Color(0xFF111827),
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1
+                                )
+                                val genderValue = person.gender.trim()
+                                val isMale = genderValue.equals("male", true) ||
+                                    genderValue.equals("m", true) || genderValue == "♂"
+                                val isFemale = genderValue.equals("female", true) ||
+                                    genderValue.equals("f", true) || genderValue == "♀"
+                                val countryName = person.country.ifBlank {
+                                    person.countryFlag.takeUnless { it.startsWith("http", true) }.orEmpty()
                                 }
-                                if (person.country.isNotBlank() || person.countryFlag.isNotBlank()) {
+                                if (isMale || isFemale || countryName.isNotBlank() || person.countryFlag.startsWith("http", true)) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.padding(top = 3.dp)
+                                        modifier = Modifier.padding(top = 4.dp)
                                     ) {
-                                        val countryName = person.country.ifBlank {
-                                            person.countryFlag.takeUnless { it.startsWith("http", true) }.orEmpty()
+                                        if (isMale || isFemale) {
+                                            Box(
+                                                Modifier
+                                                    .size(18.dp)
+                                                    .clip(CircleShape)
+                                                    .background(if (isMale) Color(0xFF3B82F6) else Color(0xFFFF5874)),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                CustomGenderIcon(isFemale = isFemale, modifier = Modifier.size(9.dp))
+                                            }
                                         }
                                         if (countryName.isNotBlank()) {
+                                            if (isMale || isFemale) Spacer(Modifier.width(7.dp))
                                             CountryFlagImage(countryName, Modifier.size(18.dp, 12.dp))
                                             Spacer(Modifier.width(5.dp))
                                             Text(countryName, color = Color(0xFF6B7280), fontSize = 12.sp, maxLines = 1)
                                         } else if (person.countryFlag.startsWith("http", true)) {
+                                            if (isMale || isFemale) Spacer(Modifier.width(7.dp))
                                             AsyncImage(
                                                 model = person.countryFlag,
                                                 contentDescription = "Country flag",
