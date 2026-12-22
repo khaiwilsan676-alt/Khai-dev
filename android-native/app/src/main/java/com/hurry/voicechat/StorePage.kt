@@ -2231,17 +2231,14 @@ fun StorePage(onBack: () -> Unit = {}, initialView: String = "store", userId: St
                                                                 .firstOrNull { it.optString("itemId") == id }?.optString("tab")
                                                                 ?: nativeStoreItems.firstOrNull { it.id == id }?.tab) == item.tab
                                                         }
-                                                        // Optimistic UI: update Use/Remove immediately; restore only if server rejects it.
-                                                        if (nextEquipped) {
-                                                            equippedIds.removeAll { id -> nativeStoreItems.find { it.id == id }?.tab == item.tab }
-                                                            equippedIds.add(item.id)
-                                                        } else equippedIds.remove(item.id)
+                                                        // Serialize this card action and wait for the server-confirmed state.
                                                         purchaseBusy = true
+                                                        purchaseItemId = item.id
                                                         storeScope.launch {
                                                             val result = withContext(Dispatchers.IO) { runCatching {
                                                                 val idToken = SocketIOConfig.getFirebaseIdToken() ?: error("Please sign in again.")
                                                                 val c = (URL("https://zyora-group-voice-chat.onrender.com/api/store/equip").openConnection() as HttpURLConnection).apply { setRequestProperty("Authorization", "Bearer $idToken")
-                                                                    requestMethod="POST"; doOutput=true; connectTimeout=10000; readTimeout=10000
+                                                                    requestMethod="POST"; doOutput=true; connectTimeout=15000; readTimeout=45000
                                                                     setRequestProperty("Content-Type", "application/json")
                                                                 }
                                                                 val body = JSONObject().put("userId", storeInventoryUserId).put("itemId", item.id).put("equipped", nextEquipped).toString()
@@ -2252,23 +2249,36 @@ fun StorePage(onBack: () -> Unit = {}, initialView: String = "store", userId: St
                                                                 if (code !in 200..299 || !json.optBoolean("success")) throw IllegalStateException(json.optString("error", "Could not use item"))
                                                             } }
                                                             result.onSuccess {
+                                                                if (nextEquipped) {
+                                                                    equippedIds.removeAll { id ->
+                                                                        ((0 until serverInventory.length()).mapNotNull { serverInventory.optJSONObject(it) }
+                                                                            .firstOrNull { it.optString("itemId") == id }?.optString("tab")
+                                                                            ?: nativeStoreItems.firstOrNull { it.id == id }?.tab) == item.tab
+                                                                    }
+                                                                    equippedIds.add(item.id)
+                                                                } else equippedIds.remove(item.id)
+                                                                val updatedInventory = JSONArray()
+                                                                for (index in 0 until serverInventory.length()) {
+                                                                    val existing = serverInventory.optJSONObject(index) ?: continue
+                                                                    val copy = JSONObject(existing.toString())
+                                                                    if (copy.optString("tab") == item.tab && nextEquipped) copy.put("equipped", false)
+                                                                    if (copy.optString("itemId") == item.id) copy.put("equipped", nextEquipped)
+                                                                    updatedInventory.put(copy)
+                                                                }
+                                                                serverInventory = updatedInventory
                                                                 if (item.tab == "Avatar Frame") nativeAvatarFrameRefreshVersions[storeInventoryUserId] = (nativeAvatarFrameRefreshVersions[storeInventoryUserId] ?: 0L) + 1L
                                                                 if (item.tab == "Voice") nativeVoiceWaveRefreshVersions[storeInventoryUserId] = (nativeVoiceWaveRefreshVersions[storeInventoryUserId] ?: 0L) + 1L
                                                             }.onFailure {
-                                                                equippedIds.removeAll { id -> nativeStoreItems.find { it.id == id }?.tab == item.tab }
-                                                                equippedIds.addAll(previousTabEquipped)
-                                                                previousTabEquipped.forEach { previousId ->
-                                                                }
-                                                                purchaseMessage = if (nextEquipped) "Could not use item" else "Could not remove item"
+                                                                purchaseMessage = it.message ?: if (nextEquipped) "Could not use item" else "Could not remove item"
                                                             }
                                                             purchaseBusy = false
+                                                            purchaseItemId = null
                                                         }
                                                     } else if (storeUserId.isBlank()) purchaseMessage = "Please sign in to use items"
                                                 } else if (!purchaseBusy && storeInventoryUserId.isNotBlank()) {
                                                     // Buy exactly this card immediately; no purchase sheet.
-                                                    // Show Owned immediately; roll back the optimistic state if payment fails.
+                                                    // Only show Owned after the backend confirms the purchase.
                                                     val wasAlreadyOwned = ownedIds.contains(item.id)
-                                                    ownedIds.add(item.id)
                                                     purchaseBusy = true
                                                     purchaseItemId = item.id
                                                     storeScope.launch {
@@ -2276,7 +2286,7 @@ fun StorePage(onBack: () -> Unit = {}, initialView: String = "store", userId: St
                                                             runCatching {
                                                                  val idToken = SocketIOConfig.getFirebaseIdToken() ?: error("Please sign in again.")
                                                                 val c = (URL("https://zyora-group-voice-chat.onrender.com/api/store/purchase").openConnection() as HttpURLConnection).apply { setRequestProperty("Authorization", "Bearer $idToken")
-                                                                    requestMethod = "POST"; doOutput = true; connectTimeout = 12000; readTimeout = 12000
+                                                                    requestMethod = "POST"; doOutput = true; connectTimeout = 15000; readTimeout = 45000
                                                                     setRequestProperty("Content-Type", "application/json")
                                                                 }
                                                                 val body = JSONObject().put("userId", storeInventoryUserId).put("walletUserId", storeUserId).put("itemId", item.id)
