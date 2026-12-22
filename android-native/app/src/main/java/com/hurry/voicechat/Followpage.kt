@@ -323,7 +323,7 @@ fun OtherSocialPages(type: String, onBack: () -> Unit, onOpenProfile: (RoomUser)
                         compact = true
                     )
                 }
-                listError -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                listError && rows.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(
                         "Unable to load. Tap to retry",
                         color = Color(0xFF6B7280),
