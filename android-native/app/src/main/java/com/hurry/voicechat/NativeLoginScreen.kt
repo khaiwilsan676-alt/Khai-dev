@@ -2008,6 +2008,9 @@ private fun syncHurryUser(
     }
     val serverAccountId = user.optString("accountId").trim()
     val accountId = specialAccounts[uid] ?: serverAccountId.ifBlank { existingAccount.ifBlank { generatedAccountId } }
+    // Official support accounts already have permanent profile identities and
+    // must never be routed through first-time profile setup after a login retry.
+    val isOfficialSupportAccount = accountId == "1002" || accountId == "1003"
     val emailName = email.substringBefore("@").ifBlank { "User" }
     val name = officialNames[uid] ?: existingProfile.optString("name").ifBlank {
         existingProfile.optString("Name").ifBlank { user.optString("displayName").ifBlank { emailName } }
@@ -2055,7 +2058,10 @@ private fun syncHurryUser(
         .put("country", country).put("countryName", existingProfile.optString("countryName", country)).put("countryCode", existingProfile.optString("countryCode", "")).put("deviceId", deviceId)
 
     val save = (URL("$HURRY_API_BASE/api/users").openConnection() as HttpURLConnection).apply {
-        requestMethod = "PUT"; connectTimeout = 20000; readTimeout = 45000; doOutput = true
+        requestMethod = "PUT"
+        connectTimeout = if (isOfficialSupportAccount) 10000 else 20000
+        readTimeout = if (isOfficialSupportAccount) 12000 else 45000
+        doOutput = true
         setRequestProperty("Content-Type", "application/json")
         val firebaseIdToken = user.optString("idToken").trim()
         if (firebaseIdToken.isNotBlank()) setRequestProperty("Authorization", "Bearer $firebaseIdToken")
@@ -2071,8 +2077,10 @@ private fun syncHurryUser(
         .firstOrNull { it.isNotBlank() && it != "null" }
         .orEmpty()
     val existingGender = existingProfile.optString("gender", "").trim()
-    val needsSetup = existingName.isBlank() || existingBirthday.isBlank() ||
+    val needsSetup = !isOfficialSupportAccount && (
+        existingName.isBlank() || existingBirthday.isBlank() ||
         existingGender.isBlank() || existingGender == "null"
+    )
     authPrefs.edit()
         .putString("uid", uid)
         .putString("email", email)
@@ -2101,6 +2109,7 @@ private fun syncHurryUser(
         saveResponse = networkError.message ?: "Network unavailable"
     }
 
+    save.disconnect()
     if (saveCode in 200..299) {
         authPrefs.edit()
             .remove("pendingProfileJson")
@@ -2108,10 +2117,17 @@ private fun syncHurryUser(
             .apply()
     } else {
         val serverReason = runCatching { JSONObject(saveResponse).optString("error") }.getOrDefault("")
-        throw IllegalStateException(
+        val failureMessage =
             "Could not save your account to Zyora server (HTTP $saveCode)" +
                 if (serverReason.isNotBlank()) ": $serverReason" else ". Please try again."
-        )
+        if (isOfficialSupportAccount) {
+            // Keep the verified Firebase session usable; pendingProfileJson is
+            // retained locally so an intermittent profile API outage cannot
+            // force Official 1002/1003 back to the login/new-user screen.
+            android.util.Log.w("ZyoraAuth", "$failureMessage; Official login continues with profile sync pending")
+        } else {
+            throw IllegalStateException(failureMessage)
+        }
     }
 }
 
