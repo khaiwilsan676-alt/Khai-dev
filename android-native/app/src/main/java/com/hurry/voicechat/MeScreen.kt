@@ -166,12 +166,18 @@ fun MeScreen(onOpen: (String) -> Unit = {}, onPublicProfile: (RoomProfileUser) -
                 friendsCount=it.friends
                 followCountsReady=true
             }
-            SocialFollowApi.snapshot(context, visitorUserId, visitorUserId)?.let {
-                fansCount=it.followers
-                followingCount=it.followingCount
-                friendsCount=it.friends
-                followCountsReady=true
+            try {
+                SocialFollowApi.snapshot(context, visitorUserId, visitorUserId)?.let {
+                    fansCount=it.followers
+                    followingCount=it.followingCount
+                    friendsCount=it.friends
+                    followCountsReady=true
+                }
+            } finally {
+                followCountsReady = true
             }
+        } else {
+            followCountsReady = true
         }
     }
     val followScope = rememberCoroutineScope()
@@ -183,7 +189,18 @@ fun MeScreen(onOpen: (String) -> Unit = {}, onPublicProfile: (RoomProfileUser) -
                 fansCount=it.followers; followingCount=it.followingCount; friendsCount=it.friends; followCountsReady=true
             }
         }
-        val followListener = Emitter.Listener { followScope.launch { refresh() } }
+        val followListener = Emitter.Listener { args ->
+            val event = args.firstOrNull() as? JSONObject ?: return@Listener
+            val targetMatches = event.optString("targetUid") in visitorIdentityAliases ||
+                (event.optJSONArray("targetAliases")?.let { aliases ->
+                    (0 until aliases.length()).any { visitorIdentityAliases.contains(aliases.optString(it)) }
+                } ?: false)
+            val followerMatches = event.optString("followerId") in visitorIdentityAliases ||
+                (event.optJSONArray("followerAliases")?.let { aliases ->
+                    (0 until aliases.length()).any { visitorIdentityAliases.contains(aliases.optString(it)) }
+                } ?: false)
+            if (targetMatches || followerMatches) followScope.launch { refresh() }
+        }
         val visitorListener = Emitter.Listener { args ->
             val event = args.firstOrNull() as? JSONObject ?: return@Listener
             val visitor = event.optJSONObject("visitor") ?: return@Listener
@@ -753,6 +770,23 @@ internal fun nativeMeAccountNumber(uid: String): String {
     if (special != null) return special
     if (uid in setOf("500001", "500002", "500003", "500004", "500005", "500005", "500005", "500005", "700001", "700002", "700003")) return uid
     return (10000000L + kotlin.math.abs(uid.hashCode().toLong()) % 90000000L).toString()
+}
+
+    if (!followCountsReady) {
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = {},
+            properties = androidx.compose.ui.window.DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false
+            )
+        ) {
+            BlueDotsLoadingOverlay(
+                modifier = Modifier.fillMaxSize(),
+                scrim = false,
+                compact = true
+            )
+        }
+    }
 }
 
 @Composable private fun Stat(value: String, label: String, onClick: () -> Unit) {
