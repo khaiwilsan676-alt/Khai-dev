@@ -309,18 +309,24 @@ fun RoomProfile(
     var isFollowing by remember(user.uid, user.id, user.accountId) { mutableStateOf(user.isFollowing) }
     var followersCount by remember(user.uid, user.id, user.accountId) { mutableIntStateOf(user.followers.takeIf { it > 0 } ?: -1) }
     var followBusy by remember { mutableStateOf(false) }
+    // Prevent an older profile GET from overwriting a newer Follow/Unfollow tap.
+    var followStateVersion by remember(user.uid, user.id, user.accountId) { mutableIntStateOf(0) }
     LaunchedEffect(user.uid, user.id, user.accountId, myFollowId) {
         if (myFollowId.isNotBlank() && targetFollowId.isNotBlank()) {
+            val requestVersion = followStateVersion
             val cached = withContext(Dispatchers.IO) {
                 SocialFollowApi.cachedSnapshot(context, targetFollowId)
             }
-            cached?.let {
-                isFollowing = it.isFollowing
-                if (followersCount < 0) followersCount = it.followers
+            if (requestVersion == followStateVersion && !followBusy) {
+                cached?.let {
+                    isFollowing = it.isFollowing
+                    if (followersCount < 0) followersCount = it.followers
+                }
             }
-            SocialFollowApi.snapshot(context, myFollowId, targetFollowId)?.let {
-                isFollowing = it.isFollowing
-                followersCount = it.followers
+            val serverSnapshot = SocialFollowApi.snapshot(context, myFollowId, targetFollowId)
+            if (serverSnapshot != null && requestVersion == followStateVersion && !followBusy) {
+                isFollowing = serverSnapshot.isFollowing
+                followersCount = serverSnapshot.followers
             }
         }
     }
@@ -341,10 +347,21 @@ fun RoomProfile(
                     (0 until aliases.length()).any { aliases.optString(it) == myFollowId }
                 } ?: false)
             if (targetMatches && viewerMatches) {
-                coroutineScope.launch {
-                    SocialFollowApi.snapshot(context, myFollowId, targetFollowId)?.let { snapshot ->
-                        isFollowing = snapshot.isFollowing
-                        followersCount = snapshot.followers
+                // The socket event is emitted only after MongoDB commits. Use its
+                // committed state directly; never race it with a second stale GET.
+                if (!followBusy) {
+                    val action = event.optString("action").lowercase()
+                    isFollowing = event.optBoolean("isFollowing", action == "follow")
+                    if (event.has("followers")) followersCount = event.optInt("followers")
+                    followStateVersion++
+                    coroutineScope.launch(Dispatchers.IO) {
+                        SocialFollowApi.cacheSnapshot(
+                            context, targetFollowId,
+                            SocialFollowSnapshot(
+                                followers = event.optInt("followers", followersCount.coerceAtLeast(0)),
+                                isFollowing = event.optBoolean("isFollowing", action == "follow")
+                            )
+                        )
                     }
                 }
             } else if (targetMatches) {
@@ -773,6 +790,7 @@ fun RoomProfile(
                                             if (myFollowId.isNotBlank() && targetFollowId.isNotBlank() && myFollowId != targetFollowId) {
                                                 val previousFollowing = isFollowing
                                                 val previousCount = followersCount
+                                                followStateVersion++
                                                 val next = !previousFollowing
                                                 val optimistic = SocialFollowSnapshot(
                                                     followers = if (previousCount >= 0) (previousCount + if (next) 1 else -1).coerceAtLeast(0) else previousCount,
@@ -788,10 +806,12 @@ fun RoomProfile(
                                                         }
                                                         val result = SocialFollowApi.toggle(context, myFollowId, targetFollowId, next)
                                                         if (result != null) {
+                                                            followStateVersion++
                                                             isFollowing = result.isFollowing
                                                             followersCount = result.followers
                                                             onFollow()
                                                         } else {
+                                                            followStateVersion++
                                                             isFollowing = previousFollowing
                                                             followersCount = previousCount
                                                             withContext(Dispatchers.IO) {
