@@ -762,22 +762,6 @@ fun MeScreen(onOpen: (String) -> Unit = {}, onPublicProfile: (RoomProfileUser) -
             }
         }
     }
-    if (!followCountsReady || !meProfileReady) {
-        androidx.compose.ui.window.Dialog(
-            onDismissRequest = {},
-            properties = androidx.compose.ui.window.DialogProperties(
-                usePlatformDefaultWidth = false,
-                decorFitsSystemWindows = false
-            )
-        ) {
-            BlueDotsLoadingOverlay(
-                modifier = Modifier.fillMaxSize(),
-                scrim = false,
-                compact = true
-            )
-        }
-    }
-
 }
 
 internal fun nativeMeAccountNumber(uid: String): String {
