@@ -1293,7 +1293,8 @@ private fun WelcomeAgreementDialog(
 @Composable
 internal fun BlueDotsLoadingOverlay(
     modifier: Modifier = Modifier,
-    scrim: Boolean = true
+    scrim: Boolean = true,
+    compact: Boolean = false
 ) {
     val infiniteTransition = rememberInfiniteTransition(label = "blueDotsLoader")
     val progress by infiniteTransition.animateFloat(
@@ -1318,14 +1319,14 @@ internal fun BlueDotsLoadingOverlay(
     ) {
         Box(
             modifier = Modifier
-                .width(148.dp)
-                .height(112.dp)
-                .clip(RoundedCornerShape(20.dp))
+                .width(if (compact) 82.dp else 148.dp)
+                .height(if (compact) 58.dp else 112.dp)
+                .clip(RoundedCornerShape(if (compact) 14.dp else 20.dp))
                 .background(Color.White),
             contentAlignment = Alignment.Center
         ) {
             Row(
-                horizontalArrangement = Arrangement.spacedBy(9.dp),
+                horizontalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 9.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 for (index in 0..2) {
@@ -1334,7 +1335,7 @@ internal fun BlueDotsLoadingOverlay(
                     val dotScale = 0.42f + 0.68f * wave
                     Box(
                         modifier = Modifier
-                            .size(11.dp)
+                            .size(if (compact) 7.dp else 11.dp)
                             .graphicsLayer {
                                 scaleX = dotScale
                                 scaleY = dotScale
