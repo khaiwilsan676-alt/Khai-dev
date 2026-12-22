@@ -78,6 +78,9 @@ object SocialFollowApi {
             db.saveProfile(key, JSONObject(cached.toString()).put("updatedAt", 0L))
         }
     }
+    fun listFailed(context:Context,userId:String,type:String):Boolean = runCatching {
+        NativeIndexDatabase(context).loadProfile("social_list:$userId:$type")?.optBoolean("loadError", false) ?: false
+    }.getOrDefault(false)
     fun cachedList(context:Context,userId:String,type:String):List<SocialFollowUser> {
         if(userId.isBlank()) return emptyList()
         val key="social_list:$userId:$type"
@@ -92,7 +95,7 @@ object SocialFollowApi {
         val cachedAt = cachedRecord?.optLong("updatedAt", 0L) ?: 0L
         // Keep recently synchronized lists warm across navigation. The backend
         // remains authoritative; an expired or missing snapshot is refreshed below.
-        if (cachedRecord != null && cachedAt > 0L &&
+        if (cachedRecord != null && !cachedRecord.optBoolean("loadError", false) && cachedAt > 0L &&
             System.currentTimeMillis() - cachedAt < 15_000L) return@withContext cachedRows
         runCatching {
             // The backend's canonical fans endpoint is targetUid + followerList.
@@ -122,9 +125,18 @@ object SocialFollowApi {
                     .put("country", row.optString("country"))
                     .put("countryFlag", row.optString("countryFlag")))
             }
-            NativeIndexDatabase(context).saveProfile(key,JSONObject().put("rows",normalized).put("updatedAt",System.currentTimeMillis()))
+            NativeIndexDatabase(context).saveProfile(key,JSONObject().put("rows",normalized).put("updatedAt",System.currentTimeMillis()).put("loadError",false))
             parseRows(normalized)
-        }.getOrElse { cachedRows }
+        }.getOrElse {
+            runCatching {
+                val fallback = cachedRecord ?: JSONObject().put("rows", org.json.JSONArray())
+                NativeIndexDatabase(context).saveProfile(
+                    key,
+                    JSONObject(fallback.toString()).put("updatedAt", 0L).put("loadError", true)
+                )
+            }
+            cachedRows
+        }
     }
     private fun parseRows(array:org.json.JSONArray?):List<SocialFollowUser>{
         if(array==null)return emptyList()
