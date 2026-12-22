@@ -1390,7 +1390,7 @@ export default function StaffPanel() {
     })
     .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
 
-  const usersPageSize = 20;
+  const usersPageSize = 5;
   const usersPageCount = Math.max(1, Math.ceil(filteredUsers.length / usersPageSize));
   const paginatedUsers = filteredUsers.slice((usersPage - 1) * usersPageSize, usersPage * usersPageSize);
 
