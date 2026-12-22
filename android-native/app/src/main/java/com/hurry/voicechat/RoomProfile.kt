@@ -791,6 +791,7 @@ fun RoomProfile(
                                                 val previousFollowing = isFollowing
                                                 val previousCount = followersCount
                                                 followStateVersion++
+                                                val requestVersion = followStateVersion
                                                 val next = !previousFollowing
                                                 val optimistic = SocialFollowSnapshot(
                                                     followers = if (previousCount >= 0) (previousCount + if (next) 1 else -1).coerceAtLeast(0) else previousCount,
@@ -806,11 +807,15 @@ fun RoomProfile(
                                                         }
                                                         val result = SocialFollowApi.toggle(context, myFollowId, targetFollowId, next)
                                                         if (result != null) {
-                                                            followStateVersion++
-                                                            isFollowing = result.isFollowing
-                                                            followersCount = result.followers
+                                                            // A matching socket event may already have delivered a newer
+                                                            // committed state while this HTTP request was in flight.
+                                                            if (requestVersion == followStateVersion) {
+                                                                followStateVersion++
+                                                                isFollowing = result.isFollowing
+                                                                followersCount = result.followers
+                                                            }
                                                             onFollow()
-                                                        } else {
+                                                        } else if (requestVersion == followStateVersion) {
                                                             followStateVersion++
                                                             isFollowing = previousFollowing
                                                             followersCount = previousCount
