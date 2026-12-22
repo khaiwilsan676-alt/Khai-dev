@@ -265,7 +265,7 @@ fun OtherSocialPages(type: String, onBack: () -> Unit, onOpenProfile: (RoomUser)
                 loading = rows.isEmpty()
                 try {
                     rows = SocialFollowApi.list(context, myId, type.lowercase())
-                    listError = SocialFollowApi.listFailed(context, myId, type.lowercase())
+                    listError = withContext(Dispatchers.IO) { SocialFollowApi.listFailed(context, myId, type.lowercase()) }
                 } finally {
                     loading = false
                 }
