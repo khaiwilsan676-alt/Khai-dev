@@ -41,7 +41,8 @@ import kotlinx.coroutines.delay
 @Composable
 fun ZyoraLoadingCard(
     loading: Boolean,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    compact: Boolean = false
 ) {
     var visible by remember { mutableStateOf(false) }
     LaunchedEffect(loading) {
@@ -76,8 +77,8 @@ fun ZyoraLoadingCard(
     ) {
         Box(
             modifier = Modifier
-                .width(92.dp)
-                .height(66.dp)
+                .width(if (compact) 82.dp else 92.dp)
+                .height(if (compact) 58.dp else 66.dp)
                 .clip(RoundedCornerShape(14.dp))
                 .background(Color.White),
             contentAlignment = Alignment.Center
