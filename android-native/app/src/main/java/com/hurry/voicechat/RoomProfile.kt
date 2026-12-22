@@ -311,7 +311,17 @@ fun RoomProfile(
     var followBusy by remember { mutableStateOf(false) }
     LaunchedEffect(user.uid, user.id, user.accountId, myFollowId) {
         if (myFollowId.isNotBlank() && targetFollowId.isNotBlank()) {
-            SocialFollowApi.snapshot(context, myFollowId, targetFollowId)?.let { isFollowing = it.isFollowing; followersCount = it.followers }
+            val cached = withContext(Dispatchers.IO) {
+                SocialFollowApi.cachedSnapshot(context, targetFollowId)
+            }
+            cached?.let {
+                isFollowing = it.isFollowing
+                if (followersCount < 0) followersCount = it.followers
+            }
+            SocialFollowApi.snapshot(context, myFollowId, targetFollowId)?.let {
+                isFollowing = it.isFollowing
+                followersCount = it.followers
+            }
         }
     }
     DisposableEffect(myFollowId, targetFollowId) {
