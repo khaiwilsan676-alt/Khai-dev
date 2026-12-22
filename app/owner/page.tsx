@@ -842,6 +842,7 @@ export default function StaffPanel() {
     let isMounted = true;
     let usersRequestSequence = 0;
     let activeUsersController: AbortController | null = null;
+    let retryUsersTimer: ReturnType<typeof setTimeout> | null = null;
     let lastKnownUsers: UserRecord[] = users;
 
     const loadRealUsers = async () => {
@@ -1276,10 +1277,31 @@ export default function StaffPanel() {
         if (requestId === usersRequestSequence && isMounted && (error as any)?.name !== 'AbortError') {
           console.error('Error loading users:', error);
         }
-        // Keep cached/previously rendered users on transient API failures.
+        // A failed/empty socket recovery is not proof that the database has no
+        // users. Keep the initial loader visible and retry until a real snapshot
+        // arrives; never replace a temporary transport failure with "No users".
+        if (isMounted && requestId === usersRequestSequence && lastKnownUsers.length === 0 && ownerSessionToken) {
+          setLoadingUsers(true);
+          if (!retryUsersTimer) {
+            retryUsersTimer = window.setTimeout(() => {
+              retryUsersTimer = null;
+              if (isMounted) void loadRealUsers();
+            }, 5000);
+          }
+        }
       } finally {
         if (isMounted && requestId === usersRequestSequence) {
-          setLoadingUsers(false);
+          if (lastKnownUsers.length > 0 || authoritativeEmptyResponse) {
+            setLoadingUsers(false);
+          } else if (ownerSessionToken) {
+            setLoadingUsers(true);
+            if (!retryUsersTimer) {
+              retryUsersTimer = window.setTimeout(() => {
+                retryUsersTimer = null;
+                if (isMounted) void loadRealUsers();
+              }, 5000);
+            }
+          }
           if (activeUsersController === controller) activeUsersController = null;
         }
       }
@@ -1351,6 +1373,7 @@ export default function StaffPanel() {
       activeUsersController?.abort();
       activeUsersController = null;
       if (ownerUsersRefreshTimer) clearTimeout(ownerUsersRefreshTimer);
+      if (retryUsersTimer) clearTimeout(retryUsersTimer);
       socket.off('owner_users_changed', handleOwnerUsersChanged);
       socket.off('wallet_updated', handleWalletUpdated);
       unsubscribe();
