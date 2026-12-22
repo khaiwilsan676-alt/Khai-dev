@@ -712,6 +712,15 @@ fun PublicProfileScreen(
         if (myFollowIdentity.isNotBlank() && targetFollowIdentity.isNotBlank() && !followBusy) {
             val requestVersion = followStateVersion
             val isOwnProfile = myFollowIdentity == targetFollowIdentity
+            val cachedFollow = withContext(Dispatchers.IO) {
+                SocialFollowApi.cachedSnapshot(context, targetFollowIdentity)
+            }
+            if (requestVersion == followStateVersion && !followBusy) {
+                cachedFollow?.let {
+                    isFollowing = if (isOwnProfile) false else it.isFollowing
+                    if (followersCount < 0) followersCount = it.followers
+                }
+            }
             SocialFollowApi.snapshot(context, myFollowIdentity, targetFollowIdentity)?.let {
                 // A slow GET started before/during a tap must never overwrite the
                 // newer committed POST result and make Following flip back to Follow.
