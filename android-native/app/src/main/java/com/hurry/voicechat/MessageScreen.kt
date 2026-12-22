@@ -202,6 +202,22 @@ object ZyoraMessageBannerState {
     var current by mutableStateOf<ZyoraIncomingMessageBanner?>(null)
 }
 
+/**
+ * Cross-composable signal from the always-on inbox Socket.IO listener to the
+ * visible Message page. A persisted local conversation immediately invalidates
+ * the inbox snapshot without polling or tearing down the presence socket.
+ */
+object ZyoraInboxRealtimeState {
+    private val revisions = mutableStateMapOf<String, Long>()
+
+    fun revision(userId: String): Long = revisions[userId] ?: 0L
+
+    fun publish(userId: String) {
+        val key = userId.trim()
+        if (key.isNotEmpty()) revisions[key] = (revisions[key] ?: 0L) + 1L
+    }
+}
+
 // Added unreadCount to track new messages
 private data class MessagePreview(val uid: String, val name: String, val image: String, val message: String, val time: String = "", val unreadCount: Int = 0, val isInRoom: Boolean = false, val roomId: String = "", val isOnline: Boolean = false)
 
@@ -544,6 +560,7 @@ fun PrivateMessageInboxSync() {
                         .put("peerPhoto", payload.optString("senderPhoto", "")).put("lastMessage", preview)
                         .put("timestamp", timestamp).put("time", time)
                     indexDb.saveConversation("conversation_" + accountId + "_" + peerId, peerId, saved)
+                    withContext(Dispatchers.Main.immediate) { ZyoraInboxRealtimeState.publish(accountId) }
                     if (messageId.isNotBlank()) socket.emit("private_message_received", JSONObject().put("id", messageId))
                 }.onFailure { android.util.Log.e("ZyoraInboxSync", "Could not persist incoming message", it) }
             }
@@ -563,6 +580,7 @@ fun PrivateMessageInboxSync() {
                         .put("peerPhoto", payload.optString("receiverPhoto", "")).put("lastMessage", preview)
                         .put("timestamp", timestamp).put("time", time)
                     indexDb.saveConversation("conversation_" + accountId + "_" + peerId, peerId, saved)
+                    withContext(Dispatchers.Main.immediate) { ZyoraInboxRealtimeState.publish(accountId) }
                 }.onFailure { android.util.Log.e("ZyoraInboxSync", "Could not persist sent message", it) }
             }
         }
@@ -602,6 +620,7 @@ fun PrivateMessageInboxSync() {
                         .put("lastMessage", body).put("timestamp", timestamp)
                         .put("time", SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(timestamp)))
                     indexDb.saveConversation("conversation_" + accountId + "_" + peerId, peerId, saved)
+                    withContext(Dispatchers.Main.immediate) { ZyoraInboxRealtimeState.publish(accountId) }
                 }.onFailure { android.util.Log.e("ZyoraInboxSync", "Could not persist level reward message", it) }
             }
         }
@@ -633,7 +652,8 @@ fun MessageScreen(onChat: (String, String, String) -> Unit, embeddedSheet: Boole
     // Hydrate the inbox from local storage off the UI thread. Show the two
     // built-in conversations immediately while the cached rows are being read.
     var savedConversations by remember(currentUserId) { mutableStateOf<List<JSONObject>>(emptyList()) }
-    LaunchedEffect(currentUserId) {
+    val inboxRevision = ZyoraInboxRealtimeState.revision(currentUserId)
+    LaunchedEffect(currentUserId, inboxRevision) {
         savedConversations = withContext(Dispatchers.IO) {
             if (currentUserId.isNotBlank()) {
                 runCatching { indexDb.loadConversations("conversation_${currentUserId}_") }.getOrDefault(emptyList())
@@ -653,7 +673,7 @@ fun MessageScreen(onChat: (String, String, String) -> Unit, embeddedSheet: Boole
             add(MessagePreview("hurry_system_official", "Zyora System", RAW_MSG + "file_00000000a66881f8aa9e15d2fe2b9a0c.png",
                 systemSaved?.optString("lastMessage").orEmpty(), systemSaved?.optString("time").orEmpty(),
                 unreadPrefs.getInt("unread_${currentUserId}_hurry_system_official", 0)))
-            savedConversations.forEach { saved ->
+            savedConversations.sortedByDescending { it.optLong("timestamp", 0L) }.forEach { saved ->
                 val peerId = saved.optString("peerId")
                 val unread = unreadPrefs.getInt("unread_${currentUserId}_${peerId}", 0)
                 if (peerId.isNotBlank() && none { it.uid == peerId }) add(MessagePreview(peerId, saved.optString("peerName", "User"), saved.optString("peerPhoto", ""), saved.optString("lastMessage", ""), saved.optString("time", ""), unread))
