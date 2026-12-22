@@ -307,8 +307,18 @@ fun OtherSocialPages(type: String, onBack: () -> Unit, onOpenProfile: (RoomUser)
                 }
             }
             when {
-                loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    BlueDotsLoadingOverlay(modifier = Modifier.fillMaxSize(), scrim = false, compact = true)
+                loading -> androidx.compose.ui.window.Dialog(
+                    onDismissRequest = {},
+                    properties = androidx.compose.ui.window.DialogProperties(
+                        usePlatformDefaultWidth = false,
+                        decorFitsSystemWindows = false
+                    )
+                ) {
+                    BlueDotsLoadingOverlay(
+                        modifier = Modifier.fillMaxSize(),
+                        scrim = false,
+                        compact = true
+                    )
                 }
                 rows.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Column(
