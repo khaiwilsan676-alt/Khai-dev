@@ -857,8 +857,8 @@ export default function StaffPanel() {
       activeUsersController = controller;
       let authoritativeEmptyResponse = false;
       try {
-        // Keep the last rendered dashboard visible while fresh MongoDB data loads.
-        if (users.length === 0) setLoadingUsers(true);
+        // Loading is an initial-load state only. Background synchronization must
+        // never replace the visible list with a blocking loader.
         let fetchedList: UserRecord[] = [];
         let rawUsers: any[] = [];
         let createdRoomAccountIds = new Set<string>();
@@ -1229,15 +1229,50 @@ export default function StaffPanel() {
 
     loadRealUsers();
 
+    // Coalesce bursts (registration/profile changes can emit several events)
+    // into one authoritative MongoDB refresh. Never reload the list for wallet
+    // deltas: wallet_updated carries the committed + / - balances.
+    let ownerUsersRefreshTimer: ReturnType<typeof setTimeout> | null = null;
     const handleOwnerUsersChanged = () => {
-      if (isMounted) void loadRealUsers();
+      if (!isMounted || ownerUsersRefreshTimer) return;
+      ownerUsersRefreshTimer = setTimeout(() => {
+        ownerUsersRefreshTimer = null;
+        if (isMounted) void loadRealUsers();
+      }, 350);
     };
-    // Gift transfers publish this event after MongoDB commits; refresh owner gift/profile totals immediately.
-    const handleProfileGiftsUpdated = () => {
-      if (isMounted) void loadRealUsers();
+    const handleWalletUpdated = (payload: any) => {
+      if (!isMounted || !payload) return;
+      const aliases = new Set(
+        [payload.userId, ...(Array.isArray(payload.aliases) ? payload.aliases : [])]
+          .filter(Boolean).map((value: any) => String(value))
+      );
+      if (!aliases.size) return;
+      setUsers((previous) => {
+        let changed = false;
+        const next = previous.map((user: any) => {
+          const keys = [user.id, user.uid, user.hurryId, user.appLongId, user.longId, user.accountId]
+            .filter(Boolean).map((value: any) => String(value));
+          if (!keys.some((key) => aliases.has(key))) return user;
+          const updated = {
+            ...user,
+            ...(Number.isFinite(Number(payload.coins ?? payload.balance))
+              ? { coins: Number(payload.coins ?? payload.balance) } : {}),
+            ...(Number.isFinite(Number(payload.diamonds))
+              ? { diamonds: Number(payload.diamonds) } : {}),
+          };
+          changed = true;
+          return updated;
+        });
+        if (changed) {
+          lastKnownUsers = next;
+          try { sessionStorage.setItem('zyora_owner_users_cache_v1', JSON.stringify(next)); }
+          catch (error) { console.warn('Owner users cache update failed:', error); }
+        }
+        return changed ? next : previous;
+      });
     };
     socket.on('owner_users_changed', handleOwnerUsersChanged);
-    socket.on('profile_gifts_updated', handleProfileGiftsUpdated);
+    socket.on('wallet_updated', handleWalletUpdated);
 
     const unsubscribe = onAuthStateChanged(auth, (authUser) => {
       if (authUser?.email) {
@@ -1257,8 +1292,9 @@ export default function StaffPanel() {
       usersRequestSequence += 1;
       activeUsersController?.abort();
       activeUsersController = null;
+      if (ownerUsersRefreshTimer) clearTimeout(ownerUsersRefreshTimer);
       socket.off('owner_users_changed', handleOwnerUsersChanged);
-      socket.off('profile_gifts_updated', handleProfileGiftsUpdated);
+      socket.off('wallet_updated', handleWalletUpdated);
       unsubscribe();
     };
   }, [ownerSessionToken]);
