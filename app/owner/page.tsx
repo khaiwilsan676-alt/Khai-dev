@@ -867,20 +867,56 @@ export default function StaffPanel() {
           // The active backend exposes the owner user list as JSON at /api/users.
           // /api/owner/users.xml does not exist; requesting it left this screen
           // waiting on a dead route instead of loading the MongoDB user records.
-          const timeoutId = window.setTimeout(() => controller.abort(), 20000);
-          let response: Response;
+          // MongoDB HTTP read is primary. Give large user collections enough
+          // time, then recover from the authenticated Owner socket snapshot.
+          let usersPayload: any = null;
+          let httpFailure: unknown = null;
+          const timeoutId = window.setTimeout(() => controller.abort(), 60000);
           try {
-            response = await fetch(`${ROOM_API_BASE}/api/users`, {
+            const response = await fetch(`${ROOM_API_BASE}/api/users`, {
               method: 'GET',
               cache: 'no-store',
               signal: controller.signal,
               headers: { Accept: 'application/json', 'Cache-Control': 'no-cache', Authorization: `Bearer ${ownerSessionToken}` },
             });
+            if (!response.ok) throw new Error(`Owner users API failed: ${response.status}`);
+            usersPayload = await response.json();
+          } catch (error) {
+            httpFailure = error;
           } finally {
             window.clearTimeout(timeoutId);
           }
-          if (!response.ok) throw new Error(`Owner users API failed: ${response.status}`);
-          const usersPayload = await response.json();
+
+          const hasUsersArray = (payload: any) =>
+            Array.isArray(payload) ||
+            Array.isArray(payload?.users) ||
+            Array.isArray(payload?.data?.users) ||
+            Array.isArray(payload?.data) ||
+            Array.isArray(payload?.results);
+
+          if (!hasUsersArray(usersPayload)) {
+            usersPayload = await new Promise((resolve, reject) => {
+              const fallbackTimeout = window.setTimeout(
+                () => reject(httpFailure || new Error('Owner users recovery timed out')),
+                20000
+              );
+              socket.emit('owner_panel_authenticate', { token: ownerSessionToken }, (authResult: any) => {
+                if (!authResult?.ok) {
+                  window.clearTimeout(fallbackTimeout);
+                  reject(new Error('Owner socket authentication failed'));
+                  return;
+                }
+                socket.emit('owner_users_request', (snapshot: any) => {
+                  window.clearTimeout(fallbackTimeout);
+                  if (snapshot?.error || !Array.isArray(snapshot?.users)) {
+                    reject(new Error(snapshot?.error || 'Owner users recovery returned an invalid snapshot'));
+                    return;
+                  }
+                  resolve(snapshot);
+                });
+              });
+            });
+          }
           const hasUsersArray =
             Array.isArray(usersPayload) ||
             Array.isArray(usersPayload?.users) ||
