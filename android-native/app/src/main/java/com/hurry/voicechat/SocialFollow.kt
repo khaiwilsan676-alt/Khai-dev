@@ -69,6 +69,15 @@ object SocialFollowApi {
             snap
         }.getOrNull()
     }
+    fun invalidateList(context:Context,userId:String,type:String) {
+        if (userId.isBlank()) return
+        val key = "social_list:$userId:$type"
+        runCatching {
+            val db = NativeIndexDatabase(context)
+            val cached = db.loadProfile(key) ?: JSONObject().put("rows", org.json.JSONArray())
+            db.saveProfile(key, JSONObject(cached.toString()).put("updatedAt", 0L))
+        }
+    }
     fun cachedList(context:Context,userId:String,type:String):List<SocialFollowUser> {
         if(userId.isBlank()) return emptyList()
         val key="social_list:$userId:$type"
