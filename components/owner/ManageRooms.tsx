@@ -13,8 +13,29 @@ type RoomRecord = {
 
 type RoomCache = { rooms: RoomRecord[]; expiresAt: number };
 let roomsCache: RoomCache | null = null;
+let roomsRequest: Promise<RoomRecord[]> | null = null;
 const ROOM_CACHE_TTL = 20_000;
 const PAGE_SIZE = 25;
+const roomsStorageKey = (token: string) => `zyora_owner_rooms_cache_v1:${String(token || '').slice(0, 24)}`;
+const readRoomsCache = (token: string): RoomCache | null => {
+  if (roomsCache?.rooms?.length) return roomsCache;
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = sessionStorage.getItem(roomsStorageKey(token));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed?.rooms)) return null;
+    roomsCache = { rooms: parsed.rooms, expiresAt: Number(parsed.expiresAt || 0) };
+    return roomsCache;
+  } catch { return null; }
+};
+const writeRoomsCache = (token: string, rooms: RoomRecord[]) => {
+  roomsCache = { rooms, expiresAt: Date.now() + ROOM_CACHE_TTL };
+  if (typeof window !== 'undefined') {
+    try { sessionStorage.setItem(roomsStorageKey(token), JSON.stringify(roomsCache)); }
+    catch (error) { console.warn('Owner rooms cache could not be saved:', error); }
+  }
+};
 
 const textValue = (...values: unknown[]) => {
   const value = values.find((item) => item !== undefined && item !== null && String(item).trim() && String(item).trim() !== 'null');
@@ -61,12 +82,12 @@ function HelpBadge({ title }: { title: string }) {
 }
 
 export default function ManageRooms({ ownerSessionToken, initialOwnerIds, embedded = false }: { ownerSessionToken: string; initialOwnerIds?: string[]; embedded?: boolean }) {
-  const [rooms, setRooms] = useState<RoomRecord[]>(() => roomsCache?.rooms || []);
+  const [rooms, setRooms] = useState<RoomRecord[]>(() => readRoomsCache(ownerSessionToken)?.rooms || []);
   const [searchQuery, setSearchQuery] = useState('');
   const [stateFilter, setStateFilter] = useState<'all' | 'active' | 'inactive'>('all');
   const [liveFilter, setLiveFilter] = useState<'all' | 'yes' | 'no'>('all');
   const [currentPage, setCurrentPage] = useState(1);
-  const [loading, setLoading] = useState(() => !roomsCache || roomsCache.expiresAt <= Date.now());
+  const [loading, setLoading] = useState(() => !readRoomsCache(ownerSessionToken)?.rooms.length);
   const [selectedRoom, setSelectedRoom] = useState<RoomRecord | null>(null);
   const [editValues, setEditValues] = useState({ name: '', dp: '', admin: '', micMode: '15', theme: '', password: '', announcement: '' });
   const [allowMessages, setAllowMessages] = useState(true);
@@ -158,7 +179,7 @@ export default function ManageRooms({ ownerSessionToken, initialOwnerIds, embedd
       setSelectedRoom(updated);
       setRooms(current => {
         const next = current.map(room => room.roomId === updated.roomId ? updated : room);
-        roomsCache = { rooms: next, expiresAt: Date.now() + ROOM_CACHE_TTL };
+        writeRoomsCache(ownerSessionToken, next);
         return next;
       });
       setSaveMessage('Saved');
@@ -170,73 +191,113 @@ export default function ManageRooms({ ownerSessionToken, initialOwnerIds, embedd
   useEffect(() => {
     let active = true;
     if (embedded) setSelectedRoom(null);
+    const cached = readRoomsCache(ownerSessionToken);
+    if (cached?.rooms?.length) {
+      setRooms(cached.rooms);
+      setLoading(false);
+      if (embedded && initialOwnerIds?.length) {
+        const wanted = new Set(initialOwnerIds.map(value => String(value).trim()).filter(Boolean));
+        const ownedRoom = cached.rooms.find(room => wanted.has(room.ownerId) || [
+          room.raw?.ownerUid, room.raw?.ownerId, room.raw?.ownerAccountId,
+          room.raw?.createdBy, room.raw?.hostId, room.raw?.userId, room.roomId
+        ].some(value => value && wanted.has(String(value))));
+        if (ownedRoom) setSelectedRoom(ownedRoom);
+      }
+      // Fresh cache is authoritative for this short window. Do not refetch just
+      // because the user switched away from Rooms and came back.
+      if (cached.expiresAt > Date.now()) {
+        return () => { active = false; };
+      }
+    } else {
+      setLoading(true);
+    }
+
     const loadRooms = async () => {
       try {
-        const [response, usersResponse] = await Promise.all([
-          fetch(`${ROOM_API_BASE}/api/rooms?ownerPanel=true`, { cache: 'no-store', headers: { Accept: 'application/json', Authorization: `Bearer ${ownerSessionToken}` } }),
-          fetch(apiUrl('/api/users'), { cache: 'no-store', headers: { Accept: 'application/json' } }).catch(() => null)
-        ]);
-        if (!response.ok) throw new Error(`Rooms API failed: ${response.status}`);
-        const data = await response.json();
-        const rows = Array.isArray(data?.rooms) ? data.rooms : [];
-        let users: any[] = [];
-        if (usersResponse?.ok) {
-          const usersData = await usersResponse.json().catch(() => ({}));
-          users = Array.isArray(usersData?.users) ? usersData.users : [];
+        if (!roomsRequest) {
+          roomsRequest = (async () => {
+            const [response, usersResponse] = await Promise.all([
+              fetch(`${ROOM_API_BASE}/api/rooms?ownerPanel=true`, { cache: 'no-store', headers: { Accept: 'application/json', Authorization: `Bearer ${ownerSessionToken}` } }),
+              // Manage Users already keeps the canonical user snapshot in this tab's session cache.
+              // Reuse it for room-owner labels rather than downloading the whole users list again.
+              Promise.resolve().then(async () => {
+                try {
+                  const raw = sessionStorage.getItem('zyora_owner_users_cache_v1');
+                  const parsed = raw ? JSON.parse(raw) : [];
+                  if (Array.isArray(parsed) && parsed.length) return { ok: true, json: async () => ({ users: parsed }) };
+                } catch {}
+                return fetch(apiUrl('/api/users'), { cache: 'no-store', headers: { Accept: 'application/json' } }).catch(() => null);
+              })
+            ]);
+            if (!response.ok) throw new Error(`Rooms API failed: ${response.status}`);
+            const data = await response.json();
+            const rows = Array.isArray(data?.rooms) ? data.rooms : [];
+            let users: any[] = [];
+            if (usersResponse?.ok) {
+              const usersData = await usersResponse.json().catch(() => ({}));
+              users = Array.isArray(usersData?.users) ? usersData.users : [];
+            }
+            const identityValues = (source: any) => [
+              source?.uid, source?.firebaseUid, source?.firebaseUID, source?.userId,
+              source?.id, source?._id, source?.appLongId, source?.accountId,
+              source?.accountNumber, source?.displayAccountNumber, source?.displayUserNumber,
+              source?.publicUserId, source?.hurryId, source?.zyoraId,
+              source?.['Account ID'], source?.['Account Number']
+            ].map(value => textValue(value)).filter(Boolean);
+            const ownerImageOf = (source: any) => textValue(
+              source?.image, source?.dp, source?.photo, source?.photoURL, source?.photoUrl,
+              source?.avatar, source?.avatarUrl, source?.profileImage, source?.profileImageUrl,
+              source?.profile_image, source?.imageUrl, source?.picture,
+              source?.profile?.image, source?.profile?.avatar, source?.profile?.photo,
+              source?.userData?.image, source?.userData?.avatar
+            );
+            return rows.map((room: any, index: number) => {
+              const ownerId = textValue(
+                room.ownerUid, room.ownerId, room.ownerAccountId, room.owner?.uid,
+                room.owner?.id, room.owner?.accountId, room.roomOwner?.uid,
+                room.roomOwner?.id, room.roomOwner?.accountId, room.roomAdmin,
+                room['Room Admin']
+              );
+              const owner = users.find(user => ownerId && identityValues(user).includes(ownerId));
+              return {
+                id: textValue(room._id, room.id, room.accountId, room.roomId, index + 1),
+                name: textValue(room.name, room.roomName, room['Room Name']) || 'Room',
+                dp: textValue(room.dp, room.image, room.roomDp, room['Room dp']),
+                roomId: textValue(room.roomId, room.accountId, room.id, room['Room Admin']) || '—',
+                ownerId: ownerId || '—',
+                ownerName: textValue(room.ownerName, room.roomOwnerName, room.owner?.name, room.owner?.displayName, room.roomOwner?.name, owner?.name, owner?.displayName, owner?.userName) || '—',
+                ownerImage: textValue(room.ownerImage, room.owner?.image, room.owner?.avatar, room.roomOwner?.image, ownerImageOf(owner)),
+                raw: room
+              } as RoomRecord;
+            });
+          })();
         }
-        const identityValues = (source: any) => [
-          source?.uid, source?.firebaseUid, source?.firebaseUID, source?.userId,
-          source?.id, source?._id, source?.appLongId, source?.accountId,
-          source?.accountNumber, source?.displayAccountNumber, source?.displayUserNumber,
-          source?.publicUserId, source?.hurryId, source?.zyoraId,
-          source?.['Account ID'], source?.['Account Number']
-        ].map(value => textValue(value)).filter(Boolean);
-        const ownerImageOf = (source: any) => textValue(
-          source?.image, source?.dp, source?.photo, source?.photoURL, source?.photoUrl,
-          source?.avatar, source?.avatarUrl, source?.profileImage, source?.profileImageUrl,
-          source?.profile_image, source?.imageUrl, source?.picture,
-          source?.profile?.image, source?.profile?.avatar, source?.profile?.photo,
-          source?.userData?.image, source?.userData?.avatar
-        );
-        const mapped: RoomRecord[] = rows.map((room: any, index: number) => {
-          const ownerId = textValue(
-            room.ownerUid, room.ownerId, room.ownerAccountId, room.owner?.uid,
-            room.owner?.id, room.owner?.accountId, room.roomOwner?.uid,
-            room.roomOwner?.id, room.roomOwner?.accountId, room.roomAdmin,
-            room['Room Admin']
-          );
-          const owner = users.find(user => ownerId && identityValues(user).includes(ownerId));
-          return {
-            id: textValue(room._id, room.id, room.accountId, room.roomId, index + 1),
-            name: textValue(room.name, room.roomName, room['Room Name']) || 'Room',
-            dp: textValue(room.dp, room.image, room.roomDp, room['Room dp']),
-            roomId: textValue(room.roomId, room.accountId, room.id, room['Room Admin']) || '—',
-            ownerId: ownerId || '—',
-            ownerName: textValue(room.ownerName, room.roomOwnerName, room.owner?.name, room.owner?.displayName, room.roomOwner?.name, owner?.name, owner?.displayName, owner?.userName) || '—',
-            ownerImage: textValue(room.ownerImage, room.owner?.image, room.owner?.avatar, room.roomOwner?.image, ownerImageOf(owner)),
-            raw: room
-          };
-        });
-        roomsCache = { rooms: mapped, expiresAt: Date.now() + ROOM_CACHE_TTL };
+        const mapped = await roomsRequest;
+        writeRoomsCache(ownerSessionToken, mapped);
         if (active) {
           setRooms(mapped);
           if (embedded && initialOwnerIds?.length) {
             const wanted = new Set(initialOwnerIds.map(value => String(value).trim()).filter(Boolean));
-            const ownedRoom = mapped.find(room => wanted.has(room.ownerId) || [room.raw?.ownerUid, room.raw?.ownerId, room.raw?.ownerAccountId, room.raw?.createdBy, room.raw?.hostId, room.raw?.userId, room.roomId].some(value => value && wanted.has(String(value))));
+            const ownedRoom = mapped.find(room => wanted.has(room.ownerId) || [
+              room.raw?.ownerUid, room.raw?.ownerId, room.raw?.ownerAccountId,
+              room.raw?.createdBy, room.raw?.hostId, room.raw?.userId, room.roomId
+            ].some(value => value && wanted.has(String(value))));
             if (ownedRoom) setSelectedRoom(ownedRoom);
           }
         }
       } catch (error) {
         console.error('Owner Manage Rooms load failed:', error);
-        if (active) setRooms([]);
+        // Keep the last good snapshot on transient failures; never blank a loaded list.
+        if (active && !cached?.rooms?.length) setRooms([]);
       } finally {
         if (active) setLoading(false);
       }
     };
     void loadRooms();
     return () => { active = false; };
-  }, [embedded, initialOwnerIds?.join('|')]);
+  }, [ownerSessionToken, embedded, initialOwnerIds?.join('|')]);
 
+  useEffect(() => () => { roomsRequest = null; }, []);
   const filteredRooms = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
     return rooms.filter((room) => {
