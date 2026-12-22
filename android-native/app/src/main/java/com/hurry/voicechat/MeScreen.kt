@@ -112,9 +112,14 @@ fun MeScreen(onOpen: (String) -> Unit = {}, onPublicProfile: (RoomProfileUser) -
     // Never read the on-device profile database during composition: disk I/O here
     // blocks the main thread on every first Me-tab composition.
     var cachedProfile by remember(uid) { mutableStateOf<JSONObject?>(null) }
+    var meProfileReady by remember(uid) { mutableStateOf(false) }
     LaunchedEffect(uid) {
-        cachedProfile = withContext(Dispatchers.IO) {
-            runCatching { NativeIndexDatabase(context).loadProfile(uid) }.getOrNull()
+        try {
+            cachedProfile = withContext(Dispatchers.IO) {
+                runCatching { NativeIndexDatabase(context).loadProfile(uid) }.getOrNull()
+            }
+        } finally {
+            meProfileReady = true
         }
     }
     var name by remember(uid, email, cachedProfile) {
@@ -122,7 +127,7 @@ fun MeScreen(onOpen: (String) -> Unit = {}, onPublicProfile: (RoomProfileUser) -
             cachedProfile?.optString("name")?.takeIf { it.isNotBlank() && it != "null" && it.lowercase() !in listOf("guest","user","null","undefined") }
                 ?: prefs.getString("name", "")?.takeIf { it.isNotBlank() && it.lowercase() !in listOf("guest","user","null","undefined") }
                 ?: email.substringBefore("@").takeIf { it.isNotBlank() }
-                ?: "Zyora User"
+                ?: ""
         )
     }
     var photo by remember(uid, cachedProfile) {
@@ -446,12 +451,16 @@ fun MeScreen(onOpen: (String) -> Unit = {}, onPublicProfile: (RoomProfileUser) -
                                 followers = fansCount
                             ))
                         }, contentAlignment = Alignment.Center) {
-                            FallbackAsyncImage(
-                                displayPhoto.ifBlank { ZYORA_DEFAULT_AVATAR_URL },
-                                name,
-                                Modifier.fillMaxSize().clip(CircleShape),
-                                contentScale = ContentScale.Crop
-                            )
+                            if (displayPhoto.isNotBlank()) {
+                                FallbackAsyncImage(
+                                    displayPhoto,
+                                    name,
+                                    Modifier.fillMaxSize().clip(CircleShape),
+                                    contentScale = ContentScale.Crop
+                                )
+                            } else {
+                                Box(Modifier.fillMaxSize().clip(CircleShape))
+                            }
                             NativeAvatarFrameOverlay(
                                 userId = prefs.getString("accountId", uid).orEmpty().ifBlank { uid },
                                 modifier = Modifier.size(84.dp).offset(y = (-3).dp),
@@ -468,7 +477,7 @@ fun MeScreen(onOpen: (String) -> Unit = {}, onPublicProfile: (RoomProfileUser) -
                         }
                         Spacer(Modifier.width(16.dp))
                         Column {
-                            Text(name, fontSize = 24.sp, fontWeight = FontWeight.Normal, color = Color(0xFF111827))
+                            if (name.isNotBlank()) Text(name, fontSize = 24.sp, fontWeight = FontWeight.Normal, color = Color(0xFF111827))
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(5.dp)
@@ -772,7 +781,7 @@ internal fun nativeMeAccountNumber(uid: String): String {
     return (10000000L + kotlin.math.abs(uid.hashCode().toLong()) % 90000000L).toString()
 }
 
-    if (!followCountsReady) {
+    if (!followCountsReady || !meProfileReady) {
         androidx.compose.ui.window.Dialog(
             onDismissRequest = {},
             properties = androidx.compose.ui.window.DialogProperties(
