@@ -840,11 +840,22 @@ export default function StaffPanel() {
 
   useEffect(() => {
     let isMounted = true;
+    let usersRequestSequence = 0;
+    let activeUsersController: AbortController | null = null;
+    let lastKnownUsers: UserRecord[] = users;
 
     const loadRealUsers = async () => {
       // Keep the last known MongoDB-backed list while the saved owner session is being restored.
       // An initially empty token is a temporary auth-hydration state, not an empty user database.
       if (!ownerSessionToken) { setLoadingUsers(false); return; }
+
+      // Only the newest refresh may publish state. Socket events can arrive in bursts;
+      // aborting the previous read prevents a slow, older response replacing newer data.
+      const requestId = ++usersRequestSequence;
+      activeUsersController?.abort();
+      const controller = new AbortController();
+      activeUsersController = controller;
+      let authoritativeEmptyResponse = false;
       try {
         // Keep the last rendered dashboard visible while fresh MongoDB data loads.
         if (users.length === 0) setLoadingUsers(true);
@@ -856,7 +867,6 @@ export default function StaffPanel() {
           // The active backend exposes the owner user list as JSON at /api/users.
           // /api/owner/users.xml does not exist; requesting it left this screen
           // waiting on a dead route instead of loading the MongoDB user records.
-          const controller = new AbortController();
           const timeoutId = window.setTimeout(() => controller.abort(), 20000);
           let response: Response;
           try {
@@ -871,11 +881,33 @@ export default function StaffPanel() {
           }
           if (!response.ok) throw new Error(`Owner users API failed: ${response.status}`);
           const usersPayload = await response.json();
+          const hasUsersArray =
+            Array.isArray(usersPayload) ||
+            Array.isArray(usersPayload?.users) ||
+            Array.isArray(usersPayload?.data?.users) ||
+            Array.isArray(usersPayload?.data) ||
+            Array.isArray(usersPayload?.results);
+          if (!hasUsersArray) {
+            throw new Error('Owner users API returned an invalid or incomplete response');
+          }
           rawUsers = Array.isArray(usersPayload) ? usersPayload :
             Array.isArray(usersPayload?.users) ? usersPayload.users :
             Array.isArray(usersPayload?.data?.users) ? usersPayload.data.users :
             Array.isArray(usersPayload?.data) ? usersPayload.data :
             Array.isArray(usersPayload?.results) ? usersPayload.results : [];
+
+          const declaredTotal = Number(usersPayload?.total);
+          if (Number.isFinite(declaredTotal) && declaredTotal >= 0 && declaredTotal !== rawUsers.length) {
+            throw new Error('Owner users API returned an incomplete user list');
+          }
+          authoritativeEmptyResponse =
+            Array.isArray(usersPayload?.users) &&
+            declaredTotal === 0 &&
+            usersPayload?.serverTime != null;
+          if (rawUsers.length === 0 && lastKnownUsers.length > 0 && !authoritativeEmptyResponse) {
+            throw new Error('Owner users API returned an unconfirmed empty list; preserving last known users');
+          }
+
           fetchedList = rawUsers.map((u: any, index: number) => ({
             id: String(u._id || u.id || u.uid || index + 1),
             name: String(u.name || u.displayName || u.userName || 'User'),
@@ -957,13 +989,17 @@ export default function StaffPanel() {
               : 0,
           }));
         } catch (err) {
-          console.warn('Socket.IO owner users load failed; trying HTTP users API:', err);
+          // A failed HTTP read is not an empty database. Let the outer handler
+          // preserve the last known list instead of publishing fetchedList=[].
+          console.warn('Owner users API refresh failed; preserving last known users:', err);
+          throw err;
         }
 
         try {
           const roomsResponse = await fetch(apiUrl('/api/rooms'), {
             method: 'GET',
             cache: 'no-store',
+            signal: controller.signal,
             headers: { Accept: 'application/json' },
           });
           if (roomsResponse.ok) {
@@ -1161,9 +1197,16 @@ export default function StaffPanel() {
           };
         }
 
-        if (isMounted) {
+        if (isMounted && requestId === usersRequestSequence && !controller.signal.aborted) {
+          // An older refresh must never overwrite a newer result. A valid explicit
+          // backend snapshot with total=0 is the only response allowed to clear a
+          // previously populated list; transport/shape/partial failures preserve it.
+          if (fetchedList.length === 0 && lastKnownUsers.length > 0 && !authoritativeEmptyResponse) {
+            throw new Error('Refusing to replace cached users with an unconfirmed empty response');
+          }
           // Render the complete list in one update; never clear the dashboard
           // or reveal users in artificial delayed batches.
+          lastKnownUsers = fetchedList;
           setUsers(fetchedList);
           try {
             sessionStorage.setItem('zyora_owner_users_cache_v1', JSON.stringify(fetchedList));
@@ -1172,11 +1215,14 @@ export default function StaffPanel() {
           }
         }
       } catch (error) {
-        console.error('Error loading users:', error);
+        if (requestId === usersRequestSequence && isMounted && (error as any)?.name !== 'AbortError') {
+          console.error('Error loading users:', error);
+        }
         // Keep cached/previously rendered users on transient API failures.
       } finally {
-        if (isMounted) {
+        if (isMounted && requestId === usersRequestSequence) {
           setLoadingUsers(false);
+          if (activeUsersController === controller) activeUsersController = null;
         }
       }
     };
@@ -1208,6 +1254,9 @@ export default function StaffPanel() {
 
     return () => {
       isMounted = false;
+      usersRequestSequence += 1;
+      activeUsersController?.abort();
+      activeUsersController = null;
       socket.off('owner_users_changed', handleOwnerUsersChanged);
       socket.off('profile_gifts_updated', handleProfileGiftsUpdated);
       unsubscribe();
