@@ -1847,7 +1847,12 @@ private fun legacyGoogleBackendSignIn(context: android.content.Context, data: an
         60,
         java.util.concurrent.TimeUnit.SECONDS
     ).token ?: throw IllegalStateException("Could not obtain Firebase sign-in token.")
-    return postAuthJson("/api/auth/firebase", JSONObject().put("idToken", firebaseToken))
+    return postAuthJson(
+        "/api/auth/firebase",
+        JSONObject()
+            .put("idToken", firebaseToken)
+            .put("deviceId", Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID).orEmpty())
+    )
 }
 
 private fun backendEmailAuth(context: android.content.Context, email: String, password: String, create: Boolean): JSONObject {
@@ -1860,7 +1865,12 @@ private fun backendEmailAuth(context: android.content.Context, email: String, pa
     val firebaseUser = result.user ?: throw IllegalStateException("Firebase did not return an account.")
     val token = Tasks.await(firebaseUser.getIdToken(false), 60, java.util.concurrent.TimeUnit.SECONDS).token
         ?: throw IllegalStateException("Could not obtain Firebase sign-in token.")
-    return postAuthJson("/api/auth/firebase", JSONObject().put("idToken", token))
+    return postAuthJson(
+        "/api/auth/firebase",
+        JSONObject()
+            .put("idToken", token)
+            .put("deviceId", Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID).orEmpty())
+    )
 }
 
 private fun postAuthJson(path: String, payload: JSONObject): JSONObject {
@@ -2020,7 +2030,7 @@ private fun syncHurryUser(
     val accountId = specialAccounts[uid] ?: serverAccountId.ifBlank { existingAccount.ifBlank { generatedAccountId } }
     // Official support accounts already have permanent profile identities and
     // must never be routed through first-time profile setup after a login retry.
-    val isOfficialSupportAccount = accountId == "1002" || accountId == "1003"
+    val isOfficialSupportAccount = accountId in setOf("1000", "1001", "1002", "1003")
     val emailName = email.substringBefore("@").ifBlank { "User" }
     val name = officialNames[uid] ?: existingProfile.optString("name").ifBlank {
         existingProfile.optString("Name").ifBlank { user.optString("displayName").ifBlank { emailName } }
@@ -2082,6 +2092,10 @@ private fun syncHurryUser(
     }
 
     val authPrefs = context.getSharedPreferences("hurry_auth", android.content.Context.MODE_PRIVATE)
+    val deviceSessionToken = user.optString("deviceSessionToken").trim()
+    if (deviceSessionToken.isNotBlank()) {
+        authPrefs.edit().putString("deviceSessionToken", deviceSessionToken).apply()
+    }
     val existingName = sequenceOf("name", "Name", "displayName", "userName")
         .map { existingProfile.optString(it, "").trim() }
         .firstOrNull { it.isNotBlank() && it != "null" && !it.equals("User", ignoreCase = true) }
