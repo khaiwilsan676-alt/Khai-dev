@@ -416,8 +416,16 @@ private fun WalletNativePage(onBack: () -> Unit, initialTab: Int, onChat: (Strin
             val updatedBalance = payload.optLong("balance", -1L)
             val eventAt = payload.optLong("updatedAt", System.currentTimeMillis())
             if (eventUserId in setOf(walletUserId, walletAccountId) && updatedBalance >= 0L && eventAt >= lastWalletEventAt) {
-                val transactionId = payload.optString("transactionId")
-                if (transactionId.isNotBlank()) NativeWalletPending.acknowledge(context, walletUserId, transactionId)
+                val transactionIds = payload.optJSONArray("transactionIds")
+                if (transactionIds != null) {
+                    for (index in 0 until transactionIds.length()) {
+                        transactionIds.optString(index).takeIf { it.isNotBlank() }
+                            ?.let { NativeWalletPending.acknowledge(context, walletUserId, it) }
+                    }
+                } else {
+                    payload.optString("transactionId").takeIf { it.isNotBlank() }
+                        ?.let { NativeWalletPending.acknowledge(context, walletUserId, it) }
+                }
                 val visibleBalance = (updatedBalance + NativeWalletPending.delta(context, walletUserId)).coerceAtLeast(0L)
                 lastWalletEventAt = eventAt
                 walletEventGeneration += 1

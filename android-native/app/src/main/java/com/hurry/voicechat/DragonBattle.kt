@@ -1822,9 +1822,12 @@ private fun DragonBattleMainOverlay(
                 // Keep the pending deltas projected over the newest server snapshot.
                 balance = (updatedBalance + walletPendingDelta).coerceAtLeast(0L)
                 walletReady = true
+                val syncedAt = payload.optLong("updatedAt", System.currentTimeMillis())
                 walletCachePrefs.edit()
                     .putLong("balance_$dragonWalletUserId", balance)
-                    .putLong("last_sync_$dragonWalletUserId", System.currentTimeMillis())
+                    .putLong("last_sync_$dragonWalletUserId", syncedAt)
+                    .putLong("balance_$dragonAccountId", balance)
+                    .putLong("last_sync_$dragonAccountId", syncedAt)
                     .apply()
             }
         }
