@@ -37,7 +37,7 @@ data class ActiveUserNative(val accountId:String,val name:String,val image:Strin
 
 // Persist resolved countries locally with no expiry so reopening the sheet or
 // restarting the app does not trigger the same profile lookup again.
-private object ActiveUsersCountryCache {
+internal object ActiveUsersCountryCache {
  private const val PREFS = "active_users_country_cache"
  private const val EMPTY_COUNTRY = "__zyora_country_not_available__"
  private const val EMPTY_COUNTRY_TTL_MS = 6L * 60L * 60L * 1000L
