@@ -842,7 +842,7 @@ export default function StaffPanel() {
     let isMounted = true;
     let usersRequestSequence = 0;
     let activeUsersController: AbortController | null = null;
-    let retryUsersTimer: ReturnType<typeof window.setTimeout> | null = null;
+    let retryUsersTimer: ReturnType<typeof setTimeout> | null = null;
     let lastKnownUsers: UserRecord[] = users;
 
     const loadRealUsers = async () => {
@@ -1271,7 +1271,7 @@ export default function StaffPanel() {
         if (isMounted && requestId === usersRequestSequence && lastKnownUsers.length === 0 && ownerSessionToken) {
           setLoadingUsers(true);
           if (!retryUsersTimer) {
-            retryUsersTimer = window.setTimeout(() => {
+            retryUsersTimer = setTimeout(() => {
               retryUsersTimer = null;
               if (isMounted) void loadRealUsers();
             }, 5000);
@@ -1284,7 +1284,7 @@ export default function StaffPanel() {
           } else if (ownerSessionToken) {
             setLoadingUsers(true);
             if (!retryUsersTimer) {
-              retryUsersTimer = window.setTimeout(() => {
+              retryUsersTimer = setTimeout(() => {
                 retryUsersTimer = null;
                 if (isMounted) void loadRealUsers();
               }, 5000);
@@ -1300,7 +1300,7 @@ export default function StaffPanel() {
     // Coalesce bursts (registration/profile changes can emit several events)
     // into one authoritative MongoDB refresh. Never reload the list for wallet
     // deltas: wallet_updated carries the committed + / - balances.
-    let ownerUsersRefreshTimer: ReturnType<typeof window.setTimeout> | null = null;
+    let ownerUsersRefreshTimer: ReturnType<typeof setTimeout> | null = null;
     const handleOwnerUsersChanged = () => {
       if (!isMounted || ownerUsersRefreshTimer) return;
       ownerUsersRefreshTimer = setTimeout(() => {
