@@ -170,10 +170,14 @@ fun RoomCupSheet(roomId:String,userId:String,userName:String,userImage:String,on
         }
     }
 
-    LaunchedEffect(roomId) {
-        while (true) {
-            kotlinx.coroutines.delay(20_000L)
-            refreshTick++
+    LaunchedEffect(roomId, selectedOnline) {
+        // Contribution refreshes are not needed while the Online Users tab is
+        // visible; that tab is driven by the room-presence socket snapshot.
+        if (!selectedOnline) {
+            while (true) {
+                kotlinx.coroutines.delay(20_000L)
+                refreshTick++
+            }
         }
     }
     
@@ -182,10 +186,10 @@ fun RoomCupSheet(roomId:String,userId:String,userName:String,userImage:String,on
     
     // One authoritative fetch on entry/period change; subsequent contribution
     // changes are applied directly from the server's Socket.IO payload.
-    DisposableEffect(roomSocket, roomId, period, userId) {
+    DisposableEffect(roomSocket, roomId, period, userId, selectedOnline) {
         val listener = Emitter.Listener { args ->
             val payload = args.firstOrNull() as? JSONObject ?: return@Listener
-            if (payload.optString("roomId") != roomId) return@Listener
+            if (selectedOnline || payload.optString("roomId") != roomId) return@Listener
             val senderId = payload.optString("senderId").trim()
             val amount = payload.optLong("amount", 0L).coerceAtLeast(0L)
             // Current server events are invalidation notices (roomId + transferId).
@@ -230,7 +234,7 @@ fun RoomCupSheet(roomId:String,userId:String,userName:String,userImage:String,on
                 .take(100).mapIndexed { index, entry -> entry.copy(rank = index + 1) }
             if (userId in aliases || mine?.id?.let { it in aliases } == true) mine = updated
         }
-        val reconnectListener = Emitter.Listener { refreshTick++ }
+        val reconnectListener = Emitter.Listener { if (!selectedOnline) refreshTick++ }
         roomSocket?.on("room_cup_updated", listener)
         roomSocket?.on("connect", reconnectListener)
         onDispose {
@@ -239,7 +243,8 @@ fun RoomCupSheet(roomId:String,userId:String,userName:String,userImage:String,on
         }
     }
     
-    LaunchedEffect(roomId,period,refreshTick) {
+    LaunchedEffect(roomId,period,refreshTick,selectedOnline) {
+        if (selectedOnline) return@LaunchedEffect
         val data=withContext(Dispatchers.IO) { runCatching {
             // The contribution API is MongoDB-backed and returns canonical sender
             // profiles/levels. Do not let a stale XML snapshot replace this result.
