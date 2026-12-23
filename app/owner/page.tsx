@@ -862,7 +862,7 @@ export default function StaffPanel() {
             // Fetch five records per request, then append the next page. This
             // keeps each response small while still loading every registered user.
             while (offset < total) {
-              const response = await fetch(`${ROOM_API_BASE}/api/users?limit=5&offset=${offset}`, {
+              const response = await fetch(`${ROOM_API_BASE}/api/owner/users?limit=5&offset=${offset}`, {
                 method: 'GET',
                 cache: 'no-store',
                 signal: controller.signal,
@@ -872,7 +872,10 @@ export default function StaffPanel() {
               const usersPayload = await response.json();
               const pageUsers = Array.isArray(usersPayload?.users) ? usersPayload.users : [];
               if (offset === 0) total = Number.isFinite(Number(usersPayload?.total)) ? Number(usersPayload.total) : pageUsers.length;
-              if (pageUsers.length === 0) break;
+              if (pageUsers.length === 0) {
+                if (offset < total) throw new Error(`Owner users API returned an empty page at offset ${offset} while reporting ${total} total users.`);
+                break;
+              }
               rawUsers.push(...pageUsers);
               offset += pageUsers.length;
               if (usersPayload?.hasMore === false) break;
