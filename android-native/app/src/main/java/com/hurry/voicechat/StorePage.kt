@@ -40,6 +40,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
@@ -1675,6 +1676,97 @@ fun NativeOwnedVehicleShowcase(userId: String, onDataLoaded: ((Boolean) -> Unit)
     }
 }
 
+@Composable
+private fun SelectedStoreTabBackground(modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val strokeWidth = 1.6.dp.toPx()
+        val inset = strokeWidth / 2f
+        val l = inset
+        val t = inset
+        val r = size.width - inset
+        val b = size.height - inset
+        val w = (r - l).coerceAtLeast(1f)
+        val h = (b - t).coerceAtLeast(1f)
+        val cr = 10.dp.toPx().coerceAtMost(min(w, h) * 0.28f)
+        val k = cr * 0.55228475f
+        val cx = (l + r) / 2f
+        val maxPw = ((w / 2f) - cr - 2.dp.toPx()).coerceAtLeast(4.dp.toPx())
+        val pw = (w * 0.19f).coerceIn(8.dp.toPx().coerceAtMost(maxPw), 14.dp.toPx().coerceAtMost(maxPw))
+        val pd = 6.dp.toPx()
+
+        val tabPath = Path().apply {
+            moveTo(l + cr, t)
+            lineTo(r - cr, t)
+            cubicTo(r - cr + k, t, r, t + cr - k, r, t + cr)
+            lineTo(r, b - cr)
+            cubicTo(r, b - cr + k, r - cr + k, b, r - cr, b)
+            lineTo(cx + pw, b)
+            cubicTo(
+                cx + pw * 0.42f, b,
+                cx + pw * 0.20f, b + pd * 0.82f,
+                cx, b + pd
+            )
+            cubicTo(
+                cx - pw * 0.20f, b + pd * 0.82f,
+                cx - pw * 0.42f, b,
+                cx - pw, b
+            )
+            lineTo(l + cr, b)
+            cubicTo(l + cr - k, b, l, b - cr + k, l, b - cr)
+            lineTo(l, t + cr)
+            cubicTo(l, t + cr - k, l + cr - k, t, l + cr, t)
+            close()
+        }
+
+        // Soft outer blue glow around border
+        drawPath(
+            path = tabPath,
+            color = Color(0xFF60A5FA).copy(alpha = 0.28f),
+            style = Stroke(width = strokeWidth * 2.2f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        )
+
+        // Rich deep blue body fill (same depth as reference image, in blue)
+        drawPath(
+            path = tabPath,
+            brush = Brush.verticalGradient(
+                0.00f to Color(0xFF1D4ED8),
+                0.48f to Color(0xFF133487),
+                1.00f to Color(0xFF091D4D),
+                startY = t,
+                endY = b + pd
+            )
+        )
+
+        // Subtle inner glossy highlight glow behind icon
+        drawPath(
+            path = tabPath,
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    Color(0xFF60A5FA).copy(alpha = 0.24f),
+                    Color.Transparent
+                ),
+                center = Offset(cx, t + h * 0.26f),
+                radius = w * 0.90f
+            )
+        )
+
+        // Crisp luminous metallic white-to-blue border including bottom pointer
+        drawPath(
+            path = tabPath,
+            brush = Brush.linearGradient(
+                0.00f to Color(0xFFFFFFFF),
+                0.28f to Color(0xFFDBEAFE),
+                0.56f to Color(0xFF60A5FA),
+                0.82f to Color(0xFF93C5FD),
+                1.00f to Color(0xFFE0F2FE),
+                start = Offset(l, t),
+                end = Offset(r, b + pd)
+            ),
+            style = Stroke(width = strokeWidth, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        )
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StorePage(onBack: () -> Unit = {}, initialView: String = "store", userId: String = "", isActive: Boolean = true) {
@@ -1970,18 +2062,24 @@ fun StorePage(onBack: () -> Unit = {}, initialView: String = "store", userId: St
                         StoreAssetBase + tab.icon
                     }
                     Box(
-                        Modifier.weight(1f).height(80.dp).clip(RoundedCornerShape(6.dp))
-                            .background(if (active) Color.Transparent else Color(0x33FFFFFF))
-                            .clickable { activeTab = tab.id },
+                        Modifier.weight(1f).height(80.dp)
+                            .then(
+                                if (active) {
+                                    Modifier.clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null
+                                    ) { activeTab = tab.id }
+                                } else {
+                                    Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(Color(0x33FFFFFF))
+                                        .clickable { activeTab = tab.id }
+                                }
+                            ),
                         contentAlignment = Alignment.Center
                     ) {
                         if (active) {
-                            AsyncImage(
-                                model = StoreAssetBase + "IMG_20260913_090226.png",
-                                contentDescription = null,
-                                modifier = Modifier.fillMaxSize(),
-                                contentScale = ContentScale.FillBounds
-                            )
+                            SelectedStoreTabBackground(modifier = Modifier.fillMaxSize())
                         }
                         Column(
                             Modifier.fillMaxSize().padding(top = 4.dp),
