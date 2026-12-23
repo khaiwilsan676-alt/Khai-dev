@@ -14,8 +14,6 @@ type RechargeRow = {
   rupees: number;
   coins: number;
   currentBalance: number;
-  /** Historical MongoDB snapshot captured before this recharge was credited. */
-  preRechargeBalance?: number | null;
   orderCoins: number;
   totalCoins: number;
   createdAt: number;
@@ -32,29 +30,13 @@ type RechargeDetail = {
 
 const number = (value: unknown) => Math.max(0, Number(value) || 0);
 const format = (value: unknown) => number(value).toLocaleString('en-IN');
-const rechargeCacheKey = (token: string) => `zyora_owner_recharges_v1:${token.slice(0, 24)}`;
-const rechargeInFlight = new Map<string, Promise<RechargeRow[]>>();
-
 const dateTime = (value: number) => value
   ? new Date(value).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })
   : '—';
 
 export default function UserRechargeTab({ ownerSessionToken }: { ownerSessionToken: string }) {
-  const [records, setRecords] = useState<RechargeRow[]>(() => {
-    if (typeof window === 'undefined' || !ownerSessionToken) return [];
-    try {
-      const cached = sessionStorage.getItem(rechargeCacheKey(ownerSessionToken));
-      const parsed = cached ? JSON.parse(cached) : null;
-      return Array.isArray(parsed) ? parsed : [];
-    } catch { return []; }
-  });
-  const [loading, setLoading] = useState(() => {
-    if (typeof window === 'undefined' || !ownerSessionToken) return true;
-    try {
-      const cached = sessionStorage.getItem(rechargeCacheKey(ownerSessionToken));
-      return !Array.isArray(cached ? JSON.parse(cached) : null);
-    } catch { return true; }
-  });
+  const [records, setRecords] = useState<RechargeRow[]>([]);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<RechargeRow | null>(null);
@@ -62,29 +44,10 @@ export default function UserRechargeTab({ ownerSessionToken }: { ownerSessionTok
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState('');
 
-  const loadRecords = useCallback(async (force = false) => {
-    const key = rechargeCacheKey(ownerSessionToken);
-    if (!force && typeof window !== 'undefined') {
-      try {
-        const cached = sessionStorage.getItem(key);
-        const parsed = cached ? JSON.parse(cached) : null;
-        if (Array.isArray(parsed)) {
-          setRecords(parsed);
-          setLoading(false);
-          setError('');
-          return;
-        }
-      } catch { /* Ignore a malformed/old cache and recover from MongoDB. */ }
-    }
-    if (rechargeInFlight.has(key)) {
-      setLoading(records.length === 0);
-      try { setRecords(await rechargeInFlight.get(key)!); } catch { /* original request reports the error */ }
-      finally { setLoading(false); }
-      return;
-    }
-    setLoading(records.length === 0);
+  const loadRecords = useCallback(async () => {
+    setLoading(true);
     setError('');
-    const request = (async () => {
+    try {
       const response = await fetch(apiUrl('/api/owner/recharges/list'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
@@ -93,18 +56,13 @@ export default function UserRechargeTab({ ownerSessionToken }: { ownerSessionTok
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data?.error || 'Could not load recharge records.');
-      const next = Array.isArray(data.records) ? data.records : [];
-      try { sessionStorage.setItem(key, JSON.stringify(next)); } catch { /* Storage is optional. */ }
-      return next;
-    })();
-    rechargeInFlight.set(key, request);
-    try { setRecords(await request); }
-    catch (err: any) { setError(err?.message || 'Could not load recharge records.'); }
-    finally {
-      if (rechargeInFlight.get(key) === request) rechargeInFlight.delete(key);
+      setRecords(Array.isArray(data.records) ? data.records : []);
+    } catch (err: any) {
+      setError(err?.message || 'Could not load recharge records.');
+    } finally {
       setLoading(false);
     }
-  }, [ownerSessionToken, records.length]);
+  }, [ownerSessionToken]);
 
   useEffect(() => { void loadRecords(); }, [loadRecords]);
 
@@ -146,7 +104,7 @@ export default function UserRechargeTab({ ownerSessionToken }: { ownerSessionTok
             <h1 className="text-xl font-extrabold text-slate-900">User Recharge</h1>
             <p className="mt-1 text-xs text-slate-500">Verified Google Play recharge receipts from MongoDB.</p>
           </div>
-          <button type="button" onClick={() => void loadRecords(true)} disabled={loading}
+          <button type="button" onClick={() => void loadRecords()} disabled={loading}
             className="inline-flex h-9 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-xs font-bold text-slate-700 shadow-sm hover:bg-slate-50 disabled:opacity-60">
             <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} /> Refresh
           </button>
@@ -177,7 +135,6 @@ export default function UserRechargeTab({ ownerSessionToken }: { ownerSessionTok
                     <th className="px-3 py-3 font-bold">Rupees ₹</th>
                     <th className="px-3 py-3 font-bold">Coins</th>
                     <th className="px-3 py-3 font-bold">Current Balance</th>
-                    <th className="px-3 py-3 font-bold">Current Coins (Before Recharge)</th>
                     <th className="px-3 py-3 font-bold">Order Coins</th>
                     <th className="px-3 py-3 font-bold">Total Coins</th>
                     <th className="px-3 py-3 text-right font-bold">Action</th>
@@ -193,7 +150,6 @@ export default function UserRechargeTab({ ownerSessionToken }: { ownerSessionTok
                       <td className="px-3 py-3 font-semibold tabular-nums">₹{format(row.rupees)}</td>
                       <td className="px-3 py-3 tabular-nums">{format(row.coins)}</td>
                       <td className="px-3 py-3 font-semibold tabular-nums">{format(row.currentBalance)}</td>
-                      <td className="px-3 py-3 font-semibold tabular-nums">{row.preRechargeBalance === null || row.preRechargeBalance === undefined ? '—' : format(row.preRechargeBalance)}</td>
                       <td className="px-3 py-3 tabular-nums">{format(row.orderCoins)}</td>
                       <td className="px-3 py-3 font-bold tabular-nums text-[#197477]">{format(row.totalCoins)}</td>
                       <td className="px-3 py-3 text-right">
@@ -222,9 +178,9 @@ export default function UserRechargeTab({ ownerSessionToken }: { ownerSessionTok
             <div className="max-h-[calc(90vh-76px)] overflow-y-auto p-4 sm:p-6">
               <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
                 <div className="rounded-lg bg-slate-50 p-3"><div className="text-[10px] text-slate-500">Current Balance</div><div className="mt-1 text-sm font-extrabold text-slate-900">{format(selected.currentBalance)}</div></div>
-                <div className="rounded-lg bg-slate-50 p-3"><div className="text-[10px] text-slate-500">Recharge Count</div><div className="mt-1 text-sm font-extrabold text-slate-900">{format(history.length)}</div></div>
+                <div className="rounded-lg bg-slate-50 p-3"><div className="text-[10px] text-slate-500">Order Coins</div><div className="mt-1 text-sm font-extrabold text-slate-900">{format(selected.orderCoins)}</div></div>
                 <div className="rounded-lg bg-slate-50 p-3"><div className="text-[10px] text-slate-500">Total Coins</div><div className="mt-1 text-sm font-extrabold text-[#197477]">{format(selected.totalCoins)}</div></div>
-                <div className="rounded-lg bg-slate-50 p-3"><div className="text-[10px] text-slate-500">Total Paid</div><div className="mt-1 text-sm font-extrabold text-slate-900">₹{format(history.reduce((sum, item) => sum + number(item.rupees), 0))}</div></div>
+                <div className="rounded-lg bg-slate-50 p-3"><div className="text-[10px] text-slate-500">Recharge Amount</div><div className="mt-1 text-sm font-extrabold text-slate-900">₹{format(selected.rupees)}</div></div>
               </div>
               {historyError && <div className="mb-3 rounded-lg bg-red-50 p-3 text-sm text-red-700">{historyError}</div>}
               {historyLoading ? <div className="py-12 text-center text-sm text-slate-500">Loading user history…</div> : history.length === 0 && !historyError ? (
