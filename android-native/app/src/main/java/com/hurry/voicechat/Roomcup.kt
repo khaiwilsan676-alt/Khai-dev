@@ -244,10 +244,7 @@ fun RoomCupSheet(roomId:String,userId:String,userName:String,userImage:String,on
     }
     
     LaunchedEffect(roomId,period,refreshTick,selectedOnline) {
-        if (selectedOnline) {
-            loading = false
-            return@LaunchedEffect
-        }
+        if (selectedOnline) return@LaunchedEffect
         val data=withContext(Dispatchers.IO) { runCatching {
             // The contribution API is MongoDB-backed and returns canonical sender
             // profiles/levels. Do not let a stale XML snapshot replace this result.
