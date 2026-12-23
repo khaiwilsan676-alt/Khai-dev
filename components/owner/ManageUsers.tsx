@@ -79,12 +79,12 @@ export default function ManageUsers({
 
             <div className="p-5 md:p-6 flex-1 overflow-y-auto">
 
-              {loadingUsers ? (
-                <div className="py-12 text-center text-slate-400 font-medium text-sm">
-                  Loading real user database...
+              {loadingUsers && (
+                <div className="mb-3 rounded-lg border border-blue-100 bg-blue-50 px-4 py-2 text-xs font-medium text-blue-700">
+                  Loading users… Existing users remain visible while new records are syncing.
                 </div>
-              ) : (
-                <div className="w-full overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
+              )}
+              <div className="w-full overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
                   <table className="w-full text-left border-collapse min-w-[920px]">
                     <thead>
                       <tr className="border-b border-slate-100 text-[10px] font-semibold text-slate-500 uppercase tracking-wide">
@@ -164,7 +164,7 @@ export default function ManageUsers({
                           </tr>
                         );
                       })}
-                      {filteredUsers.length === 0 && (
+                      {!loadingUsers && filteredUsers.length === 0 && (
                         <tr>
                           <td colSpan={9} className="py-8 text-center text-slate-400 font-medium text-sm">
                             No users found matching query
@@ -173,8 +173,7 @@ export default function ManageUsers({
                       )}
                     </tbody>
                   </table>
-                </div>
-              )}
+              </div>
               {!loadingUsers && filteredUsers.length > 0 && (
                 <div className="mt-5 flex items-center justify-between border-t border-slate-100 pt-4">
                   <span className="text-xs font-medium text-slate-500">
