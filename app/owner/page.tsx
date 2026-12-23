@@ -915,14 +915,24 @@ export default function StaffPanel() {
             }
           } catch (apiError) {
             console.warn('Owner users API unavailable; reading XML mirror:', apiError);
-            const xmlResponse = await fetch(`${ROOM_API_BASE}/api/owner/users.xml`, {
-              method: 'GET',
-              cache: 'no-store',
-              signal: controller.signal,
-              headers: { Accept: 'application/xml, text/xml', 'Cache-Control': 'no-cache', Authorization: `Bearer ${ownerSessionToken}` },
-            });
-            if (!xmlResponse.ok) throw new Error(`Owner users XML failed: ${xmlResponse.status}`);
-            const xmlText = await xmlResponse.text();
+            // The JSON request may have timed out and aborted its controller.
+            // Always give the XML fallback an independent controller so one
+            // failed request cannot cancel the recovery request as well.
+            const xmlController = new AbortController();
+            const xmlTimeoutId = window.setTimeout(() => xmlController.abort(), 20000);
+            let xmlText = '';
+            try {
+              const xmlResponse = await fetch(`${ROOM_API_BASE}/api/owner/users.xml`, {
+                method: 'GET',
+                cache: 'no-store',
+                signal: xmlController.signal,
+                headers: { Accept: 'application/xml, text/xml', 'Cache-Control': 'no-cache', Authorization: `Bearer ${ownerSessionToken}` },
+              });
+              if (!xmlResponse.ok) throw new Error(`Owner users XML failed: ${xmlResponse.status}`);
+              xmlText = await xmlResponse.text();
+            } finally {
+              window.clearTimeout(xmlTimeoutId);
+            }
             const xml = new DOMParser().parseFromString(xmlText, 'application/xml');
             if (xml.querySelector('parsererror')) throw new Error('Owner users XML response is invalid.');
             const usersNode = xml.querySelector('zyora-data > users');
