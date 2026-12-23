@@ -842,9 +842,21 @@ export default function StaffPanel() {
     let isMounted = true;
 
     const loadRealUsers = async () => {
-      if (!ownerSessionToken) { setUsers([]); setLoadingUsers(false); return; }
+      if (!ownerSessionToken) { setLoadingUsers(false); return; }
       try {
-        // Keep the last rendered dashboard visible while fresh MongoDB data loads.
+        // Restore the last successful list immediately. Never replace it with
+        // an empty response from a temporarily incomplete API page.
+        if (users.length === 0 && typeof window !== 'undefined') {
+          try {
+            const cachedUsers = sessionStorage.getItem('zyora_owner_users_cache_v1');
+            if (cachedUsers) {
+              const parsedUsers = JSON.parse(cachedUsers);
+              if (Array.isArray(parsedUsers) && parsedUsers.length) setUsers(parsedUsers);
+            }
+          } catch (cacheReadError) {
+            console.warn('Owner users session cache could not be restored:', cacheReadError);
+          }
+        }
         if (users.length === 0) setLoadingUsers(true);
         let fetchedList: UserRecord[] = [];
         let rawUsers: any[] = [];
@@ -888,8 +900,15 @@ export default function StaffPanel() {
                 data?.result?.total ?? data?.meta?.total ?? 0
               );
               rawUsers = extractUserRows(data);
-              if (!rawUsers.length && reportedTotal > 0) {
-                throw new Error(`Users API reports ${reportedTotal} existing users but returned no readable user rows.`);
+              // An empty page is not proof that the database has no users.
+              // Force the XML mirror fallback; the live deployment has reported
+              // existing users while this endpoint returned an empty page.
+              if (!rawUsers.length) {
+                throw new Error(
+                  reportedTotal > 0
+                    ? `Users API reports ${reportedTotal} existing users but returned no readable user rows.`
+                    : 'Users API returned an empty page; checking the XML user mirror before showing an empty state.'
+                );
               }
             } else {
               throw new Error(`Owner users API failed: ${response.status}`);
@@ -1214,13 +1233,22 @@ export default function StaffPanel() {
         }
 
         if (isMounted) {
-          // Render the complete list in one update; never clear the dashboard
-          // or reveal users in artificial delayed batches.
-          setUsers(fetchedList);
-          try {
-            sessionStorage.setItem('zyora_owner_users_cache_v1', JSON.stringify(fetchedList));
-          } catch (cacheError) {
-            console.warn('Owner users session cache could not be saved:', cacheError);
+          // Do not wipe a known-good list if both live sources temporarily
+          // return no rows. Keep the last known users visible until recovery.
+          if (fetchedList.length > 0) {
+            setUsers((previous) => {
+              const byId = new Map<string, UserRecord>();
+              [...previous, ...fetchedList].forEach((user) => byId.set(String(user.id), user));
+              const merged = Array.from(byId.values());
+              try {
+                sessionStorage.setItem('zyora_owner_users_cache_v1', JSON.stringify(merged));
+              } catch (cacheError) {
+                console.warn('Owner users session cache could not be saved:', cacheError);
+              }
+              return merged;
+            });
+          } else {
+            console.warn('Owner users API and XML mirror returned no rows; preserving existing/cached users.');
           }
         }
       } catch (error) {
