@@ -100,7 +100,7 @@ fun SearchPage(onBack:()->Unit={},onOpenProfile:(RoomProfileUser)->Unit={},onOpe
         val fetched=withContext(Dispatchers.IO) {
             runCatching {
                 val encoded=URLEncoder.encode(q,"UTF-8")
-                val endpoint = if (tab == "Room") "https://zyora-group-voice-chat.onrender.com/api/rooms?search=$encoded&limit=50" else "https://zyora-group-voice-chat.onrender.com/api/users?search=$encoded"
+                val endpoint = if (tab == "Room") "https://zyora-group-voice-chat.onrender.com/api/rooms?search=$encoded&limit=50" else "https://zyora-group-voice-chat.onrender.com/api/users?search=$encoded&searchMode=exact"
                 val conn=URL(endpoint).openConnection() as HttpURLConnection
                 conn.connectTimeout=10000; conn.readTimeout=10000
                 conn.setRequestProperty("Accept", "application/json")
