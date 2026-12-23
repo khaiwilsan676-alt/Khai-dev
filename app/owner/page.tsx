@@ -865,9 +865,31 @@ export default function StaffPanel() {
             });
             if (response.ok) {
               const data = await response.json();
-              rawUsers = Array.isArray(data) ? data : Array.isArray(data?.users) ? data.users : [];
-              if (!rawUsers.length && Number(data?.total || 0) > 0) {
-                throw new Error('Users API reports existing users but returned no rows.');
+              // Accept the response envelopes used by the live API and older
+              // deployments. Some responses wrap the user array in data/result.
+              const extractUserRows = (value: any, depth = 0): any[] => {
+                if (Array.isArray(value)) return value;
+                if (!value || typeof value !== 'object' || depth > 4) return [];
+                const directKeys = ['users', 'results', 'items', 'records'];
+                for (const key of directKeys) {
+                  if (Array.isArray(value[key])) return value[key];
+                }
+                for (const key of ['data', 'result', 'payload', 'response']) {
+                  if (value[key] && typeof value[key] === 'object') {
+                    const rows = extractUserRows(value[key], depth + 1);
+                    if (rows.length) return rows;
+                  }
+                }
+                return [];
+              };
+              const reportedTotal = Number(
+                data?.total ?? data?.totalUsers ?? data?.count ??
+                data?.data?.total ?? data?.data?.totalUsers ??
+                data?.result?.total ?? data?.meta?.total ?? 0
+              );
+              rawUsers = extractUserRows(data);
+              if (!rawUsers.length && reportedTotal > 0) {
+                throw new Error(`Users API reports ${reportedTotal} existing users but returned no readable user rows.`);
               }
             } else {
               throw new Error(`Owner users API failed: ${response.status}`);
