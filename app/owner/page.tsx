@@ -855,21 +855,31 @@ export default function StaffPanel() {
           // /api/owner/users.xml does not exist; requesting it left this screen
           // waiting on a dead route instead of loading the MongoDB user records.
           const controller = new AbortController();
-          const timeoutId = window.setTimeout(() => controller.abort(), 20000);
-          let response: Response;
+          const timeoutId = window.setTimeout(() => controller.abort(), 30000);
           try {
-            response = await fetch(`${ROOM_API_BASE}/api/users`, {
-              method: 'GET',
-              cache: 'no-store',
-              signal: controller.signal,
-              headers: { Accept: 'application/json', 'Cache-Control': 'no-cache', Authorization: `Bearer ${ownerSessionToken}` },
-            });
+            let offset = 0;
+            let total = Number.POSITIVE_INFINITY;
+            // Fetch five records per request, then append the next page. This
+            // keeps each response small while still loading every registered user.
+            while (offset < total) {
+              const response = await fetch(`${ROOM_API_BASE}/api/users?limit=5&offset=${offset}`, {
+                method: 'GET',
+                cache: 'no-store',
+                signal: controller.signal,
+                headers: { Accept: 'application/json', 'Cache-Control': 'no-cache', Authorization: `Bearer ${ownerSessionToken}` },
+              });
+              if (!response.ok) throw new Error(`Owner users API failed: ${response.status}`);
+              const usersPayload = await response.json();
+              const pageUsers = Array.isArray(usersPayload?.users) ? usersPayload.users : [];
+              if (offset === 0) total = Number.isFinite(Number(usersPayload?.total)) ? Number(usersPayload.total) : pageUsers.length;
+              if (pageUsers.length === 0) break;
+              rawUsers.push(...pageUsers);
+              offset += pageUsers.length;
+              if (usersPayload?.hasMore === false) break;
+            }
           } finally {
             window.clearTimeout(timeoutId);
           }
-          if (!response.ok) throw new Error(`Owner users API failed: ${response.status}`);
-          const usersPayload = await response.json();
-          rawUsers = Array.isArray(usersPayload?.users) ? usersPayload.users : [];
           fetchedList = rawUsers.map((u: any, index: number) => ({
             id: String(u._id || u.id || u.uid || index + 1),
             name: String(u.name || u.displayName || u.userName || 'User'),
