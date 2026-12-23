@@ -88,6 +88,7 @@ import kotlin.math.sin
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.withPermit
 import androidx.compose.ui.graphics.asImageBitmap
 import android.os.Handler
 import android.os.Looper
