@@ -862,11 +862,11 @@ export default function StaffPanel() {
             // Fetch five records per request, then append the next page. This
             // keeps each response small while still loading every registered user.
             while (offset < total) {
-              const response = await fetch(`${ROOM_API_BASE}/api/owner/users?limit=5&offset=${offset}`, {
+              const response = await fetch(`${ROOM_API_BASE}/api/users?limit=5&offset=${offset}`, {
                 method: 'GET',
                 cache: 'no-store',
                 signal: controller.signal,
-                headers: { Accept: 'application/json', 'Cache-Control': 'no-cache', Authorization: `Bearer ${ownerSessionToken}` },
+                headers: { Accept: 'application/json', 'Cache-Control': 'no-cache' },
               });
               if (!response.ok) throw new Error(`Owner users API failed: ${response.status}`);
               const usersPayload = await response.json();
