@@ -80,6 +80,8 @@ import androidx.compose.ui.zIndex
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlin.math.sin
@@ -4564,7 +4566,7 @@ private fun RoomInviteSheet(
                 .distinctBy { it.accountId }
                 .toList()
                 .map { user ->
-                    kotlinx.coroutines.async(Dispatchers.IO) {
+                    async(Dispatchers.IO) {
                         limiter.withPermit {
                             val country = if (user.accountId.trim() == "1001") "Singapore"
                             else ActiveUsersCountryCache.get(context, user.accountId) ?: runCatching {
