@@ -851,19 +851,37 @@ export default function StaffPanel() {
         let createdRoomAccountIds = new Set<string>();
 
         try {
-          // Read the existing MongoDB-backed users.xml mirror directly in the
-          // background. Do not navigate/open the XML URL in the browser.
+          // Use the canonical Owner users API first: it joins MongoDB profiles
+          // with auth_accounts so permanent Zyora IDs and Gmail are not omitted.
+          // XML remains a background fallback and is never opened as a page.
           const controller = new AbortController();
           const timeoutId = window.setTimeout(() => controller.abort(), 20000);
           try {
-            const response = await fetch(`${ROOM_API_BASE}/api/owner/users.xml`, {
+            const response = await fetch(`${ROOM_API_BASE}/api/users?limit=50&offset=0`, {
+              method: 'GET',
+              cache: 'no-store',
+              signal: controller.signal,
+              headers: { Accept: 'application/json', 'Cache-Control': 'no-cache' },
+            });
+            if (response.ok) {
+              const data = await response.json();
+              rawUsers = Array.isArray(data) ? data : Array.isArray(data?.users) ? data.users : [];
+              if (!rawUsers.length && Number(data?.total || 0) > 0) {
+                throw new Error('Users API reports existing users but returned no rows.');
+              }
+            } else {
+              throw new Error(`Owner users API failed: ${response.status}`);
+            }
+          } catch (apiError) {
+            console.warn('Owner users API unavailable; reading XML mirror:', apiError);
+            const xmlResponse = await fetch(`${ROOM_API_BASE}/api/owner/users.xml`, {
               method: 'GET',
               cache: 'no-store',
               signal: controller.signal,
               headers: { Accept: 'application/xml, text/xml', 'Cache-Control': 'no-cache' },
             });
-            if (!response.ok) throw new Error(`Owner users XML failed: ${response.status}`);
-            const xmlText = await response.text();
+            if (!xmlResponse.ok) throw new Error(`Owner users XML failed: ${xmlResponse.status}`);
+            const xmlText = await xmlResponse.text();
             const xml = new DOMParser().parseFromString(xmlText, 'application/xml');
             if (xml.querySelector('parsererror')) throw new Error('Owner users XML response is invalid.');
             const usersNode = xml.querySelector('zyora-data > users');
@@ -873,28 +891,18 @@ export default function StaffPanel() {
               const children = Array.from(field.children).filter((child) => child.tagName === 'field');
               if (type === 'null') return null;
               if (type === 'array') return children.map(readField);
-              if (type === 'object') {
-                return Object.fromEntries(children.map((child) => [child.getAttribute('name') || '', readField(child)]));
-              }
+              if (type === 'object') return Object.fromEntries(children.map((child) => [child.getAttribute('name') || '', readField(child)]));
               const value = field.textContent || '';
               if (type === 'number') return value === '' ? 0 : Number(value);
               if (type === 'boolean') return value.trim().toLowerCase() === 'true';
               return value;
             };
-            rawUsers = Array.from(usersNode.children)
-              .filter((node) => node.tagName === 'user')
-              .map((node) => {
-                const user = Object.fromEntries(
-                  Array.from(node.children)
-                    .filter((field) => field.tagName === 'field')
-                    .map((field) => [field.getAttribute('name') || '', readField(field)])
-                );
-                if (!user.id && node.getAttribute('id')) user.id = node.getAttribute('id');
-                return user;
-              });
-            if (rawUsers.length === 0 && Number(usersNode.getAttribute('total') || 0) > 0) {
-              throw new Error('Users XML reports existing users but contains no user records.');
-            }
+            rawUsers = Array.from(usersNode.children).filter((node) => node.tagName === 'user').map((node) => {
+              const user = Object.fromEntries(Array.from(node.children).filter((field) => field.tagName === 'field').map((field) => [field.getAttribute('name') || '', readField(field)]));
+              if (!user.id && node.getAttribute('id')) user.id = node.getAttribute('id');
+              return user;
+            });
+            if (!rawUsers.length && Number(usersNode.getAttribute('total') || 0) > 0) throw new Error('Users XML reports existing users but contains no user records.');
           } finally {
             window.clearTimeout(timeoutId);
           }
