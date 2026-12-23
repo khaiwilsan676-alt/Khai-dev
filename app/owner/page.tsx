@@ -840,30 +840,12 @@ export default function StaffPanel() {
 
   useEffect(() => {
     let isMounted = true;
-    let usersRequestSequence = 0;
-    let activeUsersController: AbortController | null = null;
-    let retryUsersTimer: ReturnType<typeof setTimeout> | null = null;
-    let lastKnownUsers: UserRecord[] = users;
 
     const loadRealUsers = async () => {
-      // Keep the last known MongoDB-backed list while the saved owner session is being restored.
-      // An initially empty token is a temporary auth-hydration state, not an empty user database.
-      if (!ownerSessionToken) {
-        // Keep the initial loading indicator visible while the owner session token
-        // is still being restored; an empty token is not an empty user database.
-        if (users.length === 0) setLoadingUsers(true);
-        return;
-      }
-
-      // Only the newest refresh may publish state. Socket events can arrive in bursts;
-      // aborting the previous read prevents a slow, older response replacing newer data.
-      const requestId = ++usersRequestSequence;
-      activeUsersController?.abort();
-      const controller = new AbortController();
-      activeUsersController = controller;
+      if (!ownerSessionToken) { setUsers([]); setLoadingUsers(false); return; }
       try {
-        // Loading is an initial-load state only. Background synchronization must
-        // never replace the visible list with a blocking loader.
+        // Keep the last rendered dashboard visible while fresh MongoDB data loads.
+        if (users.length === 0) setLoadingUsers(true);
         let fetchedList: UserRecord[] = [];
         let rawUsers: any[] = [];
         let createdRoomAccountIds = new Set<string>();
@@ -872,83 +854,22 @@ export default function StaffPanel() {
           // The active backend exposes the owner user list as JSON at /api/users.
           // /api/owner/users.xml does not exist; requesting it left this screen
           // waiting on a dead route instead of loading the MongoDB user records.
-          // MongoDB HTTP read is primary. Give large user collections enough
-          // time, then recover from the authenticated Owner socket snapshot.
-          let usersPayload: any = null;
-          let httpFailure: unknown = null;
-          // Keep the page-lifecycle controller separate from the HTTP timeout.
-          // Aborting the shared controller here also cancelled the later socket
-          // recovery and prevented a successful MongoDB snapshot from rendering.
-          const httpController = new AbortController();
-          const abortHttpWithPage = () => httpController.abort();
-          if (controller.signal.aborted) httpController.abort();
-          else controller.signal.addEventListener('abort', abortHttpWithPage, { once: true });
-          const timeoutId = window.setTimeout(() => httpController.abort(), 15000);
+          const controller = new AbortController();
+          const timeoutId = window.setTimeout(() => controller.abort(), 20000);
+          let response: Response;
           try {
-            const response = await fetch(`${ROOM_API_BASE}/api/owner/users`, {
+            response = await fetch(`${ROOM_API_BASE}/api/users`, {
               method: 'GET',
               cache: 'no-store',
-              signal: httpController.signal,
+              signal: controller.signal,
               headers: { Accept: 'application/json', 'Cache-Control': 'no-cache', Authorization: `Bearer ${ownerSessionToken}` },
             });
-            if (!response.ok) throw new Error(`Owner users API failed: ${response.status}`);
-            usersPayload = await response.json();
-          } catch (error) {
-            httpFailure = error;
           } finally {
             window.clearTimeout(timeoutId);
-            controller.signal.removeEventListener('abort', abortHttpWithPage);
           }
-
-          const hasUsersArray = (payload: any) =>
-            Array.isArray(payload) ||
-            Array.isArray(payload?.users) ||
-            Array.isArray(payload?.data?.users) ||
-            Array.isArray(payload?.data) ||
-            Array.isArray(payload?.results);
-
-          const httpUserRows = Array.isArray(usersPayload?.users) ? usersPayload.users : Array.isArray(usersPayload) ? usersPayload : Array.isArray(usersPayload?.data?.users) ? usersPayload.data.users : Array.isArray(usersPayload?.data) ? usersPayload.data : Array.isArray(usersPayload?.results) ? usersPayload.results : null;
-          if (!hasUsersArray(usersPayload) || (Array.isArray(httpUserRows) && httpUserRows.length === 0)) {
-            usersPayload = await new Promise((resolve, reject) => {
-              const fallbackTimeout = window.setTimeout(
-                () => reject(httpFailure || new Error('Owner users recovery timed out')),
-                20000
-              );
-              socket.emit('owner_panel_authenticate', { token: ownerSessionToken }, (authResult: any) => {
-                if (!authResult?.ok) {
-                  window.clearTimeout(fallbackTimeout);
-                  reject(new Error('Owner socket authentication failed'));
-                  return;
-                }
-                socket.emit('owner_users_request', (snapshot: any) => {
-                  window.clearTimeout(fallbackTimeout);
-                  if (snapshot?.error || !Array.isArray(snapshot?.users)) {
-                    reject(new Error(snapshot?.error || 'Owner users recovery returned an invalid snapshot'));
-                    return;
-                  }
-                  resolve(snapshot);
-                });
-              });
-            });
-          }
-          if (!hasUsersArray(usersPayload)) {
-            throw new Error('Owner users API returned an invalid or incomplete response');
-          }
-          rawUsers = Array.isArray(usersPayload) ? usersPayload :
-            Array.isArray(usersPayload?.users) ? usersPayload.users :
-            Array.isArray(usersPayload?.data?.users) ? usersPayload.data.users :
-            Array.isArray(usersPayload?.data) ? usersPayload.data :
-            Array.isArray(usersPayload?.results) ? usersPayload.results : [];
-
-          const declaredTotal = Number(usersPayload?.total);
-          if (Number.isFinite(declaredTotal) && declaredTotal >= 0 && declaredTotal !== rawUsers.length) {
-            throw new Error('Owner users API returned an incomplete user list');
-          }
-          // Empty startup/recovery responses are transient; production already has registered users.
-          if (rawUsers.length === 0) {
-            throw new Error('Owner users API returned an empty snapshot; preserving users and retrying');
-          }
-
+          if (!response.ok) throw new Error(`Owner users API failed: ${response.status}`);
+          const usersPayload = await response.json();
+          rawUsers = Array.isArray(usersPayload?.users) ? usersPayload.users : [];
           fetchedList = rawUsers.map((u: any, index: number) => ({
             id: String(u._id || u.id || u.uid || index + 1),
             name: String(u.name || u.displayName || u.userName || 'User'),
@@ -1030,30 +951,13 @@ export default function StaffPanel() {
               : 0,
           }));
         } catch (err) {
-          // A failed HTTP read is not an empty database. Let the outer handler
-          // preserve the last known list instead of publishing fetchedList=[].
-          console.warn('Owner users API refresh failed; preserving last known users:', err);
-          throw err;
-        }
-
-        // Publish the MongoDB user snapshot immediately. Room ownership is
-        // supplementary table metadata; a slow /api/rooms request must never
-        // keep the actual registered-user list hidden behind the loading state.
-        if (isMounted && requestId === usersRequestSequence && !controller.signal.aborted) {
-          lastKnownUsers = fetchedList;
-          setUsers(fetchedList);
-          try {
-            sessionStorage.setItem('zyora_owner_users_cache_v1', JSON.stringify(fetchedList));
-          } catch (cacheError) {
-            console.warn('Owner users session cache could not be saved:', cacheError);
-          }
+          console.warn('Socket.IO owner users load failed; trying HTTP users API:', err);
         }
 
         try {
           const roomsResponse = await fetch(apiUrl('/api/rooms'), {
             method: 'GET',
             cache: 'no-store',
-            signal: controller.signal,
             headers: { Accept: 'application/json' },
           });
           if (roomsResponse.ok) {
@@ -1251,96 +1155,37 @@ export default function StaffPanel() {
           };
         }
 
-        if (isMounted && requestId === usersRequestSequence && !controller.signal.aborted && fetchedList.length > 0) {
-          // Only a non-empty, successfully normalized snapshot may replace the list.
-          lastKnownUsers = fetchedList;
+        if (isMounted) {
+          // Render the complete list in one update; never clear the dashboard
+          // or reveal users in artificial delayed batches.
           setUsers(fetchedList);
           try {
             sessionStorage.setItem('zyora_owner_users_cache_v1', JSON.stringify(fetchedList));
           } catch (cacheError) {
-            console.warn('Owner users cache could not be saved:', cacheError);
+            console.warn('Owner users session cache could not be saved:', cacheError);
           }
         }
       } catch (error) {
-        if (requestId === usersRequestSequence && isMounted && (error as any)?.name !== 'AbortError') {
-          console.error('Error loading users:', error);
-        }
-        // A failed/empty socket recovery is not proof that the database has no
-        // users. Keep the initial loader visible and retry until a real snapshot
-        // arrives; never replace a temporary transport failure with "No users".
-        if (isMounted && requestId === usersRequestSequence && lastKnownUsers.length === 0 && ownerSessionToken) {
-          setLoadingUsers(true);
-          if (!retryUsersTimer) {
-            retryUsersTimer = setTimeout(() => {
-              retryUsersTimer = null;
-              if (isMounted) void loadRealUsers();
-            }, 5000);
-          }
-        }
+        console.error('Error loading users:', error);
+        // Keep cached/previously rendered users on transient API failures.
       } finally {
-        if (isMounted && requestId === usersRequestSequence) {
-          if (lastKnownUsers.length > 0) {
-            setLoadingUsers(false);
-          } else if (ownerSessionToken) {
-            setLoadingUsers(true);
-            if (!retryUsersTimer) {
-              retryUsersTimer = setTimeout(() => {
-                retryUsersTimer = null;
-                if (isMounted) void loadRealUsers();
-              }, 5000);
-            }
-          }
-          if (activeUsersController === controller) activeUsersController = null;
+        if (isMounted) {
+          setLoadingUsers(false);
         }
       }
     };
 
     loadRealUsers();
 
-    // Coalesce bursts (registration/profile changes can emit several events)
-    // into one authoritative MongoDB refresh. Never reload the list for wallet
-    // deltas: wallet_updated carries the committed + / - balances.
-    let ownerUsersRefreshTimer: ReturnType<typeof setTimeout> | null = null;
     const handleOwnerUsersChanged = () => {
-      if (!isMounted || ownerUsersRefreshTimer) return;
-      ownerUsersRefreshTimer = setTimeout(() => {
-        ownerUsersRefreshTimer = null;
-        if (isMounted) void loadRealUsers();
-      }, 350);
+      if (isMounted) void loadRealUsers();
     };
-    const handleWalletUpdated = (payload: any) => {
-      if (!isMounted || !payload) return;
-      const aliases = new Set(
-        [payload.userId, ...(Array.isArray(payload.aliases) ? payload.aliases : [])]
-          .filter(Boolean).map((value: any) => String(value))
-      );
-      if (!aliases.size) return;
-      setUsers((previous) => {
-        let changed = false;
-        const next = previous.map((user: any) => {
-          const keys = [user.id, user.uid, user.hurryId, user.appLongId, user.longId, user.accountId]
-            .filter(Boolean).map((value: any) => String(value));
-          if (!keys.some((key) => aliases.has(key))) return user;
-          const updated = {
-            ...user,
-            ...(Number.isFinite(Number(payload.coins ?? payload.balance))
-              ? { coins: Number(payload.coins ?? payload.balance) } : {}),
-            ...(Number.isFinite(Number(payload.diamonds))
-              ? { diamonds: Number(payload.diamonds) } : {}),
-          };
-          changed = true;
-          return updated;
-        });
-        if (changed) {
-          lastKnownUsers = next;
-          try { sessionStorage.setItem('zyora_owner_users_cache_v1', JSON.stringify(next)); }
-          catch (error) { console.warn('Owner users cache update failed:', error); }
-        }
-        return changed ? next : previous;
-      });
+    // Gift transfers publish this event after MongoDB commits; refresh owner gift/profile totals immediately.
+    const handleProfileGiftsUpdated = () => {
+      if (isMounted) void loadRealUsers();
     };
     socket.on('owner_users_changed', handleOwnerUsersChanged);
-    socket.on('wallet_updated', handleWalletUpdated);
+    socket.on('profile_gifts_updated', handleProfileGiftsUpdated);
 
     const unsubscribe = onAuthStateChanged(auth, (authUser) => {
       if (authUser?.email) {
@@ -1357,13 +1202,8 @@ export default function StaffPanel() {
 
     return () => {
       isMounted = false;
-      usersRequestSequence += 1;
-      activeUsersController?.abort();
-      activeUsersController = null;
-      if (ownerUsersRefreshTimer) clearTimeout(ownerUsersRefreshTimer);
-      if (retryUsersTimer) clearTimeout(retryUsersTimer);
       socket.off('owner_users_changed', handleOwnerUsersChanged);
-      socket.off('wallet_updated', handleWalletUpdated);
+      socket.off('profile_gifts_updated', handleProfileGiftsUpdated);
       unsubscribe();
     };
   }, [ownerSessionToken]);
@@ -1380,18 +1220,10 @@ export default function StaffPanel() {
       const userData = u as any;
       const matchesSearch =
         !q ||
-        String(u.name || '').toLowerCase().includes(q) ||
-        String(u.username || '').toLowerCase().includes(q) ||
-        String(u.email || '').toLowerCase().includes(q) ||
-        String(u.hurryId || '').toLowerCase().includes(q) ||
-        String(userData.uid || '').toLowerCase().includes(q) ||
-        String(userData.appLongId || '').toLowerCase().includes(q) ||
-        String(userData.longId || '').toLowerCase().includes(q) ||
-        String(userData.appShortId || '').toLowerCase().includes(q) ||
-        String(userData.accountId || '').toLowerCase().includes(q) ||
-        String(userData.accountNumber || '').toLowerCase().includes(q) ||
-        String(userData.displayUserNumber || '').toLowerCase().includes(q) ||
-        String(userData._id || '').toLowerCase().includes(q);
+        u.name.toLowerCase().includes(q) ||
+        u.username.toLowerCase().includes(q) ||
+        u.email.toLowerCase().includes(q) ||
+        u.hurryId.toLowerCase().includes(q);
       const matchesRole = selectedRoleFilter === 'All Roles' || u.role.toUpperCase() === selectedRoleFilter.toUpperCase();
       const isBanned = Boolean(
         userData.isBanned || userData.isBlocked || /banned|blocked/i.test(String(userData.accountStatus || userData.state || ''))
