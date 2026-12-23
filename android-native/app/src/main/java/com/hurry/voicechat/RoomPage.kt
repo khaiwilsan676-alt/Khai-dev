@@ -4548,15 +4548,34 @@ private fun RoomInviteSheet(
 ) {
     val context = LocalContext.current
     var countryByUser by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
-    LaunchedEffect(roomUsers) {
-        countryByUser = withContext(Dispatchers.IO) {
-            roomUsers.mapNotNull { user ->
-                if (user.accountId.isBlank()) return@mapNotNull null
-                val country = runCatching {
-                    loadRoomProfileCountry(context, user.accountId, user.name, user.image, user.country)
-                }.getOrDefault("")
-                user.accountId to country
-            }.toMap()
+    // The live roster refreshes frequently. Key by stable membership/country
+    // values so socket refreshes do not restart the same remote profile lookups.
+    val countryLookupKey = roomUsers.asSequence()
+        .filter { it.accountId.isNotBlank() }
+        .distinctBy { it.accountId }
+        .sortedBy { it.accountId }
+        .map { it.accountId to it.country }
+        .toList()
+    LaunchedEffect(countryLookupKey) {
+        countryByUser = kotlinx.coroutines.coroutineScope {
+            val limiter = kotlinx.coroutines.sync.Semaphore(4)
+            roomUsers.asSequence()
+                .filter { it.accountId.isNotBlank() }
+                .distinctBy { it.accountId }
+                .toList()
+                .map { user ->
+                    kotlinx.coroutines.async(Dispatchers.IO) {
+                        limiter.withPermit {
+                            val country = if (user.accountId.trim() == "1001") "Singapore"
+                            else ActiveUsersCountryCache.get(context, user.accountId) ?: runCatching {
+                                loadRoomProfileCountry(context, user.accountId, user.name, user.image, user.country)
+                            }.getOrDefault(user.country).also {
+                                ActiveUsersCountryCache.put(context, user.accountId, it)
+                            }
+                            user.accountId to country
+                        }
+                    }
+                }.awaitAll().toMap()
         }
     }
     // Reuse the invite list until live room users or the owner actually change.
