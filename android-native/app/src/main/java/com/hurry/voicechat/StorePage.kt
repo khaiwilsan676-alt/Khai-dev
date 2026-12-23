@@ -74,6 +74,8 @@ import android.view.Surface
 import androidx.compose.foundation.Image
 import androidx.compose.ui.graphics.asImageBitmap
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import coil3.compose.AsyncImage
 import java.net.URL
@@ -1897,37 +1899,42 @@ fun StorePage(onBack: () -> Unit = {}, initialView: String = "store", userId: St
         if (storeUserId.isBlank() || storeInventoryUserId.isBlank()) return@LaunchedEffect
         withContext(Dispatchers.IO) {
             runCatching {
-                val inventoryItems = loadNativeStoreInventorySnapshot(appContext, storeInventoryUserId)
-                    ?: error("Store inventory unavailable")
-                val owned = mutableListOf<String>(); val equipped = mutableListOf<String>(); val expiries = mutableMapOf<String,Long>()
-                val arr = inventoryItems
-                var newestPurchasedAt = Long.MIN_VALUE
-                for (i in 0 until arr.length()) {
-                    val item = arr.getJSONObject(i)
-                    val id = item.optString("itemId")
-                    val expiry = item.optLong("expiresAt")
-                    // A zero expiry is the established permanent-item convention;
-                    // only positive expiries at/before now are expired.
-                    val isActive = expiry <= 0L || expiry > System.currentTimeMillis()
-                    if (id.isNotBlank() && isActive && item.optString("status", "active") != "pending") {
-                        owned.add(id)
-                        if (expiry > 0L) expiries[id] = expiry
-                        if (item.optBoolean("equipped")) equipped.add(id)
-                        val purchasedAt = item.optLong("purchasedAt", 0L)
-                        if (purchasedAt >= newestPurchasedAt) {
-                            newestPurchasedAt = purchasedAt
+                // Inventory and wallet are independent server reads. Fetch them together
+                // so Store/Bag startup waits for the slower request only once, not twice.
+                coroutineScope {
+                    val inventoryTask = async(Dispatchers.IO) {
+                        loadNativeStoreInventorySnapshot(appContext, storeInventoryUserId)
+                            ?: error("Store inventory unavailable")
+                    }
+                    val walletTask = async(Dispatchers.IO) {
+                        val idToken = SocketIOConfig.getFirebaseIdToken()
+                            ?: error("Please sign in again.")
+                        val walletEncoded = URLEncoder.encode(storeUserId, "UTF-8")
+                        val walletConn = (URL("https://zyora-group-voice-chat.onrender.com/api/lucky-bag/wallet/$walletEncoded")
+                            .openConnection() as HttpURLConnection).apply {
+                            requestMethod = "GET"
+                            setRequestProperty("Authorization", "Bearer $idToken")
+                            connectTimeout = 8000
+                            readTimeout = 8000
+                            useCaches = false
+                            setRequestProperty("Cache-Control", "no-cache, no-store")
+                            setRequestProperty("Pragma", "no-cache")
+                        }
+                        try {
+                            val walletCode = walletConn.responseCode
+                            val stream = if (walletCode in 200..299) walletConn.inputStream else walletConn.errorStream
+                            val walletJson = JSONObject(stream?.bufferedReader()?.use { it.readText() }.orEmpty())
+                            if (walletCode !in 200..299) error("Wallet unavailable")
+                            walletJson.optLong("balance", 0L).coerceAtLeast(0L)
+                                .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                        } finally {
+                            walletConn.disconnect()
                         }
                     }
+                    val inventoryItems = inventoryTask.await()
+                    val serverCoins = walletTask.await()
+                    Triple(serverCoins, inventoryItems.toString(), Unit)
                 }
-                val idToken = SocketIOConfig.getFirebaseIdToken() ?: error("Please sign in again.")
-                val walletEncoded = URLEncoder.encode(storeUserId, "UTF-8")
-                val walletConn = (URL("https://zyora-group-voice-chat.onrender.com/api/lucky-bag/wallet/$walletEncoded").openConnection() as HttpURLConnection).apply { setRequestProperty("Authorization", "Bearer $idToken"); connectTimeout=12000; readTimeout=12000; useCaches=false; setRequestProperty("Cache-Control", "no-cache, no-store"); setRequestProperty("Pragma", "no-cache") }
-                val walletCode = walletConn.responseCode
-                val walletJson = JSONObject((if (walletCode in 200..299) walletConn.inputStream else walletConn.errorStream).bufferedReader().use { it.readText() })
-                walletConn.disconnect()
-                if (walletCode !in 200..299) throw IllegalStateException("Wallet unavailable")
-                val serverCoins = walletJson.optLong("balance", 0L).coerceAtLeast(0L)
-                Triple(serverCoins.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), arr.toString(), Pair(equipped,expiries))
             }.onSuccess { result ->
                 serverInventory = JSONArray(result.second)
                 writeNativeStoreInventoryCache(appContext, storeInventoryUserId, serverInventory)
@@ -1958,6 +1965,7 @@ fun StorePage(onBack: () -> Unit = {}, initialView: String = "store", userId: St
             }.onFailure { purchaseMessage = it.message ?: "Wallet unavailable" }
         }
     }
+
     // Wallet balance stays fresh while avoiding a five-second HTTP poll loop.
     // Purchases/equips still update local state immediately from their server response.
     LaunchedEffect(storeUserId, isActive) {
