@@ -1254,13 +1254,13 @@ export default function StaffPanel() {
     .filter((u) => {
       const q = searchQuery.trim().toLowerCase();
       const userData = u as any;
-      const matchesSearch =
-        !q ||
-        u.name.toLowerCase().includes(q) ||
-        u.username.toLowerCase().includes(q) ||
-        u.email.toLowerCase().includes(q) ||
-        u.hurryId.toLowerCase().includes(q);
-      const matchesRole = selectedRoleFilter === 'All Roles' || u.role.toUpperCase() === selectedRoleFilter.toUpperCase();
+      const name = String(userData.name || userData.displayName || 'User').toLowerCase();
+      const username = String(userData.username || userData.userName || '').toLowerCase();
+      const email = String(userData.email || userData.gmail || userData.emailAddress || '').toLowerCase();
+      const publicId = String(userData.hurryId || userData.accountId || userData.accountNumber || userData.displayUserNumber || userData.id || '').toLowerCase();
+      const matchesSearch = !q || name.includes(q) || username.includes(q) || email.includes(q) || publicId.includes(q);
+      const role = String(userData.role || 'NORMAL').toUpperCase();
+      const matchesRole = selectedRoleFilter === 'All Roles' || role === selectedRoleFilter.toUpperCase();
       const isBanned = Boolean(
         userData.isBanned || userData.isBlocked || /banned|blocked/i.test(String(userData.accountStatus || userData.state || ''))
       );
