@@ -2360,8 +2360,6 @@ fun StorePage(onBack: () -> Unit = {}, initialView: String = "store", userId: St
                                         if (purchaseBusy && purchaseItemId == item.id) {
                                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
                                                 CircularProgressIndicator(modifier = Modifier.size(12.dp), strokeWidth = 1.5.dp, color = Color.White)
-                                                Spacer(Modifier.width(5.dp))
-                                                Text("Please wait", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                                             }
                                         } else {
                                             Text(
