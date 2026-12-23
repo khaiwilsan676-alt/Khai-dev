@@ -869,11 +869,11 @@ export default function StaffPanel() {
           const controller = new AbortController();
           const timeoutId = window.setTimeout(() => controller.abort(), 20000);
           try {
-            const response = await fetch(`${ROOM_API_BASE}/api/users?limit=50&offset=0`, {
+            const response = await fetch(`${ROOM_API_BASE}/api/owner/users?limit=50&offset=0`, {
               method: 'GET',
               cache: 'no-store',
               signal: controller.signal,
-              headers: { Accept: 'application/json', 'Cache-Control': 'no-cache' },
+              headers: { Accept: 'application/json', 'Cache-Control': 'no-cache', Authorization: `Bearer ${ownerSessionToken}` },
             });
             if (response.ok) {
               const data = await response.json();
@@ -919,7 +919,7 @@ export default function StaffPanel() {
               method: 'GET',
               cache: 'no-store',
               signal: controller.signal,
-              headers: { Accept: 'application/xml, text/xml', 'Cache-Control': 'no-cache' },
+              headers: { Accept: 'application/xml, text/xml', 'Cache-Control': 'no-cache', Authorization: `Bearer ${ownerSessionToken}` },
             });
             if (!xmlResponse.ok) throw new Error(`Owner users XML failed: ${xmlResponse.status}`);
             const xmlText = await xmlResponse.text();
