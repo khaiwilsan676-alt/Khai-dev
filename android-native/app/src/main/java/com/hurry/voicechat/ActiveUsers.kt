@@ -39,18 +39,34 @@ data class ActiveUserNative(val accountId:String,val name:String,val image:Strin
 // restarting the app does not trigger the same profile lookup again.
 private object ActiveUsersCountryCache {
  private const val PREFS = "active_users_country_cache"
+ private const val EMPTY_COUNTRY = "__zyora_country_not_available__"
+ private const val EMPTY_COUNTRY_TTL_MS = 6L * 60L * 60L * 1000L
 
  fun get(context:Context,accountId:String):String? {
   if(accountId.isBlank()) return null
-  return context.getSharedPreferences(PREFS,Context.MODE_PRIVATE)
-   .getString(accountId,null)?.takeIf { it.isNotBlank() }
+  val prefs = context.getSharedPreferences(PREFS,Context.MODE_PRIVATE)
+  val cached = prefs.getString(accountId,null) ?: return null
+  if (cached == EMPTY_COUNTRY) {
+   val checkedAt = prefs.getLong("$accountId:checked_at",0L)
+   if (System.currentTimeMillis() - checkedAt < EMPTY_COUNTRY_TTL_MS) return ""
+   prefs.edit().remove(accountId).remove("$accountId:checked_at").apply()
+   return null
+  }
+  return cached.takeIf { it.isNotBlank() }
  }
 
  fun put(context:Context,accountId:String,country:String) {
-  if(accountId.isNotBlank() && country.isNotBlank()) {
-   context.getSharedPreferences(PREFS,Context.MODE_PRIVATE)
-    .edit().putString(accountId,country).apply()
+  if(accountId.isBlank()) return
+  val editor = context.getSharedPreferences(PREFS,Context.MODE_PRIVATE).edit()
+  if(country.isBlank()) {
+   // Remember a genuine empty result briefly; otherwise every 2.5s roster
+   // refresh can repeat the same remote profile lookup for this account.
+   editor.putString(accountId,EMPTY_COUNTRY)
+    .putLong("$accountId:checked_at",System.currentTimeMillis())
+  } else {
+   editor.putString(accountId,country).remove("$accountId:checked_at")
   }
+  editor.apply()
  }
 }
 
@@ -70,9 +86,18 @@ fun ActiveUsers(
  if(!isOpen)return
  val context = LocalContext.current
  var countryByUser by remember { mutableStateOf<Map<String,String>>(emptyMap()) }
- LaunchedEffect(roomUsers) {
-  // Resolve member countries concurrently with a small cap. The previous
-  // sequential remote profile lookups made this sheet wait for every user in turn.
+ // Key lookups by stable membership/country data, not the roster object itself.
+ // The socket refresh replaces roster objects frequently; using the whole list
+ // cancelled in-flight lookups and could start the same HTTP requests again.
+ val countryLookupKey = roomUsers.asSequence()
+  .filter { it.accountId.isNotBlank() }
+  .distinctBy { it.accountId }
+  .sortedBy { it.accountId }
+  .map { it.accountId to it.country }
+  .toList()
+ LaunchedEffect(countryLookupKey) {
+  // Resolve member countries concurrently with a small cap. Existing successful
+  // and briefly negative-cached results prevent repeated profile requests.
   val profiles = kotlinx.coroutines.coroutineScope {
    val limiter = kotlinx.coroutines.sync.Semaphore(4)
    roomUsers.asSequence().filter { it.accountId.isNotBlank() }.distinctBy { it.accountId }.toList().map { user ->
