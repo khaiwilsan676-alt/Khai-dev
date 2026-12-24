@@ -1850,17 +1850,8 @@ fun PublicProfileScreen(
                                     val cached = withContext(Dispatchers.IO) {
                                         SocialFollowApi.cachedSnapshot(context, targetFollowIdentity)
                                     }
-                                    withContext(Dispatchers.IO) {
-                                        SocialFollowApi.cacheSnapshot(
-                                            context, targetFollowIdentity,
-                                            SocialFollowSnapshot(
-                                                followers = optimisticCount,
-                                                followingCount = cached?.followingCount ?: 0,
-                                                friends = cached?.friends ?: 0,
-                                                isFollowing = next
-                                            )
-                                        )
-                                    }
+                                    // Keep the optimistic button update in memory only.
+                                    // Persist snapshots only after the server confirms/reconciles MongoDB.
                                     val result = SocialFollowApi.toggle(context, myFollowIdentity, targetFollowIdentity, next)
                                     if (result != null) {
                                         // A committed socket event may arrive before this HTTP
