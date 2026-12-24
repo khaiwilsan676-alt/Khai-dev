@@ -50,8 +50,6 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import java.util.Locale
-import io.socket.client.IO
-import io.socket.emitter.Emitter
 
 private object LeaderboardChromaCache {
     val images = object : LruCache<String, ImageBitmap>(16 * 1024) {
@@ -457,8 +455,29 @@ private data class ZyoraOwnRoom(
 
 private data class ZyoraLeaderboardData(val rows: List<ZyoraRank>, val endsAt: Long)
 
+private suspend fun loadZyoraOwnRoomFromXml(userIds: Set<String>, userName: String): ZyoraOwnRoom? {
+    val root = ZyoraXmlMirror.fetch() ?: return null
+    val rooms = root.optJSONObject("rooms")?.optJSONArray("rooms") ?: return null
+    for (index in 0 until rooms.length()) {
+        val room = rooms.optJSONObject(index) ?: continue
+        val ownerId = listOf("ownerId", "owner", "host", "creatorId", "userId")
+            .firstNotNullOfOrNull { key -> room.optString(key).takeIf { it.isNotBlank() } }.orEmpty()
+        val ownerName = listOf("ownerName", "hostName", "creatorName")
+            .firstNotNullOfOrNull { key -> room.optString(key).takeIf { it.isNotBlank() } }.orEmpty()
+        if ((ownerId.isNotBlank() && ownerId in userIds) ||
+            (ownerName.isNotBlank() && ownerName.equals(userName, ignoreCase = true))) {
+            return ZyoraOwnRoom(
+                roomId = room.optString("accountId").ifBlank { room.optString("roomId").ifBlank { room.optString("_xmlId") } },
+                name = room.optString("name").ifBlank { room.optString("roomName", "Room") },
+                image = room.optString("image").ifBlank { room.optString("roomImage").ifBlank { room.optString("cover") } },
+                country = room.optString("country")
+            )
+        }
+    }
+    return null
+}
+
 private suspend fun loadZyoraLeaderboardFromXml(tab: String, period: String): ZyoraLeaderboardData? {
-    if (tab == "honour") return null
     val root = ZyoraXmlMirror.fetch() ?: return null
     val board = root.optJSONObject("leaderboard") ?: return null
     val roomRows = board.optJSONObject("roomGiftContributions")?.optJSONArray("records") ?: JSONArray()
@@ -472,7 +491,7 @@ private suspend fun loadZyoraLeaderboardFromXml(tab: String, period: String): Zy
             for (i in 0 until chatRows.length()) put(chatRows.optJSONObject(i))
         }
     }
-    if (rows.length() == 0) return null
+    if (rows.length() == 0) return ZyoraLeaderboardData(emptyList(), 0L)
     val calendar = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("Asia/Kolkata")).apply {
         set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0)
         set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
@@ -518,7 +537,7 @@ private suspend fun loadZyoraLeaderboardFromXml(tab: String, period: String): Zy
             isRoom = tab == "room"
         ) else current.copy(coins = current.coins + amount)
     }
-    if (totals.isEmpty()) return null
+    if (totals.isEmpty()) return ZyoraLeaderboardData(emptyList(), 0L)
     val ranked = totals.values.sortedByDescending { it.coins }.mapIndexed { index, item -> item.copy(level = item.level, ownerId = item.ownerId, ownerName = item.ownerName) }
     return ZyoraLeaderboardData(ranked, 0L)
 }
@@ -717,18 +736,8 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
     var period by remember { mutableStateOf("daily") }
     var liveRefreshSignal by remember { mutableIntStateOf(0) }
     DisposableEffect(Unit) {
-        val liveSocket = IO.socket(SocketIOConfig.BASE_URL)
-        val listener = Emitter.Listener { liveRefreshSignal++ }
-        val reconnectListener = Emitter.Listener { liveRefreshSignal++ }
-        liveSocket.on("leaderboard_updated", listener)
-        liveSocket.on("connect", reconnectListener)
-        liveSocket.connect()
-        onDispose {
-            liveSocket.off("leaderboard_updated", listener)
-            liveSocket.off("connect", reconnectListener)
-            liveSocket.disconnect()
-            liveSocket.close()
-        }
+        val unsubscribe = ZyoraXmlMirror.connect { liveRefreshSignal++ }
+        onDispose { unsubscribe() }
     }
     var showRules by remember { mutableStateOf(false) }
     // Keep each tab/period result warm while users switch between leaderboard tabs.
@@ -805,7 +814,7 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
     }
 
     LaunchedEffect(ownUserIds, ownName, liveRefreshSignal) {
-        val fetched = runCatching { loadZyoraOwnRoom(ownUserIds, ownName) }.getOrNull()
+        val fetched = runCatching { loadZyoraOwnRoomFromXml(ownUserIds, ownName) }.getOrNull()
         if (fetched != null) ownRoom = fetched
     }
 
@@ -856,7 +865,7 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
         // broadcasts a confirmed leaderboard change over Socket.IO.
         val requestedKey = "$tab|$period"
         val latest = runCatching {
-            loadZyoraLeaderboard(if (tab == "honour") "rich" else tab, period)
+            loadZyoraLeaderboardFromXml(tab, period)
         }.getOrNull()
         if (latest != null) {
             leaderboardCache = leaderboardCache + (requestedKey to latest)
@@ -866,9 +875,9 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
             leaderboardCache = leaderboardCache + (requestedKey to ZyoraLeaderboardData(emptyList(), 0L))
         }
     }
-    // No periodic HTTP polling: the authenticated backend's existing
-    // Socket.IO invalidation event refreshes the selected snapshot on change
-    // and reconnect. The first selection still performs one cache-aside read.
+    // The XML snapshot arrives over raw WebSocket and refreshes from Redis
+    // Pub/Sub notifications. This page does not fetch leaderboard data over HTTP
+    // and does not create a Socket.IO connection.
     LaunchedEffect(Unit) {
         while (true) { leaderboardNow = System.currentTimeMillis(); delay(1000) }
     }
