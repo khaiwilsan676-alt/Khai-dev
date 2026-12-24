@@ -118,7 +118,7 @@ object SocialFollowApi {
         // Keep recently synchronized lists warm across navigation. The backend
         // remains authoritative; an expired or missing snapshot is refreshed below.
         if (!forceRefresh && cachedRecord != null && !cachedRecord.optBoolean("loadError", false) && cachedAt > 0L &&
-            System.currentTimeMillis() - cachedAt < 15_000L) return@withContext cachedRows
+            System.currentTimeMillis() - cachedAt < 60_000L) return@withContext cachedRows
         runCatching {
             // Fetch bounded pages from MongoDB-backed endpoints, then de-duplicate
             // by canonical account ID before publishing one stable local snapshot.
