@@ -1225,6 +1225,7 @@ export default function StaffPanel() {
 
         {activeTab === 'manage_users' && (
           <ManageUsers
+            ownerSessionToken={ownerSessionToken}
             users={users}
             selectedManageUser={selectedManageUser}
             setSelectedManageUser={setSelectedManageUser}
