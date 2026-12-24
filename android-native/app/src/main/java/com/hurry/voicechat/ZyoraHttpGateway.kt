@@ -9,6 +9,9 @@ import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URI
+import java.net.URLDecoder
+import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
 /** One shared OkHttp transport; legacy callers retain HttpURLConnection semantics. */
@@ -60,10 +63,53 @@ private class SharedOkHttpConnection(
             .connectTimeout(if (connectTimeout > 0) connectTimeout.toLong() else 10_000L, TimeUnit.MILLISECONDS)
             .readTimeout(if (readTimeout > 0) readTimeout.toLong() else 15_000L, TimeUnit.MILLISECONDS)
             .build()
-        val request = Request.Builder().url(url.toString()).headers(headers.build())
-            .method(requestMethodValue, body).build()
+        val gateway = operationEnvelope(url, requestMethodValue, requestBytes.toByteArray())
+        val requestUrl = gateway?.first ?: url.toString()
+        val requestBody = gateway?.second?.toRequestBody("application/json; charset=utf-8".toMediaType()) ?: body
+        val requestMethod = if (gateway != null) "POST" else requestMethodValue
+        if (gateway != null) headers.set("Content-Type", "application/json; charset=utf-8")
+        val request = Request.Builder().url(requestUrl).headers(headers.build())
+            .method(requestMethod, requestBody).build()
         response = configuredClient.newCall(request).execute()
         connected = true
+    }
+
+    /** Map known legacy URL shapes to fixed operation IDs; never forwards arbitrary paths. */
+    private fun operationEnvelope(source: URL, method: String, body: ByteArray): Pair<String, String>? {
+        val uri = URI(source.toString())
+        val path = uri.path ?: return null
+        val query = linkedMapOf<String, String>()
+        uri.rawQuery?.split("&")?.filter { it.isNotEmpty() }?.forEach { part ->
+            val pair = part.split("=", limit = 2)
+            query[URLDecoder.decode(pair[0], "UTF-8")] = URLDecoder.decode(pair.getOrElse(1) { "" }, "UTF-8")
+        }
+        val (operation, params) = when {
+            path.matches(Regex("/api/lucky-bag/wallet/[^/]+")) -> "wallet_snapshot" to mapOf("userId" to path.substringAfterLast("/"))
+            path == "/api/wallet/demo-recharge" -> "wallet_demo_recharge" to emptyMap()
+            path == "/api/wallet/exchange" -> "wallet_exchange" to emptyMap()
+            path == "/api/users" && query["sellers"] == "true" -> "seller_list" to emptyMap()
+            path == "/api/users" -> "user_search" to query.filterKeys { it in setOf("search", "accountId", "q") }
+            path.matches(Regex("/api/seller/wallet/[^/]+")) -> "seller_wallet" to mapOf("userId" to path.substringAfterLast("/"))
+            path == "/api/cd-key/status" -> "cd_key_status" to emptyMap()
+            path == "/api/cd-key/apply" -> "cd_key_apply" to emptyMap()
+            path == "/api/cd-key/redeem" -> "cd_key_redeem" to emptyMap()
+            path == "/api/profile-visitors" -> "profile_visitors" to query.filterKeys { it in setOf("userId", "type", "compact") }
+            path.matches(Regex("/api/store/inventory/[^/]+")) -> "store_inventory" to mapOf("userId" to path.substringAfterLast("/"))
+            path.matches(Regex("/api/lucky-bag/room/[^/]+")) -> "lucky_bag_room" to mapOf("roomId" to path.substringAfterLast("/"))
+            path == "/api/rooms" && query.containsKey("roomId") -> "room_details" to mapOf("roomId" to query["roomId"].orEmpty())
+            path == "/api/rooms/image" -> "room_image" to mapOf("roomId" to query["roomId"].orEmpty())
+            path == "/api/room-follows" && query.containsKey("roomId") -> "room_followers" to mapOf("roomId" to query["roomId"].orEmpty())
+            path == "/api/room-follows" && query.containsKey("userId") -> "user_room_follows" to mapOf("userId" to query["userId"].orEmpty())
+            path == "/api/leaderboard" -> "leaderboard" to query.filterKeys { it in setOf("tab", "period") }
+            path == "/api/rooms" -> "room_catalogue" to emptyMap()
+            path == "/api/room/my" -> "my_room" to mapOf("userId" to query["userId"].orEmpty())
+            path == "/api/daily-checkin" && method.equals("GET", true) -> "daily_checkin_status" to mapOf("userId" to query["userId"].orEmpty())
+            path == "/api/daily-checkin" && method.equals("POST", true) -> "daily_checkin_claim" to emptyMap()
+            else -> return null
+        }
+        val data = if (body.isNotEmpty()) try { JSONObject(String(body, Charsets.UTF_8)) } catch (_: Exception) { return null } else JSONObject()
+        val envelope = JSONObject().put("operation", operation).put("params", JSONObject(params)).put("data", data)
+        return URL(source.protocol, source.host, source.port, "/api/gateway").toString() to envelope.toString()
     }
 
     override fun getResponseCode(): Int { connect(); return response!!.code }
