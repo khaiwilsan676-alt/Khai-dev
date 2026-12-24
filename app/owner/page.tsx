@@ -43,7 +43,6 @@ import BannerTab from '@/components/owner/BannerTab';
 import AnalysisTab from '@/components/owner/AnalysisTab';
 import OwnerUserModals from '@/components/owner/OwnerUserModals';
 import { apiUrl } from '@/src/lib/api';
-import { io } from 'socket.io-client';
 
 // SIDEBAR ACCORDION COMPONENT
 // ==============================================================
@@ -521,29 +520,39 @@ export default function StaffPanel() {
           });
         }
         for (let offset = 0; offset < missing.length; offset += 100) {
-          ownerSocket.emit('owner_shared_records_upsert', { records: missing.slice(offset, offset + 100) });
+          await fetch(apiUrl('/api/owner/shared-records'), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${ownerSessionToken}` },
+            body: JSON.stringify({ records: missing.slice(offset, offset + 100) }),
+          });
         }
       }
     };
-    const ownerSocket = io(ROOM_API_BASE, { transports: ['websocket'], reconnection: true, reconnectionAttempts: Infinity });
-    const onSharedRecords = (payload: any) => { void handleSharedRecords(payload); };
-    ownerSocket.on('owner_shared_records', onSharedRecords);
-    ownerSocket.on('connect', () => {
-      ownerSocket.emit('owner_panel_authenticate', { token: ownerSessionToken }, (result: any) => {
-        if (!active) return;
-        if (result?.ok) ownerSocket.emit('owner_shared_snapshot_request');
-        else setSharedSnapshotLoaded(true);
-      });
-    });
-    ownerSocket.on('connect_error', (error: any) => {
-      console.error('Owner Panel live connection failed:', error?.message || error);
-      if (active) setSharedSnapshotLoaded(true);
-    });
-    return () => {
-      active = false;
-      ownerSocket.off('owner_shared_records', onSharedRecords);
-      ownerSocket.disconnect();
+    const loadSnapshot = async () => {
+      try {
+        let since = 0;
+        for (const config of OWNER_SHARED_DB_STORES) {
+          const rows = await readOwnerSharedStore(config);
+          for (const row of rows) since = Math.max(since, Number(row?.updatedAt || row?.timestamp || row?.createdAt || 0));
+        }
+        since = Math.max(0, since - 1);
+        const endpoint = since > 0
+          ? apiUrl(`/api/owner/shared-records?since=${encodeURIComponent(String(since))}`)
+          : apiUrl('/api/owner/shared-records');
+        const response = await fetch(endpoint, {
+          headers: { Accept: 'application/json', Authorization: `Bearer ${ownerSessionToken}` },
+          cache: 'no-store',
+        });
+        if (!response.ok) throw new Error(`Owner shared data request failed: ${response.status}`);
+        await handleSharedRecords(await response.json());
+      } catch (error) {
+        console.error('Owner MongoDB delta sync failed:', error);
+      } finally {
+        if (active) setSharedSnapshotLoaded(true);
+      }
     };
+    void loadSnapshot();
+    return () => { active = false; };
   }, [isLoggedIn, ownerSessionToken]);
 
   useEffect(() => {
