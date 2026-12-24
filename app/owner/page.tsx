@@ -639,14 +639,6 @@ export default function StaffPanel() {
     let active = true;
     const knownKeys = new Set<string>();
     const serverVersions = new Map<string, number>();
-    const authenticateAndLoad = () => {
-      socket.emit('owner_panel_authenticate', { token: ownerSessionToken }, (authResult: any) => {
-        if (!active || !authResult?.ok) return;
-        // One authenticated shared snapshot supplies Owner Panel history.
-        // Keep Socket listeners for live changes; do not replay volatile history.
-        socket.emit('owner_shared_snapshot_request');
-      });
-    };
     const handleSharedRecords = async (payload: any) => {
       if (!active || !Array.isArray(payload?.records)) return;
       const grouped = new Map<string, any[]>();
@@ -661,10 +653,7 @@ export default function StaffPanel() {
         if (entry.record[keyField] != null) {
           const key = String(entry.store) + ':' + String(entry.record[keyField]);
           knownKeys.add(key);
-          serverVersions.set(
-            key,
-            Number(entry.updatedAt || entry.record.updatedAt || entry.record.timestamp || entry.record.createdAt || 0)
-          );
+          serverVersions.set(key, Number(entry.updatedAt || entry.record.updatedAt || entry.record.timestamp || entry.record.createdAt || 0));
         }
       });
       for (const config of OWNER_SHARED_DB_STORES) {
@@ -672,47 +661,38 @@ export default function StaffPanel() {
         if (rows.length) await writeOwnerSharedStore(config, rows);
       }
       const feedbackRows = grouped.get('userFeedbacks') || [];
-      if (feedbackRows.length)
-        setFeedbacks((prev) => {
-          const map = new Map<string, any>(prev.map((row) => [String(row.id), row]));
-          feedbackRows.forEach((row) => map.set(String(row.id), { ...map.get(String(row.id)), ...row }));
-          return Array.from(map.values()).sort((x, y) => Number(y.timestamp || 0) - Number(x.timestamp || 0));
-        });
+      if (feedbackRows.length) setFeedbacks((prev) => {
+        const map = new Map<string, any>(prev.map((row) => [String(row.id), row]));
+        feedbackRows.forEach((row) => map.set(String(row.id), { ...map.get(String(row.id)), ...row }));
+        return Array.from(map.values()).sort((x, y) => Number(y.timestamp || 0) - Number(x.timestamp || 0));
+      });
       const supportRows = grouped.get('supportChats') || [];
-      if (supportRows.length)
-        setSupportChats((prev) => {
-          const map = new Map<string, any>(prev.map((row) => [String(row.userId), row]));
-          supportRows.forEach((row) => {
-            const id = String(row.userId);
-            const old = map.get(id);
-            if (!old || Number(row.timestamp || 0) >= Number(old.timestamp || 0)) map.set(id, { ...old, ...row });
-          });
-          return Array.from(map.values()).sort((x, y) => Number(y.timestamp || 0) - Number(x.timestamp || 0));
+      if (supportRows.length) setSupportChats((prev) => {
+        const map = new Map<string, any>(prev.map((row) => [String(row.userId), row]));
+        supportRows.forEach((row) => {
+          const id = String(row.userId); const old = map.get(id);
+          if (!old || Number(row.timestamp || 0) >= Number(old.timestamp || 0)) map.set(id, { ...old, ...row });
         });
+        return Array.from(map.values()).sort((x, y) => Number(y.timestamp || 0) - Number(x.timestamp || 0));
+      });
       const privateRows = grouped.get('privateMessages') || [];
-      if (privateRows.length)
-        setPrivateMessages((prev) => {
-          const map = new Map<string, any>();
-          [...prev, ...privateRows].forEach((row) => {
-            const id = String(row.id || row.senderId + '_' + row.timestamp);
-            map.set(id, { ...row, id });
-          });
-          return Array.from(map.values()).sort((x, y) => Number(x.timestamp || 0) - Number(y.timestamp || 0));
-        });
+      if (privateRows.length) setPrivateMessages((prev) => {
+        const map = new Map<string, any>();
+        [...prev, ...privateRows].forEach((row) => { const id = String(row.id || row.senderId + '_' + row.timestamp); map.set(id, { ...row, id }); });
+        return Array.from(map.values()).sort((x, y) => Number(x.timestamp || 0) - Number(y.timestamp || 0));
+      });
       const luckyRows = grouped.get('transactions') || [];
-      if (luckyRows.length)
-        setLuckyBagHistory((prev) => {
-          const map = new Map<string, any>(prev.map((row) => [String(row.id), row]));
-          luckyRows.forEach((row) => map.set(String(row.id), { ...map.get(String(row.id)), ...row }));
-          return Array.from(map.values()).sort((x, y) => Number(y.createdAt || 0) - Number(x.createdAt || 0));
-        });
+      if (luckyRows.length) setLuckyBagHistory((prev) => {
+        const map = new Map<string, any>(prev.map((row) => [String(row.id), row]));
+        luckyRows.forEach((row) => map.set(String(row.id), { ...map.get(String(row.id)), ...row }));
+        return Array.from(map.values()).sort((x, y) => Number(y.createdAt || 0) - Number(x.createdAt || 0));
+      });
       const walletRows = grouped.get('transferHistory') || [];
-      if (walletRows.length)
-        setMasterWalletHistory((prev) => {
-          const map = new Map<string, any>(prev.map((row) => [String(row.id), row]));
-          walletRows.forEach((row) => map.set(String(row.id), { ...map.get(String(row.id)), ...row }));
-          return Array.from(map.values()).sort((x, y) => Number(y.timestamp || 0) - Number(x.timestamp || 0));
-        });
+      if (walletRows.length) setMasterWalletHistory((prev) => {
+        const map = new Map<string, any>(prev.map((row) => [String(row.id), row]));
+        walletRows.forEach((row) => map.set(String(row.id), { ...map.get(String(row.id)), ...row }));
+        return Array.from(map.values()).sort((x, y) => Number(y.timestamp || 0) - Number(x.timestamp || 0));
+      });
       if (payload.snapshot === true && !payload.error) {
         const missing: any[] = [];
         for (const config of OWNER_SHARED_DB_STORES) {
@@ -720,33 +700,35 @@ export default function StaffPanel() {
           rows.forEach((record) => {
             const key = String(config.store) + ':' + String(record?.[config.key]);
             const localVersion = Number(record?.updatedAt || record?.timestamp || record?.createdAt || 0);
-            if (
-              record?.[config.key] != null &&
-              (!knownKeys.has(key) || localVersion > Number(serverVersions.get(key) || 0))
-            ) {
-              missing.push({
-                store: config.store,
-                record,
-                updatedAt: Number(record.updatedAt || record.timestamp || record.createdAt || Date.now()),
-              });
+            if (record?.[config.key] != null && (!knownKeys.has(key) || localVersion > Number(serverVersions.get(key) || 0))) {
+              missing.push({ store: config.store, record, updatedAt: Number(record.updatedAt || record.timestamp || record.createdAt || Date.now()) });
               knownKeys.add(key);
             }
           });
         }
         for (let offset = 0; offset < missing.length; offset += 100) {
-          socket.emit('owner_shared_records_upsert', { records: missing.slice(offset, offset + 100) });
+          await fetch(apiUrl('/api/owner/shared-records'), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${ownerSessionToken}` },
+            body: JSON.stringify({ records: missing.slice(offset, offset + 100) }),
+          });
         }
       }
     };
-    socket.on('owner_shared_records', handleSharedRecords);
-    socket.on('connect', authenticateAndLoad);
-    if (socket.connected) authenticateAndLoad();
-    else socket.connect();
-    return () => {
-      active = false;
-      socket.off('owner_shared_records', handleSharedRecords);
-      socket.off('connect', authenticateAndLoad);
+    const loadSnapshot = async () => {
+      try {
+        const response = await fetch(apiUrl('/api/owner/shared-records'), {
+          headers: { Accept: 'application/json', Authorization: `Bearer ${ownerSessionToken}` },
+          cache: 'no-store',
+        });
+        if (!response.ok) throw new Error(`Owner shared data request failed: ${response.status}`);
+        await handleSharedRecords(await response.json());
+      } catch (error) {
+        console.error('Owner MongoDB snapshot load failed:', error);
+      }
     };
+    void loadSnapshot();
+    return () => { active = false; };
   }, [isLoggedIn, ownerSessionToken]);
 
   useEffect(() => {
