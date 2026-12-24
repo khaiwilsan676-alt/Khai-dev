@@ -801,13 +801,18 @@ fun HomeScreen(
         val sourceRooms = rooms.orEmpty()
         val country = selectedCountry
         val preparedRooms = withContext(Dispatchers.Default) {
-            // The catalogue contains every durable room, whether currently active or inactive.
-            // Keep the MongoDB catalogue order and the existing official-room pinning rule;
-            // liveRoomCounts remains presentation metadata, never a visibility filter.
-            val officialRoom = sourceRooms.firstOrNull {
+            // A room card is visible only while Redis-backed live presence reports
+            // at least one real joined account. Durable catalogue rows alone are not live rooms.
+            val activeRooms = sourceRooms.filter { room ->
+                val count = NativeRoomMemoryCache.liveRoomCounts[room.id]
+                    ?: NativeRoomMemoryCache.liveRoomCounts[room.accountId]
+                    ?: 0
+                count > 0
+            }
+            val officialRoom = activeRooms.firstOrNull {
                 it.id.trim() == "100002" || it.accountId.trim() == "100002"
             }
-            val otherRooms = sourceRooms.filterNot {
+            val otherRooms = activeRooms.filterNot {
                 it.id.trim() == "100002" || it.accountId.trim() == "100002"
             }
             val visibleOthers = if (country == "all") otherRooms
