@@ -126,6 +126,12 @@ interface RoomDao {
 
     @Query("DELETE FROM rooms")
     fun clearAll(): Int
+
+    @Query("DELETE FROM rooms WHERE id NOT IN (:roomIds)")
+    fun deleteMissing(roomIds: List<String>): Int
+
+    @Query("DELETE FROM rooms WHERE id IN (:roomIds)")
+    fun deleteRooms(roomIds: List<String>): Int
 }
 
 @Database(entities = [RoomEntity::class], version = 2, exportSchema = false)
@@ -380,15 +386,25 @@ fun HomeScreen(
                             parseCatalogueRoom(item)?.let(::add)
                         }
                     }.distinctBy { it.id }
-                    NativeRoomMemoryCache.rooms = parsed
+                    val previous = NativeRoomMemoryCache.rooms.orEmpty()
+                    val changed = parsed != previous
+                    // A successful refresh is reconciliation, not a reason to rebuild
+                    // an unchanged catalogue or flash/rebind every visible room card.
+                    if (changed) NativeRoomMemoryCache.rooms = parsed
                     NativeRoomMemoryCache.lastRefreshAt = System.currentTimeMillis()
                     roomSyncPrefs.edit().putLong("last_sync_at", NativeRoomMemoryCache.lastRefreshAt).apply()
-                    roomScope.launch(Dispatchers.IO) {
-                        runCatching {
-                            dao?.clearAll()
-                            if (parsed.isNotEmpty()) dao?.insertAll(parsed.map {
-                                RoomEntity(it.id, it.name, it.country, it.image, it.accountId, System.currentTimeMillis(), it.locked)
-                            })
+                    if (changed) {
+                        roomScope.launch(Dispatchers.IO) {
+                            runCatching {
+                                val database = dao ?: return@runCatching
+                                if (parsed.isEmpty()) database.clearAll()
+                                else {
+                                    database.insertAll(parsed.map {
+                                        RoomEntity(it.id, it.name, it.country, it.image, it.accountId, System.currentTimeMillis(), it.locked)
+                                    })
+                                    database.deleteMissing(parsed.map { it.id })
+                                }
+                            }
                         }
                     }
                 }
@@ -420,21 +436,14 @@ fun HomeScreen(
                         }
                     }
                     if (deletedIds.isEmpty()) return@Listener
-                    NativeRoomMemoryCache.rooms = NativeRoomMemoryCache.rooms.orEmpty().filterNot {
+                    val previous = NativeRoomMemoryCache.rooms.orEmpty()
+                    val removedRoomIds = previous.filter {
                         it.id in deletedIds || it.accountId in deletedIds
-                    }
+                    }.map { it.id }
+                    if (removedRoomIds.isEmpty()) return@Listener
+                    NativeRoomMemoryCache.rooms = previous.filterNot { it.id in removedRoomIds }
                     roomScope.launch(Dispatchers.IO) {
-                        runCatching {
-                            dao?.let { database ->
-                                // Keep the Room cache consistent with the server's deletion event.
-                                database.clearAll()
-                                NativeRoomMemoryCache.rooms.orEmpty().takeIf { it.isNotEmpty() }?.let { current ->
-                                    database.insertAll(current.map {
-                                        RoomEntity(it.id, it.name, it.country, it.image, it.accountId, System.currentTimeMillis(), it.locked)
-                                    })
-                                }
-                            }
-                        }
+                        runCatching { dao?.deleteRooms(removedRoomIds) }
                     }
                 }
                 val homeBannersListener = Emitter.Listener { args ->
