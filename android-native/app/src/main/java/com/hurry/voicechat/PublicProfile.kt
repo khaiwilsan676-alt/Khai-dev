@@ -234,6 +234,25 @@ private suspend fun loadAuthoritativePublicProfileGifts(
     mirrorGifts
 }
 
+private fun mergePublicProfileGifts(
+    existing: List<Pair<String, Int>>,
+    incoming: List<Pair<String, Int>>
+): List<Pair<String, Int>> {
+    val merged = linkedMapOf<String, Pair<String, Int>>()
+    (existing + incoming).forEach { (image, count) ->
+        if (image.isBlank() || count <= 0) return@forEach
+        val key = runCatching {
+            URL(image).path.substringAfterLast("/public/", image).trimStart('/').removePrefix("public/").lowercase()
+        }.getOrElse {
+            image.substringAfterLast("/public/", image).trimStart('/').removePrefix("public/").lowercase()
+        }
+        if (key.isBlank()) return@forEach
+        val previous = merged[key]
+        merged[key] = (previous?.first ?: image) to max(previous?.second ?: 0, count)
+    }
+    return merged.values.toList()
+}
+
 private fun normalizePublicProfileReceivedGifts(profile: JSONObject?): List<Pair<String, Int>> = runCatching {
     val giftArray = profile?.optJSONArray("receivedGifts")
         ?: org.json.JSONArray(profile?.optString("receivedGifts", "[]") ?: "[]")
@@ -1142,9 +1161,10 @@ fun PublicProfileScreen(
         // an empty gift snapshot, so keep the already-visible/cached gift section.
         if (merged.has("receivedGifts") && !merged.isNull("receivedGifts")) {
             val refreshedGifts = normalizePublicProfileReceivedGifts(merged)
-            if (refreshedGifts.isNotEmpty() || receivedGifts.isEmpty()) {
-                receivedGifts = refreshedGifts
-                persistPublicProfileGifts(refreshedGifts)
+            val preservedGifts = mergePublicProfileGifts(receivedGifts, refreshedGifts)
+            if (preservedGifts != receivedGifts) {
+                receivedGifts = preservedGifts
+                persistPublicProfileGifts(preservedGifts)
             }
         }
 
