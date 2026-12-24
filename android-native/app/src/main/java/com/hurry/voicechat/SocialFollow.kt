@@ -142,7 +142,7 @@ object SocialFollowApi {
             collected.values.forEach { normalized.put(it) }
             NativeIndexDatabase(context).saveProfile(key,JSONObject().put("rows",normalized).put("updatedAt",System.currentTimeMillis()).put("loadError",false))
             parseRows(normalized)
-getOrElse {
+        }.getOrElse {
             runCatching {
                 val fallback = cachedRecord ?: JSONObject().put("rows", org.json.JSONArray())
                 NativeIndexDatabase(context).saveProfile(
