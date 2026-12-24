@@ -15,6 +15,25 @@ type RoomCache = { rooms: RoomRecord[]; expiresAt: number };
 let roomsCache: RoomCache | null = null;
 const ROOM_CACHE_TTL = 120_000; // Keep rooms ready across Owner Panel tab switches.
 const PAGE_SIZE = 25;
+const ROOM_STORAGE_KEY = 'zyora_owner_rooms_cache_v1';
+
+const readStoredRoomsCache = (): RoomCache | null => {
+  if (typeof window === 'undefined') return null;
+  try {
+    const parsed = JSON.parse(window.localStorage.getItem(ROOM_STORAGE_KEY) || 'null');
+    if (parsed && Array.isArray(parsed.rooms) && Number(parsed.expiresAt) > Date.now()) {
+      return parsed as RoomCache;
+    }
+  } catch { /* Ignore an unavailable or malformed browser cache. */ }
+  return null;
+};
+
+const persistRoomsCache = (cache: RoomCache) => {
+  roomsCache = cache;
+  try {
+    if (typeof window !== 'undefined') window.localStorage.setItem(ROOM_STORAGE_KEY, JSON.stringify(cache));
+  } catch { /* Keep the in-memory cache when browser storage is unavailable. */ }
+};
 
 const textValue = (...values: unknown[]) => {
   const value = values.find((item) => item !== undefined && item !== null && String(item).trim() && String(item).trim() !== 'null');
@@ -158,7 +177,7 @@ export default function ManageRooms({ ownerSessionToken, initialOwnerIds, embedd
       setSelectedRoom(updated);
       setRooms(current => {
         const next = current.map(room => room.roomId === updated.roomId ? updated : room);
-        roomsCache = { rooms: next, expiresAt: Date.now() + ROOM_CACHE_TTL };
+        persistRoomsCache({ rooms: next, expiresAt: Date.now() + ROOM_CACHE_TTL });
         return next;
       });
       setSaveMessage('Saved');
@@ -170,6 +189,7 @@ export default function ManageRooms({ ownerSessionToken, initialOwnerIds, embedd
   useEffect(() => {
     let active = true;
     if (embedded) setSelectedRoom(null);
+    if (!roomsCache) roomsCache = readStoredRoomsCache();
 
     // Tab changes unmount this component. Reuse the MongoDB-backed snapshot
     // immediately while it is fresh instead of requesting the same room list
@@ -260,7 +280,7 @@ export default function ManageRooms({ ownerSessionToken, initialOwnerIds, embedd
             raw: room
           };
         });
-        roomsCache = { rooms: mapped, expiresAt: Date.now() + ROOM_CACHE_TTL };
+        persistRoomsCache({ rooms: mapped, expiresAt: Date.now() + ROOM_CACHE_TTL });
         if (active) {
           setRooms(mapped);
           if (embedded && initialOwnerIds?.length) {
