@@ -102,8 +102,10 @@ private class SharedOkHttpConnection(
             path.matches(Regex("/api/lucky-bag/room/[^/]+")) -> "lucky_bag_room" to mapOf("roomId" to path.substringAfterLast("/"))
             path == "/api/rooms" && query.containsKey("roomId") -> "room_details" to mapOf("roomId" to query["roomId"].orEmpty())
             path == "/api/rooms/image" -> "room_image" to mapOf("roomId" to query["roomId"].orEmpty())
-            path == "/api/room-follows" && query.containsKey("roomId") -> "room_followers" to mapOf("roomId" to query["roomId"].orEmpty())
-            path == "/api/room-follows" && query.containsKey("userId") -> "user_room_follows" to mapOf("userId" to query["userId"].orEmpty())
+            path == "/api/room-follows" && method.equals("POST", true) -> "room_follow_add" to emptyMap()
+            path == "/api/room-follows" && method.equals("DELETE", true) -> "room_follow_remove" to query.filterKeys { it in setOf("userId", "roomId") }
+            path == "/api/room-follows" && method.equals("GET", true) && query.containsKey("roomId") -> "room_followers" to mapOf("roomId" to query["roomId"].orEmpty())
+            path == "/api/room-follows" && method.equals("GET", true) && query.containsKey("userId") -> "user_room_follows" to mapOf("userId" to query["userId"].orEmpty())
             path == "/api/leaderboard" -> "leaderboard" to query.filterKeys { it in setOf("tab", "period") }
             path == "/api/rooms" -> "room_catalogue" to emptyMap()
             path == "/api/room/my" -> "my_room" to mapOf("userId" to query["userId"].orEmpty())
