@@ -1304,7 +1304,7 @@ export default function StaffPanel() {
           />
         )}
 
-        {activeTab === 'reports' && <Reports />}
+        {activeTab === 'reports' && <Reports ownerSessionToken={ownerSessionToken} />}
 
         {activeTab === 'bans' && (
           <div className="h-full w-full overflow-y-auto">
