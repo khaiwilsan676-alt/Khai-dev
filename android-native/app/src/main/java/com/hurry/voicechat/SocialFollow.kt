@@ -130,12 +130,26 @@ object SocialFollowApi {
                 val root = if (type.equals("fans", ignoreCase = true)) {
                     request("/api/follows?targetUid=${enc(userId)}&limit=100&offset=$offset")
                 } else {
-                    request("/api/follows?userId=${enc(userId)}&type=${enc(type)}&limit=100&offset=$offset")
+                    var response = request("/api/follows?targetUid=${enc(userId)}&type=${enc(type)}&limit=100&offset=$offset")
+                    // Some older installs stored the Firebase UID as the follow-edge
+                    // identity while the signed-in profile now prefers accountId.
+                    // Retry the same Mongo-backed list with the UID only when the
+                    // canonical account-number lookup has no rows.
+                    if (type.equals("following", true) &&
+                        (response.optJSONArray("rows")?.length() ?: 0) == 0) {
+                        val prefs = context.getSharedPreferences("hurry_auth", Context.MODE_PRIVATE)
+                        val uid = prefs.getString("uid", "").orEmpty().trim()
+                        if (uid.isNotBlank() && uid != userId) {
+                            val uidResponse = request("/api/follows?targetUid=${enc(uid)}&type=${enc(type)}&limit=100&offset=$offset")
+                            if ((uidResponse.optJSONArray("rows")?.length() ?: 0) > 0) response = uidResponse
+                        }
+                    }
+                    response
                 }
                 val sourceRows = if (type.equals("fans", ignoreCase = true)) {
-                    root.optJSONArray("followerList") ?: org.json.JSONArray()
+                    root.optJSONArray("followerList") ?: root.optJSONArray("rows") ?: org.json.JSONArray()
                 } else {
-                    root.optJSONArray("rows") ?: org.json.JSONArray()
+                    root.optJSONArray("rows") ?: root.optJSONArray("followingList") ?: org.json.JSONArray()
                 }
                 for (i in 0 until sourceRows.length()) {
                     val row = sourceRows.optJSONObject(i) ?: continue
