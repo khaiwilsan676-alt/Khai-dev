@@ -109,6 +109,10 @@ private class SharedOkHttpConnection(
             path == "/api/room/my" -> "my_room" to mapOf("userId" to query["userId"].orEmpty())
             path == "/api/daily-checkin" && method.equals("GET", true) -> "daily_checkin_status" to mapOf("userId" to query["userId"].orEmpty())
             path == "/api/daily-checkin" && method.equals("POST", true) -> "daily_checkin_claim" to emptyMap()
+            path == "/api/auth/session/verify" && method.equals("POST", true) -> "auth_session_verify" to emptyMap()
+            path == "/api/check-ban" && method.equals("POST", true) -> "account_check_ban" to emptyMap()
+            path == "/api/room-access" && method.equals("POST", true) -> "room_access_check" to emptyMap()
+            path == "/api/rooms" && method.equals("PUT", true) -> "room_save" to emptyMap()
             else -> return null
         }
         val data = if (body.isNotEmpty()) try { JSONObject(String(body, Charsets.UTF_8)) } catch (_: Exception) { return null } else JSONObject()
