@@ -100,6 +100,7 @@ private class SharedOkHttpConnection(
             path == "/api/profile-visitors" && method.equals("GET", true) -> "profile_visitors" to query.filterKeys { it in setOf("userId", "type", "compact") }
             path.matches(Regex("/api/store/inventory/[^/]+")) && method.equals("GET", true) -> "store_inventory" to mapOf("userId" to path.substringAfterLast("/"))
             path.matches(Regex("/api/lucky-bag/room/[^/]+")) && method.equals("GET", true) -> "lucky_bag_room" to mapOf("roomId" to path.substringAfterLast("/"))
+            path == "/api/lucky-bag/send" && method.equals("POST", true) -> "lucky_bag_send" to emptyMap()
             path == "/api/rooms" && method.equals("GET", true) && query.containsKey("roomId") -> "room_details" to mapOf("roomId" to query["roomId"].orEmpty())
             path == "/api/rooms/image" && method.equals("GET", true) -> "room_image" to mapOf("roomId" to query["roomId"].orEmpty())
             path == "/api/room-follows" && method.equals("POST", true) -> "room_follow_add" to emptyMap()
