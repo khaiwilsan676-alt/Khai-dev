@@ -482,10 +482,12 @@ private suspend fun loadZyoraLeaderboardFromXml(tab: String, period: String): Zy
     val board = root.optJSONObject("leaderboard") ?: return null
     val roomRows = board.optJSONObject("roomGiftContributions")?.optJSONArray("records") ?: JSONArray()
     val chatRows = board.optJSONObject("chatGiftContributions")?.optJSONArray("records") ?: JSONArray()
-    val receiptRows = root.optJSONObject("giftReceipts")?.optJSONArray("records") ?: JSONArray()
     val rows = when (tab) {
         "room" -> roomRows
-        "charm" -> if (receiptRows.length() > 0) receiptRows else chatRows
+        "charm" -> JSONArray().apply {
+            for (i in 0 until roomRows.length()) put(roomRows.optJSONObject(i))
+            for (i in 0 until chatRows.length()) put(chatRows.optJSONObject(i))
+        }
         else -> JSONArray().apply {
             for (i in 0 until roomRows.length()) put(roomRows.optJSONObject(i))
             for (i in 0 until chatRows.length()) put(chatRows.optJSONObject(i))
@@ -517,7 +519,7 @@ private suspend fun loadZyoraLeaderboardFromXml(tab: String, period: String): Zy
         }
         if (timestamp > 0L && timestamp < start) continue
         val id = (if (tab == "room") row.optString("roomId") else if (tab == "charm") {
-            listOf("recipientId", "recipientUid", "recipientAccountId", "receiverId", "userId").firstNotNullOfOrNull { row.optString(it).takeIf(String::isNotBlank) }
+            listOf("recipientId", "recipientUid", "recipientAccountId", "recipientUserId", "receiverId", "receiverUid", "receiverAccountId", "toUserId", "toUid", "targetUserId", "targetAccountId", "userId").firstNotNullOfOrNull { row.optString(it).takeIf(String::isNotBlank) }
         } else {
             listOf("senderId", "senderUid", "senderAccountId", "senderUserId", "userId", "accountId").firstNotNullOfOrNull { row.optString(it).takeIf(String::isNotBlank) }
         }) ?: continue
@@ -528,8 +530,8 @@ private suspend fun loadZyoraLeaderboardFromXml(tab: String, period: String): Zy
         val current = totals[id]
         totals[id] = if (current == null) ZyoraRank(
             id = id,
-            name = if (tab == "room") row.optString("roomName", row.optString("name", "Room")) else row.optString("senderName", row.optString("recipientName", "User")),
-            image = if (tab == "room") row.optString("roomImage", row.optString("image", "")) else row.optString("senderImage", row.optString("image", "")),
+            name = if (tab == "room") row.optString("roomName", row.optString("name", "Room")) else if (tab == "charm") row.optString("recipientName", row.optString("receiverName", row.optString("name", "User"))) else row.optString("senderName", row.optString("name", "User")),
+            image = if (tab == "room") row.optString("roomImage", row.optString("image", "")) else if (tab == "charm") row.optString("recipientImage", row.optString("receiverImage", row.optString("image", ""))) else row.optString("senderImage", row.optString("image", "")),
             coins = amount,
             country = row.optString("country"),
             gender = row.optString("gender"),
