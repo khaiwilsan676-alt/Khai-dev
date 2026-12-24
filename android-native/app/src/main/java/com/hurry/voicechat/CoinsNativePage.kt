@@ -647,7 +647,7 @@ private fun WalletNativePage(onBack: () -> Unit, initialTab: Int, onChat: (Strin
                         }
                     )
                 }
-                .then(if (tab == 2) Modifier else Modifier.nestedScroll(walletRefreshConnection).verticalScroll(walletScrollState))
+                .then(if (tab == 2) Modifier.nestedScroll(walletRefreshConnection) else Modifier.nestedScroll(walletRefreshConnection).verticalScroll(walletScrollState))
             ) {
 
                 // ─── Banner ───
@@ -800,7 +800,7 @@ private fun WalletNativePage(onBack: () -> Unit, initialTab: Int, onChat: (Strin
                             }
                         }
                     )
-                    2 -> AgentContent(onChat = onChat, currentUserId = walletUserId, modifier = Modifier.weight(1f))
+                    2 -> AgentContent(onChat = onChat, currentUserId = walletUserId, manualRefreshGeneration = manualRefreshGeneration, modifier = Modifier.weight(1f))
                 }
 
                 Spacer(Modifier.height(if (tab == 1) 100.dp else 24.dp))
@@ -1465,7 +1465,7 @@ private fun DiamondsContent(
 // UI UPDATED AGENT CONTENT (COMPACT LIKE IMAGE)
 // ═══════════════════════════════════════════════════════
 @Composable
-private fun AgentContent(onChat: (String, String, String) -> Unit, currentUserId: String, modifier: Modifier = Modifier) {
+private fun AgentContent(onChat: (String, String, String) -> Unit, currentUserId: String, manualRefreshGeneration: Int, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val authPrefs = remember(context) { context.getSharedPreferences("hurry_auth", Context.MODE_PRIVATE) }
     val currentUserPublicId = remember(currentUserId) {
@@ -1503,11 +1503,14 @@ private fun AgentContent(onChat: (String, String, String) -> Unit, currentUserId
     var onlineById by remember { mutableStateOf(emptyMap<String, Boolean>()) }
     var loaded by remember { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) {
-        // Seller IDs are owner-configured and must not vanish because a transient
-        // Render/MongoDB response returned an empty or incomplete list.
-        // Keep the last known-good cards and retry in the background.
-        while (true) {
+    LaunchedEffect(currentUserId, manualRefreshGeneration) {
+        // Cache-first: the approved seller cards render from SharedPreferences above.
+        // Do not poll every 15 seconds or refetch unchanged Agent data on each page open.
+        val lastFetch = sellerCachePrefs.getLong("approved_sellers_synced_at", 0L)
+        val cacheIsFresh = sellers.isNotEmpty() &&
+            System.currentTimeMillis() - lastFetch in 0..(5 * 60 * 1000L)
+        val forceRefresh = manualRefreshGeneration > 0
+        if (!cacheIsFresh || forceRefresh) {
             val refreshed = fetchWalletAgentSellers()
             if (!refreshed.isNullOrEmpty()) {
                 val stableRows = refreshed.filter { it.uid.isNotBlank() && it.accountId.isNotBlank() }
@@ -1523,12 +1526,14 @@ private fun AgentContent(onChat: (String, String, String) -> Unit, currentUserId
                             .put("dealLast30Days", seller.dealLast30Days)
                             .put("paymentMethod", seller.paymentMethod).put("whatsapp", seller.whatsapp))
                     }
-                    sellerCachePrefs.edit().putString("approved_sellers", cache.toString()).apply()
+                    sellerCachePrefs.edit()
+                        .putString("approved_sellers", cache.toString())
+                        .putLong("approved_sellers_synced_at", System.currentTimeMillis())
+                        .apply()
                 }
             }
-            loaded = true
-            kotlinx.coroutines.delay(15_000)
         }
+        loaded = true
     }
 
     val latestSellers by rememberUpdatedState(sellers)
