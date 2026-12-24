@@ -398,25 +398,10 @@ export default function StaffPanel() {
   const [activeTab, setActiveTab] = useState('dashboard');
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
 
-  const [users, setUsers] = useState<UserRecord[]>(() => {
-    if (typeof window === 'undefined') return [];
-    try {
-      const cached = sessionStorage.getItem('zyora_owner_users_cache_v1');
-      const parsed = cached ? JSON.parse(cached) : [];
-      return Array.isArray(parsed) ? parsed : [];
-    } catch {
-      return [];
-    }
-  });
-  const [loadingUsers, setLoadingUsers] = useState(() => {
-    if (typeof window === 'undefined') return true;
-    try {
-      const cached = sessionStorage.getItem('zyora_owner_users_cache_v1');
-      return !cached || !Array.isArray(JSON.parse(cached)) || JSON.parse(cached).length === 0;
-    } catch {
-      return true;
-    }
-  });
+  const [users, setUsers] = useState<UserRecord[]>([]);
+  // Owner pages must never block cached data behind a loading screen.
+  // The last successful snapshot is restored from localStorage after hydration.
+  const [loadingUsers, setLoadingUsers] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [usersPage, setUsersPage] = useState(1);
   const [selectedRoleFilter, setSelectedRoleFilter] = useState('All Roles');
@@ -588,9 +573,9 @@ export default function StaffPanel() {
       try {
         // Restore the last successful list immediately. Never replace it with
         // an empty response from a temporarily incomplete API page.
-        if (users.length === 0 && typeof window !== 'undefined') {
+        if (typeof window !== 'undefined') {
           try {
-            const cachedUsers = sessionStorage.getItem('zyora_owner_users_cache_v1');
+            const cachedUsers = localStorage.getItem('zyora_owner_users_cache_v1');
             if (cachedUsers) {
               const parsedUsers = JSON.parse(cachedUsers);
               if (Array.isArray(parsedUsers) && parsedUsers.length) setUsers(parsedUsers);
@@ -599,7 +584,6 @@ export default function StaffPanel() {
             console.warn('Owner users session cache could not be restored:', cacheReadError);
           }
         }
-        if (users.length === 0) setLoadingUsers(true);
         let fetchedList: UserRecord[] = [];
         let rawUsers: any[] = [];
         let createdRoomAccountIds = new Set<string>();
@@ -914,7 +898,7 @@ export default function StaffPanel() {
               [...previous, ...fetchedList].forEach((user) => byId.set(String(user.id), user));
               const merged = Array.from(byId.values());
               try {
-                sessionStorage.setItem('zyora_owner_users_cache_v1', JSON.stringify(merged));
+                localStorage.setItem('zyora_owner_users_cache_v1', JSON.stringify(merged));
               } catch (cacheError) {
                 console.warn('Owner users session cache could not be saved:', cacheError);
               }
