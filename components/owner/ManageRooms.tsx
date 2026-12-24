@@ -13,7 +13,7 @@ type RoomRecord = {
 
 type RoomCache = { rooms: RoomRecord[]; expiresAt: number };
 let roomsCache: RoomCache | null = null;
-const ROOM_CACHE_TTL = 120_000; // Keep rooms ready across Owner Panel tab switches.
+const ROOM_CACHE_TTL = Number.POSITIVE_INFINITY; // Keep the last MongoDB snapshot visible until a newer snapshot replaces it.
 const PAGE_SIZE = 25;
 const ROOM_STORAGE_KEY = 'zyora_owner_rooms_cache_v1';
 
@@ -21,7 +21,7 @@ const readStoredRoomsCache = (): RoomCache | null => {
   if (typeof window === 'undefined') return null;
   try {
     const parsed = JSON.parse(window.localStorage.getItem(ROOM_STORAGE_KEY) || 'null');
-    if (parsed && Array.isArray(parsed.rooms) && Number(parsed.expiresAt) > Date.now()) {
+    if (parsed && Array.isArray(parsed.rooms)) {
       return parsed as RoomCache;
     }
   } catch { /* Ignore an unavailable or malformed browser cache. */ }
@@ -194,7 +194,11 @@ export default function ManageRooms({ ownerSessionToken, initialOwnerIds, embedd
     // Tab changes unmount this component. Reuse the MongoDB-backed snapshot
     // immediately while it is fresh instead of requesting the same room list
     // again every time the Owner opens the Rooms tab.
-    if (roomsCache && Date.now() < roomsCache.expiresAt) {
+    // Always render the last MongoDB snapshot immediately. Never expire,
+    // hide, or replace it with a loading screen. Fetch the canonical MongoDB
+    // list silently in the background; a successful newer snapshot updates UI
+    // and persistent cache, while failures leave the existing data untouched.
+    if (roomsCache) {
       setRooms(roomsCache.rooms);
       setLoading(false);
       if (embedded && initialOwnerIds?.length) {
@@ -202,14 +206,6 @@ export default function ManageRooms({ ownerSessionToken, initialOwnerIds, embedd
         const ownedRoom = roomsCache.rooms.find(room => wanted.has(room.ownerId) || [room.raw?.ownerUid, room.raw?.ownerId, room.raw?.ownerAccountId, room.raw?.createdBy, room.raw?.hostId, room.raw?.userId, room.roomId].some(value => value && wanted.has(String(value))));
         if (ownedRoom) setSelectedRoom(ownedRoom);
       }
-      return () => { active = false; };
-    }
-
-    // Expired cache remains visible; refresh it in the background without
-    // replacing the room table with a loading screen.
-    if (roomsCache) {
-      setRooms(roomsCache.rooms);
-      setLoading(false);
     }
 
     const loadRooms = async () => {
@@ -291,7 +287,7 @@ export default function ManageRooms({ ownerSessionToken, initialOwnerIds, embedd
         }
       } catch (error) {
         console.error('Owner Manage Rooms load failed:', error);
-        if (active && !roomsCache?.rooms?.length) setRooms([]);
+        if (active && !roomsCache) setRooms([]);
       } finally {
         if (active) setLoading(false);
       }
