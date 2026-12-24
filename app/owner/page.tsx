@@ -704,8 +704,6 @@ export default function StaffPanel() {
               return user;
             });
             if (!rawUsers.length && Number(usersNode.getAttribute('total') || 0) > 0) throw new Error('Users XML reports existing users but contains no user records.');
-          } finally {
-            window.clearTimeout(timeoutId);
           }
 
 
