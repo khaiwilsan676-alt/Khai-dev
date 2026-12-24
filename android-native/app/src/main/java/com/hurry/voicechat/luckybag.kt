@@ -86,7 +86,7 @@ fun LuckyBag(senderId: String, senderName: String, senderImage: String, roomId: 
         val remote = withContext(Dispatchers.IO) {
             runCatching {
                 val encoded = java.net.URLEncoder.encode(roomId, "UTF-8")
-                val connection = (URL("https://zyora-group-voice-chat.onrender.com/api/lucky-bag/room/" + encoded).openConnection() as HttpURLConnection).apply {
+                val connection = (ZyoraHttpGateway.openConnection("https://zyora-group-voice-chat.onrender.com/api/lucky-bag/room/" + encoded) as HttpURLConnection).apply {
                     connectTimeout = 5000; readTimeout = 5000
                 }
                 try {
@@ -134,7 +134,7 @@ fun LuckyBag(senderId: String, senderName: String, senderImage: String, roomId: 
     LaunchedEffect(showClaim, roomId) {
         while (showClaim) {
             refreshClaimDetails()
-            kotlinx.coroutines.delay(1500L)
+            kotlinx.coroutines.delay(5000L)
         }
     }
 
@@ -224,14 +224,19 @@ fun LuckyBag(senderId: String, senderName: String, senderImage: String, roomId: 
                                             .put("amount", selectedCoins)
                                             .put("recipients", recipients)
                                         val idToken = SocketIOConfig.getFirebaseIdToken() ?: error("Please sign in again.")
-                                        val connection = (URL("https://zyora-group-voice-chat.onrender.com/api/lucky-bag/send").openConnection() as HttpURLConnection).apply { setRequestProperty("Authorization", "Bearer $idToken");
+                                        val gatewayEnvelope = JSONObject()
+                                            .put("operation", "lucky_bag_send")
+                                            .put("params", JSONObject())
+                                            .put("data", payload)
+                                        val connection = (ZyoraHttpGateway.openConnection("https://zyora-group-voice-chat.onrender.com/api/gateway") as HttpURLConnection).apply {
+                                            setRequestProperty("Authorization", "Bearer $idToken")
                                             requestMethod = "POST"
-                                            connectTimeout = 12000
+                                            connectTimeout = 10000
                                             readTimeout = 15000
                                             doOutput = true
                                             setRequestProperty("Content-Type", "application/json")
                                         }
-                                        connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+                                        connection.outputStream.use { it.write(gatewayEnvelope.toString().toByteArray(Charsets.UTF_8)) }
                                         val status = connection.responseCode
                                         val stream = if (status in 200..299) connection.inputStream else connection.errorStream
                                         val response = stream.bufferedReader().use { it.readText() }

@@ -234,6 +234,25 @@ private suspend fun loadAuthoritativePublicProfileGifts(
     mirrorGifts
 }
 
+private fun mergePublicProfileGifts(
+    existing: List<Pair<String, Int>>,
+    incoming: List<Pair<String, Int>>
+): List<Pair<String, Int>> {
+    val merged = linkedMapOf<String, Pair<String, Int>>()
+    (existing + incoming).forEach { (image, count) ->
+        if (image.isBlank() || count <= 0) return@forEach
+        val key = runCatching {
+            URL(image).path.substringAfterLast("/public/", image).trimStart('/').removePrefix("public/").lowercase()
+        }.getOrElse {
+            image.substringAfterLast("/public/", image).trimStart('/').removePrefix("public/").lowercase()
+        }
+        if (key.isBlank()) return@forEach
+        val previous = merged[key]
+        merged[key] = (previous?.first ?: image) to max(previous?.second ?: 0, count)
+    }
+    return merged.values.toList()
+}
+
 private fun normalizePublicProfileReceivedGifts(profile: JSONObject?): List<Pair<String, Int>> = runCatching {
     val giftArray = profile?.optJSONArray("receivedGifts")
         ?: org.json.JSONArray(profile?.optString("receivedGifts", "[]") ?: "[]")
@@ -557,6 +576,7 @@ fun PublicProfileScreen(
                     receivedGifts = current
                     persistPublicProfileGifts(current)
                 }
+                giftRefreshTick++
                 levelRefreshTick++
             }
         }
@@ -1137,7 +1157,16 @@ fun PublicProfileScreen(
         val albums = ProfilePersistence.stringList(merged.optString("albumImages", ""))
         albumImages = albums
 
-        receivedGifts = normalizePublicProfileReceivedGifts(merged)
+        // Generic profile refreshes can omit receivedGifts. Missing data is not
+        // an empty gift snapshot, so keep the already-visible/cached gift section.
+        if (merged.has("receivedGifts") && !merged.isNull("receivedGifts")) {
+            val refreshedGifts = normalizePublicProfileReceivedGifts(merged)
+            val preservedGifts = mergePublicProfileGifts(receivedGifts, refreshedGifts)
+            if (preservedGifts != receivedGifts) {
+                receivedGifts = preservedGifts
+                persistPublicProfileGifts(preservedGifts)
+            }
+        }
 
         val covers = ProfilePersistence.stringList(merged.optString("coverPhotos", ""))
         if (covers.isNotEmpty()) {
@@ -1229,7 +1258,7 @@ fun PublicProfileScreen(
     // whenever this profile is opened. null means lookup failed or no matching
     // identity was found; an empty list is a confirmed server snapshot with no
     // active gifts (including gifts whose seven-day expiry has passed).
-    LaunchedEffect(targetPresenceIds) {
+    LaunchedEffect(targetPresenceIds, giftRefreshTick) {
         if (targetPresenceIds.isEmpty()) return@LaunchedEffect
         val latestGifts = loadAuthoritativePublicProfileGifts(profileRequestTarget, SocketIOConfig.BASE_URL)
         if (latestGifts != null && latestGifts != receivedGifts) {

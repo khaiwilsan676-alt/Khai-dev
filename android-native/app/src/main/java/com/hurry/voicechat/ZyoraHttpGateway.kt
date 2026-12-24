@@ -92,7 +92,7 @@ private class SharedOkHttpConnection(
             path == "/api/wallet/demo-recharge" && method.equals("POST", true) -> "wallet_demo_recharge" to emptyMap()
             path == "/api/wallet/exchange" && method.equals("POST", true) -> "wallet_exchange" to emptyMap()
             path == "/api/users" && method.equals("GET", true) && query["sellers"] == "true" -> "seller_list" to emptyMap()
-            path == "/api/users" && method.equals("GET", true) -> "user_search" to query.filterKeys { it in setOf("search", "accountId", "q") }
+            path == "/api/users" && method.equals("GET", true) -> "user_search" to query.filterKeys { it in setOf("search", "accountId", "q", "searchMode") }
             path.matches(Regex("/api/seller/wallet/[^/]+")) && method.equals("GET", true) -> "seller_wallet" to mapOf("userId" to path.substringAfterLast("/"))
             path == "/api/cd-key/status" && method.equals("GET", true) -> "cd_key_status" to emptyMap()
             path == "/api/cd-key/apply" && method.equals("POST", true) -> "cd_key_apply" to emptyMap()
@@ -100,6 +100,7 @@ private class SharedOkHttpConnection(
             path == "/api/profile-visitors" && method.equals("GET", true) -> "profile_visitors" to query.filterKeys { it in setOf("userId", "type", "compact") }
             path.matches(Regex("/api/store/inventory/[^/]+")) && method.equals("GET", true) -> "store_inventory" to mapOf("userId" to path.substringAfterLast("/"))
             path.matches(Regex("/api/lucky-bag/room/[^/]+")) && method.equals("GET", true) -> "lucky_bag_room" to mapOf("roomId" to path.substringAfterLast("/"))
+            path == "/api/lucky-bag/send" && method.equals("POST", true) -> "lucky_bag_send" to emptyMap()
             path == "/api/rooms" && method.equals("GET", true) && query.containsKey("roomId") -> "room_details" to mapOf("roomId" to query["roomId"].orEmpty())
             path == "/api/rooms/image" && method.equals("GET", true) -> "room_image" to mapOf("roomId" to query["roomId"].orEmpty())
             path == "/api/room-follows" && method.equals("POST", true) -> "room_follow_add" to emptyMap()
