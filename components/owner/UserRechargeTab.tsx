@@ -34,9 +34,30 @@ const dateTime = (value: number) => value
   ? new Date(value).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })
   : '—';
 
+const RECHARGE_CACHE_KEY = 'zyora_owner_recharges_cache_v1';
+const rechargeHistoryCache = new Map<string, RechargeDetail[]>();
+let rechargeRecordsCache: RechargeRow[] = [];
+
+function readRechargeCache(): RechargeRow[] {
+  if (rechargeRecordsCache.length) return rechargeRecordsCache;
+  try {
+    const raw = typeof window !== 'undefined' ? sessionStorage.getItem(RECHARGE_CACHE_KEY) : null;
+    const parsed = raw ? JSON.parse(raw) : [];
+    if (Array.isArray(parsed)) rechargeRecordsCache = parsed;
+  } catch { /* keep the in-memory snapshot */ }
+  return rechargeRecordsCache;
+}
+
+function saveRechargeCache(rows: RechargeRow[]) {
+  rechargeRecordsCache = rows;
+  try {
+    if (typeof window !== 'undefined') sessionStorage.setItem(RECHARGE_CACHE_KEY, JSON.stringify(rows));
+  } catch { /* storage can be unavailable or full; in-memory cache remains */ }
+}
+
 export default function UserRechargeTab({ ownerSessionToken }: { ownerSessionToken: string }) {
-  const [records, setRecords] = useState<RechargeRow[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [records, setRecords] = useState<RechargeRow[]>(() => readRechargeCache());
+  const [loading, setLoading] = useState(() => readRechargeCache().length === 0);
   const [error, setError] = useState('');
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<RechargeRow | null>(null);
@@ -45,7 +66,13 @@ export default function UserRechargeTab({ ownerSessionToken }: { ownerSessionTok
   const [historyError, setHistoryError] = useState('');
 
   const loadRecords = useCallback(async () => {
-    setLoading(true);
+    // Keep the last MongoDB snapshot visible; only show a blocking loader on first-ever load.
+    setRecords((current) => {
+      const cached = current.length ? current : readRechargeCache();
+      if (cached.length) setLoading(false);
+      else setLoading(true);
+      return cached;
+    });
     setError('');
     try {
       const response = await fetch(apiUrl('/api/owner/recharges/list'), {
@@ -56,7 +83,9 @@ export default function UserRechargeTab({ ownerSessionToken }: { ownerSessionTok
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data?.error || 'Could not load recharge records.');
-      setRecords(Array.isArray(data.records) ? data.records : []);
+      const freshRows = Array.isArray(data.records) ? data.records : [];
+      saveRechargeCache(freshRows);
+      setRecords(freshRows);
     } catch (err: any) {
       setError(err?.message || 'Could not load recharge records.');
     } finally {
@@ -76,9 +105,10 @@ export default function UserRechargeTab({ ownerSessionToken }: { ownerSessionTok
 
   const openHistory = async (row: RechargeRow) => {
     setSelected(row);
-    setHistory([]);
+    const cachedHistory = rechargeHistoryCache.get(row.walletDocumentId) || [];
+    setHistory(cachedHistory);
     setHistoryError('');
-    setHistoryLoading(true);
+    setHistoryLoading(cachedHistory.length === 0);
     try {
       const response = await fetch(apiUrl('/api/owner/recharges/history'), {
         method: 'POST',
@@ -88,7 +118,9 @@ export default function UserRechargeTab({ ownerSessionToken }: { ownerSessionTok
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data?.error || 'Could not load this user’s recharge history.');
-      setHistory(Array.isArray(data.recharges) ? data.recharges : []);
+      const freshHistory = Array.isArray(data.recharges) ? data.recharges : [];
+      rechargeHistoryCache.set(row.walletDocumentId, freshHistory);
+      setHistory(freshHistory);
     } catch (err: any) {
       setHistoryError(err?.message || 'Could not load recharge history.');
     } finally {
