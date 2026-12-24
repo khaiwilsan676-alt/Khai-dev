@@ -172,7 +172,7 @@ private suspend fun fetchCanonicalWallet(userId: String): JSONObject? = withCont
     runCatching {
         val idToken = SocketIOConfig.getFirebaseIdToken() ?: return@runCatching null
         val encoded = URLEncoder.encode(userId, "UTF-8")
-        val connection = (URL("https://zyora-group-voice-chat.onrender.com/api/lucky-bag/wallet/$encoded").openConnection() as HttpURLConnection).apply {
+        val connection = (ZyoraHttpGateway.openConnection("https://zyora-group-voice-chat.onrender.com/api/lucky-bag/wallet/$encoded") as HttpURLConnection).apply {
             connectTimeout = 12000
             readTimeout = 12000
             setRequestProperty("Cache-Control", "no-cache, no-store")
@@ -189,7 +189,7 @@ private suspend fun fetchCanonicalWallet(userId: String): JSONObject? = withCont
 private suspend fun rechargeCanonicalWallet(userId: String, price: Int): JSONObject? = withContext(Dispatchers.IO) {
     runCatching {
         val idToken = SocketIOConfig.getFirebaseIdToken() ?: return@runCatching null
-        val connection = (URL("https://zyora-group-voice-chat.onrender.com/api/wallet/demo-recharge").openConnection() as HttpURLConnection).apply {
+        val connection = (ZyoraHttpGateway.openConnection("https://zyora-group-voice-chat.onrender.com/api/wallet/demo-recharge") as HttpURLConnection).apply {
             requestMethod = "POST"
             connectTimeout = 12000
             readTimeout = 12000
@@ -210,7 +210,7 @@ private suspend fun rechargeCanonicalWallet(userId: String, price: Int): JSONObj
 private suspend fun exchangeCanonicalWallet(userId: String, diamonds: Long): JSONObject? = withContext(Dispatchers.IO) {
     runCatching {
         val idToken = SocketIOConfig.getFirebaseIdToken() ?: return@runCatching null
-        val connection = (URL("https://zyora-group-voice-chat.onrender.com/api/wallet/exchange").openConnection() as HttpURLConnection).apply {
+        val connection = (ZyoraHttpGateway.openConnection("https://zyora-group-voice-chat.onrender.com/api/wallet/exchange") as HttpURLConnection).apply {
             requestMethod = "POST"
             connectTimeout = 12000
             readTimeout = 12000
@@ -268,7 +268,7 @@ private fun JSONObject.firstAgentValue(vararg keys: String): String =
 
 private suspend fun fetchWalletAgentSellers(): List<WalletAgentSeller>? = withContext(Dispatchers.IO) {
     runCatching {
-        val connection = (URL("https://zyora-group-voice-chat.onrender.com/api/users?sellers=true").openConnection() as HttpURLConnection).apply {
+        val connection = (ZyoraHttpGateway.openConnection("https://zyora-group-voice-chat.onrender.com/api/users?sellers=true") as HttpURLConnection).apply {
             connectTimeout = 12000
             readTimeout = 20000
         }
@@ -303,7 +303,7 @@ private suspend fun fetchWalletAgentSellers(): List<WalletAgentSeller>? = withCo
                     // Read the dedicated Seller Center wallet, not the user's Coins wallet.
                     val encodedSellerId = URLEncoder.encode(seller.uid, "UTF-8")
                     val sellerWallet = runCatching {
-                        val connection = (URL("https://zyora-group-voice-chat.onrender.com/api/seller/wallet/$encodedSellerId").openConnection() as HttpURLConnection).apply {
+                        val connection = (ZyoraHttpGateway.openConnection("https://zyora-group-voice-chat.onrender.com/api/seller/wallet/$encodedSellerId") as HttpURLConnection).apply {
                             connectTimeout = 12000
                             readTimeout = 12000
                             setRequestProperty("Cache-Control", "no-cache, no-store")
