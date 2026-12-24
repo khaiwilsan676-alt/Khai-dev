@@ -1,5 +1,6 @@
 'use client';
 
+import React from 'react';
 import { Search } from 'lucide-react';
 import { apiUrl } from '@/src/lib/api';
 
