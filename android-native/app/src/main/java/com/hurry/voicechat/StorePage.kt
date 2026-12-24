@@ -812,10 +812,19 @@ private data class NativeStoreItem(
     val ownedByDefault: Boolean = false,
     val eventBased: Boolean = false
 )
-private fun nativeStoreAssetUrl(item: NativeStoreItem, path: String): String =
-    // Gemshine's uploaded file is hosted in Zyora-Voice-Chat/public, not the
-    // legacy Hurry-Voice-Chat asset repository.
-    (if (item.id == "a5" || item.id == "a9") ZyoraStoreAssetBase else StoreAssetBase) + path
+private fun nativeStoreAssetUrl(item: NativeStoreItem, path: String): String {
+    val value = path.trim()
+    if (value.isBlank()) return ""
+    if (value.startsWith("file:", true) || value.startsWith("content:", true)) return value
+    val uri = runCatching { Uri.parse(value) }.getOrNull()
+    val host = uri?.host.orEmpty().lowercase()
+    if (host == "raw.githubusercontent.com" && uri?.path.orEmpty().contains("/Khai-dev/main/public/")) return value
+    val assetPath = if (uri?.scheme == "http" || uri?.scheme == "https") uri.lastPathSegment.orEmpty() else value.trimStart('/')
+    val filename = Uri.decode(assetPath).trim()
+    if (filename.isBlank() || filename.contains('?') || filename.contains('#')) return ""
+    // All store artwork and previews are static repository assets; never proxy media through Render.
+    return StoreAssetBase + Uri.encode(filename)
+}
 
 private val nativeStoreTabs = listOf(
     NativeStoreTab("Vehicle", "Vehicle", "IMG_20260913_090019.png"),

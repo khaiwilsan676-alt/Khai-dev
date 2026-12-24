@@ -132,10 +132,16 @@ private const val GITHUB_PUBLIC_BASE_URL =
     "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/"
 
 private fun giftAssetUrl(path: String): String {
-    if (path.startsWith("https://") || path.startsWith("http://") || path.startsWith("file:") || path.startsWith("content:")) return path
-    // Resolve native gift media directly from the committed public assets.
-    // The previous Vercel host could serve a stale deployment for newly added files.
-    return GITHUB_PUBLIC_BASE_URL + path.trimStart('/')
+    val value = path.trim()
+    if (value.isBlank()) return ""
+    if (value.startsWith("file:", true) || value.startsWith("content:", true)) return value
+    val uri = runCatching { Uri.parse(value) }.getOrNull()
+    val host = uri?.host.orEmpty().lowercase()
+    if (host == "raw.githubusercontent.com" && uri?.path.orEmpty().contains("/Khai-dev/main/public/")) return value
+    val assetPath = if (uri?.scheme == "http" || uri?.scheme == "https") uri.lastPathSegment.orEmpty() else value.trimStart('/')
+    val filename = Uri.decode(assetPath).trim()
+    if (filename.isBlank() || filename.contains('?') || filename.contains('#')) return ""
+    return GITHUB_PUBLIC_BASE_URL + Uri.encode(filename)
 }
 
 // ============================================================
