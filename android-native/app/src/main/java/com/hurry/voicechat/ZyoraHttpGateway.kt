@@ -26,6 +26,10 @@ internal object ZyoraHttpGateway {
 
     fun openConnection(url: URL): HttpURLConnection =
         SharedOkHttpConnection(url, client)
+
+    /** Accept legacy string call sites while keeping URL-based transport internally. */
+    fun openConnection(url: String): HttpURLConnection =
+        openConnection(URL(url))
 }
 
 private class SharedOkHttpConnection(
