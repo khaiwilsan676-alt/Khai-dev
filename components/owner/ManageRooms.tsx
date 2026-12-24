@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import { API_URL, apiUrl } from '@/src/lib/api';
+import socket from '@/src/lib/socket';
 
 const ROOM_API_BASE = API_URL;
 const ROOM_CUP_API_BASE = API_URL;
@@ -13,6 +14,8 @@ type RoomRecord = {
 
 type RoomCache = { rooms: RoomRecord[]; expiresAt: number };
 let roomsCache: RoomCache | null = null;
+let roomsSnapshotLoaded = false;
+let roomsLoadPromise: Promise<void> | null = null;
 const ROOM_CACHE_TTL = Number.POSITIVE_INFINITY; // Keep the last MongoDB snapshot visible until a newer snapshot replaces it.
 const PAGE_SIZE = 25;
 const ROOM_STORAGE_KEY = 'zyora_owner_rooms_cache_v1';
@@ -190,6 +193,7 @@ export default function ManageRooms({ ownerSessionToken, initialOwnerIds, embedd
     let active = true;
     if (embedded) setSelectedRoom(null);
     if (!roomsCache) roomsCache = readStoredRoomsCache();
+    if (roomsCache) roomsSnapshotLoaded = true;
 
     // Tab changes unmount this component. Reuse the MongoDB-backed snapshot
     // immediately while it is fresh instead of requesting the same room list
@@ -209,6 +213,9 @@ export default function ManageRooms({ ownerSessionToken, initialOwnerIds, embedd
     }
 
     const loadRooms = async () => {
+      if (roomsSnapshotLoaded) return;
+      if (roomsLoadPromise) return roomsLoadPromise;
+      roomsLoadPromise = (async () => {
       try {
         const pageSize = 100;
         const rows: any[] = [];
@@ -310,6 +317,7 @@ export default function ManageRooms({ ownerSessionToken, initialOwnerIds, embedd
         if (roomsChanged || !roomsCache) {
           persistRoomsCache({ rooms: nextCacheRooms, expiresAt: Date.now() + ROOM_CACHE_TTL });
         }
+        roomsSnapshotLoaded = true;
         if (active && roomsChanged) {
           setRooms(nextCacheRooms);
           if (embedded && initialOwnerIds?.length) {
@@ -323,10 +331,24 @@ export default function ManageRooms({ ownerSessionToken, initialOwnerIds, embedd
         if (active && !roomsCache) setRooms([]);
       } finally {
         if (active) setLoading(false);
+        roomsLoadPromise = null;
       }
+      })();
+      return roomsLoadPromise;
     };
-    void loadRooms();
-    return () => { active = false; };
+    if (!roomsSnapshotLoaded && !roomsCache) void loadRooms();
+    const refreshRoomsOnChange = () => {
+      roomsSnapshotLoaded = false;
+      void loadRooms();
+    };
+    socket.on('owner_rooms_changed', refreshRoomsOnChange);
+    socket.on('owner_users_changed', refreshRoomsOnChange);
+    if (!socket.connected) socket.connect();
+    return () => {
+      active = false;
+      socket.off('owner_rooms_changed', refreshRoomsOnChange);
+      socket.off('owner_users_changed', refreshRoomsOnChange);
+    };
   }, [embedded, initialOwnerIds?.join('|'), ownerSessionToken]);
 
   const filteredRooms = useMemo(() => {
