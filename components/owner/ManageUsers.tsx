@@ -1,6 +1,7 @@
 'use client';
 
 import { Search } from 'lucide-react';
+import { apiUrl } from '@/src/lib/api';
 
 type ManageUsersProps = {
   ownerSessionToken: string;
