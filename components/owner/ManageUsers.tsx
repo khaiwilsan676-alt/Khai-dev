@@ -32,6 +32,9 @@ export default function ManageUsers({
   setUsersPage, usersPage, usersPageSize, usersPageCount,
   paginatedUsers, filteredUsers, ownerUserImageUrl
 }: ManageUsersProps) {
+  const [giftHistory] = React.useState<any[]>([]);
+  const [giftHistoryLoading] = React.useState(false);
+
   return (
     <>
         {!selectedManageUser && (
