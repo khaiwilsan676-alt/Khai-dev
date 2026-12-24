@@ -698,11 +698,14 @@ export default function StaffPanel() {
               if (type === 'boolean') return value.trim().toLowerCase() === 'true';
               return value;
             };
-            rawUsers = Array.from(usersNode.children).filter((node) => node.tagName === 'user').map((node) => {
+            const xmlUsers = Array.from(usersNode.children).filter((node) => node.tagName === 'user').map((node) => {
               const user = Object.fromEntries(Array.from(node.children).filter((field) => field.tagName === 'field').map((field) => [field.getAttribute('name') || '', readField(field)]));
               if (!user.id && node.getAttribute('id')) user.id = node.getAttribute('id');
               return user;
             });
+            // A later JSON page may fail after earlier pages succeeded. Never
+            // replace those valid MongoDB rows with a partial XML mirror.
+            if (!rawUsers.length) rawUsers = xmlUsers;
             if (!rawUsers.length && Number(usersNode.getAttribute('total') || 0) > 0) throw new Error('Users XML reports existing users but contains no user records.');
           }
 
