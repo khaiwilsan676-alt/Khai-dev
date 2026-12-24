@@ -366,7 +366,17 @@ export default function ManageRooms({ ownerSessionToken, initialOwnerIds, embedd
   const filteredRooms = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
     return rooms.filter((room) => {
-      const matchesQuery = !query || [room.name, room.roomId, room.ownerId, room.ownerName].some((value) => value.toLowerCase().includes(query));
+      // Search both visible columns and the original MongoDB identity fields.
+      // Older room records may store the owner under createdBy/hostId/userId.
+      const roomSearchValues = [
+        room.name, room.roomId, room.ownerId, room.ownerName,
+        room.id, room.raw?.accountId, room.raw?.id, room.raw?.roomId,
+        room.raw?.ownerUid, room.raw?.ownerId, room.raw?.ownerAccountId,
+        room.raw?.createdBy, room.raw?.creatorId, room.raw?.hostId,
+        room.raw?.userId, room.raw?.owner?.uid, room.raw?.owner?.id,
+        room.raw?.roomOwner?.uid, room.raw?.roomOwner?.id
+      ].filter(Boolean).map((value) => String(value).toLowerCase());
+      const matchesQuery = !query || roomSearchValues.some((value) => value.includes(query));
       const stateVal = getRoomState(room).toLowerCase();
       const matchesState = stateFilter === 'all' || stateVal === stateFilter;
       const liveText = isRoomLive(room) ? 'yes' : 'no';
