@@ -347,15 +347,6 @@ private fun WalletNativePage(onBack: () -> Unit, initialTab: Int, onChat: (Strin
     val walletAccountId = remember {
         authPrefs.getString("accountId", "").orEmpty().ifBlank { walletUserId }
     }
-    val walletSocket = remember(walletUserId, walletAccountId) {
-        runCatching {
-            IO.socket(SocketIOConfig.BASE_URL, IO.Options().apply {
-                transports = arrayOf("websocket")
-                reconnection = true
-            })
-        }.getOrNull()
-    }
-
     var tab by remember { mutableStateOf(initialTab) }
     val walletScrollState = rememberScrollState()
     val density = LocalDensity.current
@@ -397,66 +388,8 @@ private fun WalletNativePage(onBack: () -> Unit, initialTab: Int, onChat: (Strin
     var diamonds by remember(walletUserId) {
         mutableStateOf(walletCachePrefs.getLong("diamonds_$walletUserId", walletCachePrefs.getLong("diamonds_$walletAccountId", 0L)).coerceAtLeast(0L))
     }
-    var lastWalletEventAt by remember(walletUserId) { mutableLongStateOf(0L) }
     // In-flight HTTP snapshots must never replace a newer Socket.IO wallet event.
     var walletEventGeneration by remember(walletUserId) { mutableIntStateOf(0) }
-    DisposableEffect(walletSocket, walletUserId, walletAccountId) {
-        val registerWalletIdentity = {
-            if (walletUserId.isNotBlank()) {
-                walletSocket?.emit(
-                    "register",
-                    JSONObject().put("userId", walletUserId).put("accountId", walletAccountId)
-                )
-            }
-        }
-        val onConnect = Emitter.Listener { registerWalletIdentity() }
-        val onBalanceUpdated = Emitter.Listener { args ->
-            val payload = args.firstOrNull() as? JSONObject ?: return@Listener
-            val eventUserId = payload.optString("userId")
-            val updatedBalance = payload.optLong("balance", -1L)
-            val eventAt = payload.optLong("updatedAt", System.currentTimeMillis())
-            if (eventUserId in setOf(walletUserId, walletAccountId) && updatedBalance >= 0L && eventAt >= lastWalletEventAt) {
-                val transactionIds = payload.optJSONArray("transactionIds")
-                if (transactionIds != null) {
-                    for (index in 0 until transactionIds.length()) {
-                        transactionIds.optString(index).takeIf { it.isNotBlank() }
-                            ?.let { NativeWalletPending.acknowledge(context, walletUserId, it) }
-                    }
-                } else {
-                    payload.optString("transactionId").takeIf { it.isNotBlank() }
-                        ?.let { NativeWalletPending.acknowledge(context, walletUserId, it) }
-                }
-                val visibleBalance = (updatedBalance + NativeWalletPending.delta(context, walletUserId)).coerceAtLeast(0L)
-                lastWalletEventAt = eventAt
-                walletEventGeneration += 1
-                val updatedDiamonds = payload.optLong("diamonds", diamonds).coerceAtLeast(0L)
-                scope.launch {
-                    coins = visibleBalance
-                    diamonds = updatedDiamonds
-                    walletCachePrefs.edit()
-                        .putLong("balance_$walletUserId", visibleBalance)
-                        .putLong("diamonds_$walletUserId", updatedDiamonds)
-                        .putLong("last_sync_$walletUserId", eventAt)
-                        .putLong("balance_$walletAccountId", visibleBalance)
-                        .putLong("diamonds_$walletAccountId", updatedDiamonds)
-                        .putLong("last_sync_$walletAccountId", eventAt)
-                        .apply()
-                    withContext(Dispatchers.IO) {
-                        dao.saveUserData(UserDataEntity(balance = visibleBalance, diamonds = updatedDiamonds))
-                    }
-                }
-            }
-        }
-        walletSocket?.on(Socket.EVENT_CONNECT, onConnect)
-        walletSocket?.on("wallet_balance_updated", onBalanceUpdated)
-        if (walletSocket?.connected() == true) registerWalletIdentity() else walletSocket?.connect()
-        onDispose {
-            walletSocket?.off(Socket.EVENT_CONNECT, onConnect)
-            walletSocket?.off("wallet_balance_updated", onBalanceUpdated)
-            walletSocket?.disconnect()
-            walletSocket?.close()
-        }
-    }
     var din by remember { mutableStateOf("") }
     var cin by remember { mutableStateOf("") }
     var rate by remember { mutableStateOf("100%") }
