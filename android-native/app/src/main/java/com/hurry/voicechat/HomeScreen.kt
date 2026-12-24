@@ -774,9 +774,9 @@ fun HomeScreen(
             if (successfulCategories > 0 && completeDailyAvatarSet) {
                 cache.lastRefreshAt = System.currentTimeMillis()
             }
+            leaderboardAvatarsReady = completeDailyAvatarSet
         } finally {
             cache.refreshInFlight = false
-            leaderboardAvatarsReady = true
         }
     }
     // Shared cache snapshot is read in HomeScreen scope for the three leaderboard cards.
