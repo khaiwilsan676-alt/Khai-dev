@@ -101,7 +101,7 @@ fun SearchPage(onBack:()->Unit={},onOpenProfile:(RoomProfileUser)->Unit={},onOpe
             runCatching {
                 val encoded=URLEncoder.encode(q,"UTF-8")
                 val endpoint = if (tab == "Room") "https://zyora-group-voice-chat.onrender.com/api/rooms?search=$encoded&limit=50" else "https://zyora-group-voice-chat.onrender.com/api/users?search=$encoded&searchMode=exact"
-                val conn=URL(endpoint).openConnection() as HttpURLConnection
+                val conn=ZyoraHttpGateway.openConnection(endpoint)
                 conn.connectTimeout=6000; conn.readTimeout=6500
                 conn.setRequestProperty("Accept", "application/json")
                 conn.setRequestProperty("Cache-Control", "no-cache")
@@ -173,10 +173,11 @@ fun SearchPage(onBack:()->Unit={},onOpenProfile:(RoomProfileUser)->Unit={},onOpe
                     }
                     list
                 } finally { conn.disconnect() }
-            }.getOrDefault(emptyList())
+            }.getOrNull()
         }
         if (requestToken == requestId) {
-            results = fetched
+            // A transport/server failure is not a confirmed empty search result.
+            if (fetched != null) results = fetched
             searching = false
         }
     }
