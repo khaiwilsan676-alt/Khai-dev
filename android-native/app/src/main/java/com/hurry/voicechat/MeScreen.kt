@@ -204,9 +204,9 @@ fun MeScreen(onOpen: (String) -> Unit = {}, onPublicProfile: (RoomProfileUser) -
                 (event.optJSONArray("followerAliases")?.let { aliases ->
                     (0 until aliases.length()).any { visitorIdentityAliases.contains(aliases.optString(it)) }
                 } ?: false)
-            if (targetMatches || followerMatches) {
-                // Apply the committed server counts directly to the Me tab.
-                // Do not wait for a second GET after every follow/unfollow.
+            if (targetMatches || followerMatches) followScope.launch {
+                // Socket callbacks run off the Compose thread. Apply the committed
+                // server counts on the main coroutine without another blocking GET.
                 if (targetMatches && event.has("followers")) {
                     fansCount = event.optInt("followers").coerceAtLeast(0)
                 }
@@ -217,17 +217,13 @@ fun MeScreen(onOpen: (String) -> Unit = {}, onPublicProfile: (RoomProfileUser) -
                     friendsCount = event.optInt("friends").coerceAtLeast(0)
                 }
                 followCountsReady = true
-                followScope.launch {
-                    withContext(Dispatchers.IO) {
-                        SocialFollowApi.cacheSnapshot(
-                            context, visitorUserId,
-                            SocialFollowSnapshot(
-                                followers = fansCount,
-                                followingCount = followingCount,
-                                friends = friendsCount
-                            )
-                        )
-                    }
+                val snapshot = SocialFollowSnapshot(
+                    followers = fansCount,
+                    followingCount = followingCount,
+                    friends = friendsCount
+                )
+                withContext(Dispatchers.IO) {
+                    SocialFollowApi.cacheSnapshot(context, visitorUserId, snapshot)
                 }
             }
         }
