@@ -172,18 +172,32 @@ export default function ManageRooms({ ownerSessionToken, initialOwnerIds, embedd
     if (embedded) setSelectedRoom(null);
     const loadRooms = async () => {
       try {
-        const [response, usersResponse] = await Promise.all([
-          fetch(`${ROOM_API_BASE}/api/rooms?ownerPanel=true`, { cache: 'no-store', headers: { Accept: 'application/json', Authorization: `Bearer ${ownerSessionToken}` } }),
-          fetch(apiUrl('/api/users'), { cache: 'no-store', headers: { Accept: 'application/json' } }).catch(() => null)
-        ]);
-        if (!response.ok) throw new Error(`Rooms API failed: ${response.status}`);
-        const data = await response.json();
-        const rows = Array.isArray(data?.rooms) ? data.rooms : [];
-        let users: any[] = [];
-        if (usersResponse?.ok) {
-          const usersData = await usersResponse.json().catch(() => ({}));
-          users = Array.isArray(usersData?.users) ? usersData.users : [];
+        const pageSize = 100;
+        const rows: any[] = [];
+        let offset = 0;
+        let expectedTotal = Number.POSITIVE_INFINITY;
+        while (offset < expectedTotal) {
+          const response = await fetch(`${ROOM_API_BASE}/api/rooms?ownerPanel=true&limit=${pageSize}&offset=${offset}`, {
+            cache: 'no-store',
+            headers: { Accept: 'application/json', Authorization: `Bearer ${ownerSessionToken}` }
+          });
+          if (!response.ok) throw new Error(`Rooms API failed: ${response.status}`);
+          const data = await response.json();
+          const pageRows = Array.isArray(data?.rooms) ? data.rooms : [];
+          rows.push(...pageRows);
+          const reportedTotal = Number(data?.total);
+          if (Number.isFinite(reportedTotal) && reportedTotal >= 0) expectedTotal = reportedTotal;
+          offset += pageRows.length;
+          if (!pageRows.length || pageRows.length < pageSize || data?.hasMore === false || offset >= expectedTotal) break;
         }
+        let users: any[] = [];
+        try {
+          const usersResponse = await fetch(apiUrl('/api/users'), { cache: 'no-store', headers: { Accept: 'application/json' } });
+          if (usersResponse.ok) {
+            const usersData = await usersResponse.json().catch(() => ({}));
+            users = Array.isArray(usersData?.users) ? usersData.users : [];
+          }
+        } catch { /* Room cards remain available if the optional owner-name lookup fails. */ }
         const identityValues = (source: any) => [
           source?.uid, source?.firebaseUid, source?.firebaseUID, source?.userId,
           source?.id, source?._id, source?.appLongId, source?.accountId,
@@ -228,7 +242,7 @@ export default function ManageRooms({ ownerSessionToken, initialOwnerIds, embedd
         }
       } catch (error) {
         console.error('Owner Manage Rooms load failed:', error);
-        if (active) setRooms([]);
+        if (active && !roomsCache?.rooms?.length) setRooms([]);
       } finally {
         if (active) setLoading(false);
       }
