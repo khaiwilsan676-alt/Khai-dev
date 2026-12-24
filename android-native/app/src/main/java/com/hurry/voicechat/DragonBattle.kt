@@ -1714,14 +1714,6 @@ private fun DragonBattleMainOverlay(
     }
     var globalRoundWinners by remember { mutableStateOf<List<DragonRoundWinner>>(emptyList()) }
     var activeDragonRoundId by remember { mutableLongStateOf(dragonRoundId()) }
-    val dragonWinnerSocket = remember {
-        runCatching {
-            IO.socket(SocketIOConfig.BASE_URL, IO.Options().apply {
-                transports = arrayOf("websocket")
-                reconnection = true
-            })
-        }.getOrNull()
-    }
     var dragonGameSocket by remember { mutableStateOf<Socket?>(null) }
     LaunchedEffect(Unit) {
         dragonGameSocket?.disconnect()
@@ -1791,53 +1783,6 @@ private fun DragonBattleMainOverlay(
     var muted by remember { mutableStateOf(false) }
     var balance by remember(dragonWalletUserId) {
         mutableLongStateOf(walletCachePrefs.getLong("balance_$dragonWalletUserId", 0L).coerceAtLeast(0L))
-    }
-    DisposableEffect(dragonWinnerSocket, dragonWalletUserId, dragonAccountId) {
-        val registerWalletIdentity = {
-            if (dragonWalletUserId.isNotBlank()) {
-                dragonWinnerSocket?.emit(
-                    "register",
-                    JSONObject().put("userId", dragonWalletUserId).put("accountId", dragonAccountId)
-                )
-            }
-        }
-        val onWalletConnect = Emitter.Listener { registerWalletIdentity() }
-        val onWalletBalance = Emitter.Listener { args ->
-            val payload = args.firstOrNull() as? JSONObject ?: return@Listener
-            val eventUserId = payload.optString("userId")
-            val updatedBalance = payload.optLong("balance", -1L)
-            if (eventUserId in setOf(dragonWalletUserId, dragonAccountId) && updatedBalance >= 0L) {
-                val appliedIds = payload.optJSONArray("transactionIds")
-                if (appliedIds != null) {
-                    for (index in 0 until appliedIds.length()) {
-                        appliedIds.optString(index).takeIf { it.isNotBlank() }
-                            ?.let { NativeWalletPending.acknowledge(context, dragonWalletUserId, it) }
-                    }
-                } else {
-                    payload.optString("transactionId").takeIf { it.isNotBlank() }
-                        ?.let { NativeWalletPending.acknowledge(context, dragonWalletUserId, it) }
-                }
-                walletPendingDelta = NativeWalletPending.delta(context, dragonWalletUserId)
-                // A balance event confirms one transaction, not every other bet still queued locally.
-                // Keep the pending deltas projected over the newest server snapshot.
-                balance = (updatedBalance + walletPendingDelta).coerceAtLeast(0L)
-                walletReady = true
-                val syncedAt = payload.optLong("updatedAt", System.currentTimeMillis())
-                walletCachePrefs.edit()
-                    .putLong("balance_$dragonWalletUserId", balance)
-                    .putLong("last_sync_$dragonWalletUserId", syncedAt)
-                    .putLong("balance_$dragonAccountId", balance)
-                    .putLong("last_sync_$dragonAccountId", syncedAt)
-                    .apply()
-            }
-        }
-        dragonWinnerSocket?.on(Socket.EVENT_CONNECT, onWalletConnect)
-        dragonWinnerSocket?.on("wallet_balance_updated", onWalletBalance)
-        if (dragonWinnerSocket?.connected() == true) registerWalletIdentity()
-        onDispose {
-            dragonWinnerSocket?.off(Socket.EVENT_CONNECT, onWalletConnect)
-            dragonWinnerSocket?.off("wallet_balance_updated", onWalletBalance)
-        }
     }
     var rulesOpen by remember { mutableStateOf(false) }
     var historyOpen by remember { mutableStateOf(false) }
