@@ -215,6 +215,8 @@ fun MeScreen(onOpen: (String) -> Unit = {}, onPublicProfile: (RoomProfileUser) -
                 }
                 if (followerMatches && event.has("friends")) {
                     friendsCount = event.optInt("friends").coerceAtLeast(0)
+                } else if (targetMatches && event.has("targetFriends")) {
+                    friendsCount = event.optInt("targetFriends").coerceAtLeast(0)
                 }
                 followCountsReady = true
                 val snapshot = SocialFollowSnapshot(
