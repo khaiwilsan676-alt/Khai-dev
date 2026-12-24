@@ -184,33 +184,39 @@ private suspend fun loadAuthoritativePublicProfileGifts(
     // gift artwork and counts even though the server still had the receipts.
     // Send each stable identity alias using the parameter names supported by
     // giftsOnly; never use the generic search-only "q" parameter here.
+    // Prefer the public account ID (one stable lookup) and use UID/legacy
+    // aliases only as fallbacks. Cache each identity-scoped gift snapshot so
+    // reopening a profile does not repeatedly download the same gift history.
     val lookups = listOf(
-        "uid" to target?.uid.orEmpty(),
         "accountId" to target?.accountId.orEmpty(),
+        "uid" to target?.uid.orEmpty(),
         "uid" to target?.id.orEmpty(),
         "accountId" to target?.displayAccountNumber.orEmpty()
     ).filter { it.second.isNotBlank() && it.second != "—" }.distinct()
     var successfulEmpty: List<Pair<String, Int>>? = null
     for ((key, value) in lookups) {
-        val result = runCatching {
-            val encoded = java.net.URLEncoder.encode(value, "UTF-8")
+        val encoded = java.net.URLEncoder.encode(value, "UTF-8")
+        val response = ZyoraDataCache.getJson(
+            context = appContext(),
+            key = "public-profile-gifts:$key:$value",
+            maxAgeMs = 5_000L,
+            staleWhileRevalidate = true
+        ) {
             val connection = (URL("$baseUrl/api/users?giftsOnly=true&$key=$encoded").openConnection() as HttpURLConnection).apply {
                 connectTimeout = 8000
                 readTimeout = 8000
-                useCaches = false
-                setRequestProperty("Cache-Control", "no-cache, no-store")
-                setRequestProperty("Pragma", "no-cache")
+                setRequestProperty("Accept", "application/json")
             }
             try {
                 val code = connection.responseCode
-                if (code !in 200..299) return@runCatching null
-                val response = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
-                val user = response.optJSONObject("user")
-                    ?: response.optJSONArray("users")?.optJSONObject(0)
-                    ?: response.optJSONObject("profile")
-                if (user == null) null else normalizePublicProfileReceivedGifts(user)
+                if (code !in 200..299) null
+                else JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
             } finally { connection.disconnect() }
-        }.getOrNull() ?: continue
+        }
+        val user = response?.optJSONObject("user")
+            ?: response?.optJSONArray("users")?.optJSONObject(0)
+            ?: response?.optJSONObject("profile")
+        val result = user?.let(::normalizePublicProfileReceivedGifts) ?: continue
         if (result.isNotEmpty()) return@withContext result
         successfulEmpty = result
     }
