@@ -422,6 +422,8 @@ export default function StaffPanel() {
   const [officialHistory, setOfficialHistory] = useState<any[]>([]);
   const [masterWalletHistory, setMasterWalletHistory] = useState<any[]>([]);
   const [luckyBagHistory, setLuckyBagHistory] = useState<any[]>([]);
+  // Startup server reads are serialized: shared MongoDB snapshot first, users second.
+  const [sharedSnapshotLoaded, setSharedSnapshotLoaded] = useState(false);
 
   useEffect(() => {
     let isMounted = true;
@@ -446,6 +448,7 @@ export default function StaffPanel() {
 
   useEffect(() => {
     if (!isLoggedIn || !ownerSessionToken) return;
+    setSharedSnapshotLoaded(false);
     let active = true;
     const knownKeys = new Set<string>();
     const serverVersions = new Map<string, number>();
@@ -535,6 +538,8 @@ export default function StaffPanel() {
         await handleSharedRecords(await response.json());
       } catch (error) {
         console.error('Owner MongoDB snapshot load failed:', error);
+      } finally {
+        if (active) setSharedSnapshotLoaded(true);
       }
     };
     void loadSnapshot();
@@ -566,6 +571,7 @@ export default function StaffPanel() {
   }, [isLoggedIn, ownerSessionToken]);
 
   useEffect(() => {
+    if (!ownerSessionToken || !sharedSnapshotLoaded) return;
     let isMounted = true;
 
     const loadRealUsers = async () => {
@@ -939,7 +945,7 @@ export default function StaffPanel() {
       isMounted = false;
       unsubscribe();
     };
-  }, [ownerSessionToken]);
+  }, [ownerSessionToken, sharedSnapshotLoaded]);
 
   const handleSearchQueryChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const val = e.target.value;
@@ -1152,11 +1158,11 @@ export default function StaffPanel() {
 
         {activeTab === 'user_ip_search' && <UserIpSearchTab users={users} loadingUsers={loadingUsers} />}
 
-        {/* Keep Rooms mounted after the Owner Panel opens so tab switches never
-            destroy its visible MongoDB snapshot or restart its loading state. */}
-        <div className={activeTab === 'manage_rooms' ? 'flex min-h-0 flex-1' : 'hidden'}>
-          <ManageRooms ownerSessionToken={ownerSessionToken} />
-        </div>
+        {activeTab === 'manage_rooms' && (
+          <div className="flex min-h-0 flex-1">
+            <ManageRooms ownerSessionToken={ownerSessionToken} />
+          </div>
+        )}
 
         {activeTab === 'seller_center' && (
           <SellerCenterUsers
