@@ -80,12 +80,17 @@ function HelpBadge({ title }: { title: string }) {
 }
 
 export default function ManageRooms({ ownerSessionToken, initialOwnerIds, embedded = false }: { ownerSessionToken: string; initialOwnerIds?: string[]; embedded?: boolean }) {
-  const [rooms, setRooms] = useState<RoomRecord[]>(() => roomsCache?.rooms || []);
+  const [rooms, setRooms] = useState<RoomRecord[]>(() => {
+    // Hydrate the last MongoDB snapshot synchronously on client remount,
+    // before the effect starts any network request.
+    if (!roomsCache) roomsCache = readStoredRoomsCache();
+    return roomsCache?.rooms || [];
+  });
   const [searchQuery, setSearchQuery] = useState('');
   const [stateFilter, setStateFilter] = useState<'all' | 'active' | 'inactive'>('all');
   const [liveFilter, setLiveFilter] = useState<'all' | 'yes' | 'no'>('all');
   const [currentPage, setCurrentPage] = useState(1);
-  const [loading, setLoading] = useState(() => !roomsCache);
+  const [loading, setLoading] = useState(() => !(roomsCache?.rooms.length));
   const [selectedRoom, setSelectedRoom] = useState<RoomRecord | null>(null);
   const [editValues, setEditValues] = useState({ name: '', dp: '', admin: '', micMode: '15', theme: '', password: '', announcement: '' });
   const [allowMessages, setAllowMessages] = useState(true);
