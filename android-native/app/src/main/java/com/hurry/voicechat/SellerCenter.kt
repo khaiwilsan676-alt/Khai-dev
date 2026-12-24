@@ -81,7 +81,7 @@ private suspend fun sellerRequest(path: String, method: String = "GET", body: JS
     val idToken = Tasks.await(currentUser.getIdToken(false), 30, TimeUnit.SECONDS).token
         ?.takeIf { it.isNotBlank() }
         ?: throw IllegalStateException("Could not verify your Zyora session.")
-    val connection = (URL(SellerApi + path).openConnection() as HttpURLConnection).apply {
+    val connection = (ZyoraHttpGateway.openConnection(SellerApi + path) as HttpURLConnection).apply {
         setRequestProperty("Authorization", "Bearer $idToken")
         requestMethod = method
         connectTimeout = 12000
