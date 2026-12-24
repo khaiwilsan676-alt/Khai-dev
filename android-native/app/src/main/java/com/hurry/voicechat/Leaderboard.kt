@@ -539,7 +539,14 @@ private suspend fun loadZyoraLeaderboardFromXml(tab: String, period: String): Zy
     }
     if (totals.isEmpty()) return ZyoraLeaderboardData(emptyList(), 0L)
     val ranked = totals.values.sortedByDescending { it.coins }.mapIndexed { index, item -> item.copy(level = item.level, ownerId = item.ownerId, ownerName = item.ownerName) }
-    return ZyoraLeaderboardData(ranked, 0L)
+    val periodEnd = (calendar.clone() as java.util.Calendar).apply {
+        when (period) {
+            "weekly" -> add(java.util.Calendar.DAY_OF_MONTH, 7)
+            "monthly" -> add(java.util.Calendar.MONTH, 1)
+            else -> add(java.util.Calendar.DAY_OF_MONTH, 1)
+        }
+    }.timeInMillis
+    return ZyoraLeaderboardData(ranked, periodEnd)
 }
 
 private suspend fun loadZyoraLeaderboard(tab: String, period: String): ZyoraLeaderboardData =
