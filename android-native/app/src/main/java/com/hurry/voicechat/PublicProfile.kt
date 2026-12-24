@@ -1231,7 +1231,7 @@ fun PublicProfileScreen(
     // Load the full gift snapshot only when this profile has no local snapshot.
     // Reopens paint cached images/counts immediately; realtime gift events patch deltas.
     LaunchedEffect(targetPresenceIds) {
-        if (receivedGifts.isNotEmpty()) return@LaunchedEffect
+        if (publicProfileGiftPrefs.contains("gifts:$giftCacheKey")) return@LaunchedEffect
         val latestGifts = loadAuthoritativePublicProfileGifts(profileRequestTarget, SocketIOConfig.BASE_URL)
         if (latestGifts != null && latestGifts != receivedGifts) {
             receivedGifts = latestGifts
