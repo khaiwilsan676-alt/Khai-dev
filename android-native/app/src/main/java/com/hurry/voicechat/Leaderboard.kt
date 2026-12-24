@@ -860,15 +860,9 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
             leaderboardCache = leaderboardCache + (requestedKey to ZyoraLeaderboardData(emptyList(), 0L))
         }
     }
-    // Socket.IO is the fast path; this periodic read is the recovery path
-    // for missed invalidations, reconnect gaps, and older clients. It refreshes
-    // rankings from MongoDB without relying on XML or device-side cached totals.
-    LaunchedEffect(tab, period) {
-        while (true) {
-            delay(15_000L)
-            liveRefreshSignal++
-        }
-    }
+    // No periodic HTTP polling: the authenticated backend's existing
+    // Socket.IO invalidation event refreshes the selected snapshot on change
+    // and reconnect. The first selection still performs one cache-aside read.
     LaunchedEffect(Unit) {
         while (true) { leaderboardNow = System.currentTimeMillis(); delay(1000) }
     }
