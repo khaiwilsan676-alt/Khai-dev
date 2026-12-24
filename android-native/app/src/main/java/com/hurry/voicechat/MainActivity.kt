@@ -142,9 +142,10 @@ class MainActivity : ComponentActivity() {
                     // renders immediately underneath; the splash loader stays off Home cards.
                     ZyoraStartupSplashState.homeReady = false
                     showHomeWarmup = true
-                    kotlinx.coroutines.withTimeoutOrNull(12_000L) {
-                        snapshotFlow { ZyoraStartupSplashState.homeReady }.first { it }
-                    }
+                    // Keep the original splash + blue three-dot loading card visible
+                    // until the first Home room snapshot and all Honour/Charm/Room avatars
+                    // are ready. Do not hide it on an arbitrary timeout.
+                    snapshotFlow { ZyoraStartupSplashState.homeReady }.first { it }
                     showHomeWarmup = false
                 } else {
                     showHomeWarmup = false
