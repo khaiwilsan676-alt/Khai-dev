@@ -67,6 +67,7 @@ import coil3.compose.AsyncImage
 import org.json.JSONObject
 import org.json.JSONArray
 import io.socket.client.IO
+import io.socket.client.Ack
 import io.socket.client.Socket
 import io.socket.emitter.Emitter
 import kotlinx.coroutines.isActive
@@ -322,14 +323,103 @@ fun HomeScreen(
                     }
                     NativeRoomMemoryCache.liveRoomCounts = counts
                 }
+                val roomScope = rememberCoroutineScope()
+                fun parseCatalogueRoom(item: JSONObject): HurryRoom? {
+                    val id = sequenceOf("roomId", "accountId", "id", "_id")
+                        .map { item.optString(it).trim() }
+                        .firstOrNull { it.isNotBlank() && it != "null" } ?: return null
+                    val rawImage = sequenceOf("dp", "image", "roomDp", "Room dp")
+                        .map { item.optString(it).trim() }
+                        .firstOrNull { it.isNotBlank() && it != "null" && it != "undefined" }.orEmpty()
+                    val image = if (rawImage.startsWith("data:image/", true)) {
+                        SocketIOConfig.BASE_URL + "/api/rooms/image?roomId=" + java.net.URLEncoder.encode(id, "UTF-8")
+                    } else if (rawImage.startsWith("/")) SocketIOConfig.BASE_URL + rawImage else rawImage
+                    val country = sequenceOf("country", "countryName", "countryCode", "country_code", "flag")
+                        .map { item.optString(it).trim() }
+                        .firstOrNull { it.isNotBlank() && it != "null" && it != "undefined" }.orEmpty()
+                    return HurryRoom(
+                        id = id,
+                        name = item.optString("name", item.optString("roomName", "Room")),
+                        image = image,
+                        announcement = item.optString("announcement", item.optString("message", "")),
+                        country = country,
+                        locked = item.optBoolean("isLocked", false),
+                        accountId = item.optString("accountId", id).ifBlank { id }
+                    )
+                }
+                fun applyRoomCatalogueSnapshot(rows: JSONArray) {
+                    val parsed = buildList {
+                        for (index in 0 until rows.length()) {
+                            val item = rows.optJSONObject(index) ?: continue
+                            parseCatalogueRoom(item)?.let(::add)
+                        }
+                    }.distinctBy { it.id }
+                    NativeRoomMemoryCache.rooms = parsed
+                    NativeRoomMemoryCache.lastRefreshAt = System.currentTimeMillis()
+                    roomSyncPrefs.edit().putLong("last_sync_at", NativeRoomMemoryCache.lastRefreshAt).apply()
+                    roomScope.launch(Dispatchers.IO) {
+                        runCatching {
+                            dao?.clearAll()
+                            if (parsed.isNotEmpty()) dao?.insertAll(parsed.map {
+                                RoomEntity(it.id, it.name, it.country, it.image, it.accountId, System.currentTimeMillis(), it.locked)
+                            })
+                        }
+                    }
+                }
+                val catalogueSnapshotListener = Emitter.Listener { args ->
+                    val payload = args.firstOrNull() as? JSONObject ?: return@Listener
+                    applyRoomCatalogueSnapshot(payload.optJSONArray("rooms") ?: JSONArray())
+                }
+                val catalogueUpsertListener = Emitter.Listener { args ->
+                    val payload = args.firstOrNull() as? JSONObject ?: return@Listener
+                    val item = payload.optJSONObject("room") ?: return@Listener
+                    val room = parseCatalogueRoom(item) ?: return@Listener
+                    val updated = (listOf(room) + NativeRoomMemoryCache.rooms.orEmpty().filterNot { it.id == room.id })
+                    NativeRoomMemoryCache.rooms = updated
+                    NativeRoomMemoryCache.lastRefreshAt = System.currentTimeMillis()
+                    roomScope.launch(Dispatchers.IO) {
+                        runCatching {
+                            dao?.insertAll(listOf(RoomEntity(room.id, room.name, room.country, room.image, room.accountId, System.currentTimeMillis(), room.locked)))
+                        }
+                    }
+                }
+                val catalogueDeleteListener = Emitter.Listener { args ->
+                    val payload = args.firstOrNull() as? JSONObject ?: return@Listener
+                    val id = payload.optString("roomId").trim()
+                    if (id.isBlank()) return@Listener
+                    NativeRoomMemoryCache.rooms = NativeRoomMemoryCache.rooms.orEmpty().filterNot { it.id == id }
+                    roomScope.launch(Dispatchers.IO) {
+                        runCatching {
+                            dao?.let { database ->
+                                // Keep the Room cache consistent with the server's deletion event.
+                                database.clearAll()
+                                NativeRoomMemoryCache.rooms.orEmpty().takeIf { it.isNotEmpty() }?.let { current ->
+                                    database.insertAll(current.map {
+                                        RoomEntity(it.id, it.name, it.country, it.image, it.accountId, System.currentTimeMillis(), it.locked)
+                                    })
+                                }
+                            }
+                        }
+                    }
+                }
                 val connectListener = Emitter.Listener {
                     socket.emit("global_room_presence_request")
+                    socket.emit("room_catalogue_snapshot_request", JSONObject(), Ack { ackArgs ->
+                        val payload = ackArgs.firstOrNull() as? JSONObject ?: return@Ack
+                        if (payload.optBoolean("ok")) {
+                            applyRoomCatalogueSnapshot(payload.optJSONArray("rooms") ?: JSONArray())
+                        }
+                    })
                 }
                 socket.on("global_room_presence", presenceListener)
+                socket.on("room_catalogue_upsert", catalogueUpsertListener)
+                socket.on("room_catalogue_delete", catalogueDeleteListener)
                 socket.on(Socket.EVENT_CONNECT, connectListener)
                 socket.connect()
                 onDispose {
                     socket.off("global_room_presence", presenceListener)
+                    socket.off("room_catalogue_upsert", catalogueUpsertListener)
+                    socket.off("room_catalogue_delete", catalogueDeleteListener)
                     socket.off(Socket.EVENT_CONNECT, connectListener)
                     socket.disconnect()
                     socket.close()
@@ -453,134 +543,22 @@ fun HomeScreen(
     }
 
 
-    // Keep room synchronization alive while this retained HomeScreen is behind other tabs.
-    // selectedTab here used to cancel/restart the room polling loop on every tab switch.
+    // Room catalogue arrives over the Room Socket.IO connection. Warm the durable
+    // on-device snapshot immediately; there is no Home room HTTP polling loop.
     LaunchedEffect(mine, checkInUserId) {
         if (mine || checkInUserId.isBlank()) return@LaunchedEffect
-        // Warm Room DB immediately after the first frame; never hold homepage room data
-        // behind an artificial delay. The memory/Room snapshot renders as soon as ready.
-        withFrameNanos { }
-        // Warm Room DB in parallel with the network refresh. Previously the
-        // homepage waited for the disk query to finish before even starting the
-        // server request, serializing two independent startup operations.
-        val roomCacheWarmJob = if (NativeRoomMemoryCache.rooms == null && dao != null) {
-            launch {
-                val cached = runCatching {
-                    withContext(Dispatchers.IO) { dao.getAll() }
-                }.getOrDefault(emptyList()).map { entity ->
-                    HurryRoom(
-                        id = entity.id,
-                        name = entity.name,
-                        image = entity.image,
-                        country = entity.country,
-                        locked = entity.isLocked,
-                        accountId = entity.accountId
-                    )
-                }
-                // A successful previous sync is represented by last_sync_at, even
-                // when the server snapshot legitimately contained zero rooms. Restore
-                // that empty snapshot too; otherwise every new process treats an empty
-                // Room table as a cache miss and repeats the same full GET.
-                val hasConfirmedSnapshot = roomSyncPrefs.getLong("last_sync_at", 0L) > 0L
-                if (NativeRoomMemoryCache.rooms == null && (cached.isNotEmpty() || hasConfirmedSnapshot)) {
-                    NativeRoomMemoryCache.rooms = cached
-                }
-            }
-        } else null
-        // Complete the small local snapshot read before evaluating the persisted
-        // network throttle. Starting the GET before this read finishes causes a
-        // redundant request on every cold process start, even when Room already
-        // contains a fresh snapshot. The read remains off the main thread.
-        roomCacheWarmJob?.join()
-
-        // Keep the warm Room DB/memory snapshot visible and persist the sync throttle
-        // across app restarts. Incremental requests fetch only changed rooms; a periodic
-        // full snapshot reconciles deletions from the server.
-        val refreshIntervalMs = 150_000L
-        val fullSnapshotIntervalMs = 600_000L
-        if (NativeRoomMemoryCache.lastRefreshAt <= 0L) {
-            NativeRoomMemoryCache.lastRefreshAt = roomSyncPrefs.getLong("last_sync_at", 0L)
-        }
-        var forceRefresh = false
-        while (true) {
-            val lastRefreshAt = NativeRoomMemoryCache.lastRefreshAt
-            val elapsedSinceRefresh = System.currentTimeMillis() - lastRefreshAt
-            if (!forceRefresh && lastRefreshAt > 0L && NativeRoomMemoryCache.rooms != null && elapsedSinceRefresh in 0 until refreshIntervalMs) {
-                // A manual refresh must bypass the throttle. Previously the signal was
-                // consumed and the loop immediately re-entered this wait, so refresh
-                // never happened until the five-minute timer expired.
-                val manualRequested = withTimeoutOrNull((refreshIntervalMs - elapsedSinceRefresh).coerceAtLeast(1L)) {
-                    NativeRoomMemoryCache.manualRefresh.receive()
-                    true
-                } ?: false
-                if (manualRequested) forceRefresh = true
-                continue
-            }
-            forceRefresh = false
-            if (NativeRoomMemoryCache.refreshInFlight) {
-                kotlinx.coroutines.delay(300L)
-                continue
-            }
-            NativeRoomMemoryCache.refreshInFlight = true
-            NativeRoomMemoryCache.isRefreshing = true
-            var refreshSucceeded = false
-            try {
-                val now = System.currentTimeMillis()
-                val lastFullSyncAt = roomSyncPrefs.getLong("last_full_sync_at", 0L)
-                val needsFullSnapshot = lastFullSyncAt <= 0L || now - lastFullSyncAt >= fullSnapshotIntervalMs
-                val syncCursor = if (needsFullSnapshot) 0L else roomSyncPrefs.getLong("last_server_updated_at", 0L)
-                val update = HurryApi.roomsUpdatedSince(syncCursor)
-                if (update != null) {
-                    refreshSucceeded = true
-                    val changed = update.rooms.distinctBy { it.id }
-                    val current = NativeRoomMemoryCache.rooms.orEmpty()
-                    // Incremental endpoint returns only changed rooms; merge unchanged cached rows.
-                    val merged = if (needsFullSnapshot) changed else
-                        (changed + current.filterNot { old -> changed.any { it.id == old.id } })
-                    // A successful sync can advance the server cursor without changing
-                    // any visible room. Avoid invalidating the Home room list or rewriting
-                    // the Room database for an identical snapshot.
-                    val roomsChanged = merged != current
-                    if (roomsChanged) NativeRoomMemoryCache.rooms = merged
-                    NativeRoomMemoryCache.lastRefreshAt = now
-                    if (dao != null && roomsChanged) {
-                        runCatching {
-                            withContext(Dispatchers.IO) {
-                                if (needsFullSnapshot) dao.clearAll()
-                                if (merged.isNotEmpty()) {
-                                    dao.insertAll(merged.map {
-                                        RoomEntity(
-                                            id = it.id,
-                                            name = it.name,
-                                            country = it.country,
-                                            image = it.image,
-                                            accountId = it.accountId,
-                                            createdAt = System.currentTimeMillis()
-                                        )
-                                    })
-                                }
-                            }
-                        }
-                    }
-                    roomSyncPrefs.edit()
-                        .putLong("last_sync_at", now)
-                        .apply {
-                            if (needsFullSnapshot) putLong("last_full_sync_at", now)
-                            if (update.serverTime > 0L) putLong("last_server_updated_at", update.serverTime)
-                        }
-                        .apply()
-                }
-                // A failed/timeout request never replaces a confirmed snapshot with [].
-            } finally {
-                NativeRoomMemoryCache.refreshInFlight = false
-                NativeRoomMemoryCache.isRefreshing = false
-            }
-            // Keep the normal 150-second refresh cadence after success. If Render is
-            // waking from free-tier sleep (or the network is briefly unavailable), retry
-            // quickly instead of leaving a cold-start homepage without rooms for 150 seconds.
-            val retryDelayMs = if (refreshSucceeded) 150_000L else 5_000L
-            withTimeoutOrNull(retryDelayMs) {
-                NativeRoomMemoryCache.manualRefresh.receive()
+        if (NativeRoomMemoryCache.rooms != null || dao == null) return@LaunchedEffect
+        val cached = runCatching { withContext(Dispatchers.IO) { dao.getAll() } }.getOrDefault(emptyList())
+        if (NativeRoomMemoryCache.rooms == null && cached.isNotEmpty()) {
+            NativeRoomMemoryCache.rooms = cached.map { entity ->
+                HurryRoom(
+                    id = entity.id,
+                    name = entity.name,
+                    image = entity.image,
+                    country = entity.country,
+                    locked = entity.isLocked,
+                    accountId = entity.accountId
+                )
             }
         }
     }
