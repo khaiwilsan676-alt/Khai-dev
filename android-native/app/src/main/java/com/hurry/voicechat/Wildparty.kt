@@ -1304,14 +1304,10 @@ fun Wildparty(onClose:()->Unit={},onMinimize:()->Unit={},modifier:Modifier=Modif
    val onGameConnect = Emitter.Listener { requestWinners(); publishCurrentWinner() }
    gameSocket?.on(Socket.EVENT_CONNECT, onGameConnect)
    gameSocket?.on("wildparty_top_winners_v2", onWinners)
-   if (walletSocket?.connected() == true) registerWallet() else walletSocket?.connect()
    if (gameSocket?.connected() != true) gameSocket?.connect() else { requestWinners(); publishCurrentWinner() }
    onDispose {
-    walletSocket?.off(Socket.EVENT_CONNECT, onConnect)
-    walletSocket?.off("wallet_balance_updated", onBalanceUpdated)
     gameSocket?.off(Socket.EVENT_CONNECT, onGameConnect)
     gameSocket?.off("wildparty_top_winners_v2", onWinners)
-    walletSocket?.disconnect(); walletSocket?.close()
     gameSocket?.disconnect(); gameSocket?.close()
    }
   }
