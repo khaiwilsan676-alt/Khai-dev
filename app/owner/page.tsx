@@ -604,7 +604,7 @@ export default function StaffPanel() {
             console.warn('Owner users session cache could not be restored:', cacheReadError);
           }
         }
-        if (hasWarmUsers) return;
+        // Keep cached rows visible while silently reconciling the canonical MongoDB snapshot.
         let fetchedList: UserRecord[] = [];
         let rawUsers: any[] = [];
         let createdRoomAccountIds = new Set<string>();
@@ -966,15 +966,8 @@ export default function StaffPanel() {
       const matches = (user: any) =>
         (!!uid && [user.id, user.uid, user.appLongId].some((value) => String(value || '') === uid)) ||
         (!!accountId && [user.hurryId, user.accountId, user.accountNumber].some((value) => String(value || '') === accountId));
-      if (payload?.deleted) {
-        setUsers((current) => {
-          const next = current.filter((user) => !matches(user));
-          if (next.length === current.length) return current;
-          try { localStorage.setItem('zyora_owner_users_cache_v1', JSON.stringify(next)); } catch {}
-          return next;
-        });
-        return;
-      }
+      // Retain every known Owner-panel user row; delete notifications never wipe the catalogue.
+      if (payload?.deleted) return;
       try {
         const params = new URLSearchParams();
         if (uid) params.set('uid', uid);
