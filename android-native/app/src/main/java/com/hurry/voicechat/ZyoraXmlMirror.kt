@@ -1,11 +1,16 @@
 package com.hurry.voicechat
 
+import android.os.SystemClock
 import android.util.Xml
 import org.json.JSONArray
 import org.json.JSONObject
 import org.xmlpull.v1.XmlPullParser
 import java.io.StringReader
+import java.net.HttpURLConnection
+import java.net.URL
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -27,8 +32,11 @@ internal object ZyoraXmlMirror {
         .build()
     private val reconnectExecutor = Executors.newSingleThreadScheduledExecutor()
     private val listeners = CopyOnWriteArrayList<() -> Unit>()
+    private val fetchMutex = Mutex()
+    private const val CACHE_TTL_MS = 60_000L
 
     @Volatile private var cachedRoot: JSONObject? = null
+    @Volatile private var cachedAtElapsedMs: Long = 0L
     @Volatile private var socket: WebSocket? = null
     @Volatile private var shouldConnect = false
     @Volatile private var reconnectPending = false
@@ -57,6 +65,7 @@ internal object ZyoraXmlMirror {
             override fun onMessage(webSocket: WebSocket, text: String) {
                 val parsed = parseXml(text) ?: return
                 cachedRoot = parsed
+                cachedAtElapsedMs = SystemClock.elapsedRealtime()
                 listeners.forEach { listener -> runCatching { listener() } }
             }
 
@@ -81,9 +90,50 @@ internal object ZyoraXmlMirror {
         }, 3, TimeUnit.SECONDS)
     }
 
+    // Legacy callers retain the XML HTTP cache fallback. Leaderboard uses
+    // fetchLive() exclusively so its data path never performs HTTP requests.
     suspend fun fetch(): JSONObject? = withContext(Dispatchers.IO) {
+        val now = SystemClock.elapsedRealtime()
+        cachedRoot?.let { cached ->
+            if (now - cachedAtElapsedMs in 0 until CACHE_TTL_MS) {
+                return@withContext runCatching { JSONObject(cached.toString()) }.getOrNull()
+            }
+        }
+        fetchMutex.withLock {
+            val afterLock = SystemClock.elapsedRealtime()
+            cachedRoot?.let { cached ->
+                if (afterLock - cachedAtElapsedMs in 0 until CACHE_TTL_MS) {
+                    return@withLock runCatching { JSONObject(cached.toString()) }.getOrNull()
+                }
+            }
+            val fresh = downloadAndParse()
+            if (fresh != null) {
+                cachedRoot = fresh
+                cachedAtElapsedMs = SystemClock.elapsedRealtime()
+            }
+            fresh?.let { runCatching { JSONObject(it.toString()) }.getOrNull() }
+        }
+    }
+
+    suspend fun fetchLive(): JSONObject? = withContext(Dispatchers.IO) {
         cachedRoot?.let { runCatching { JSONObject(it.toString()) }.getOrNull() }
     }
+
+    private fun downloadAndParse(): JSONObject? = runCatching {
+        val connection = (URL("${SocketIOConfig.BASE_URL}/api/mobile/data.xml").openConnection() as HttpURLConnection).apply {
+            connectTimeout = 10000
+            readTimeout = 15000
+            useCaches = false
+            setRequestProperty("Cache-Control", "no-cache")
+            setRequestProperty("Accept", "application/xml")
+        }
+        try {
+            if (connection.responseCode !in 200..299) return@runCatching null
+            parseXml(connection.inputStream.bufferedReader().use { it.readText() })
+        } finally {
+            connection.disconnect()
+        }
+    }.getOrNull()
 
     private fun parseXml(xml: String): JSONObject? = runCatching {
         val parser = Xml.newPullParser()
