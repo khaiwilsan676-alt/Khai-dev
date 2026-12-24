@@ -133,7 +133,7 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(Unit) {
                 kotlinx.coroutines.yield()
                 showLaunch = false
-                checkForHurryUpdate()
+                // Optional GitHub release polling removed from app startup to avoid an extra Render-independent HTTP request.
             }
             LaunchedEffect(authenticated, profileSetupComplete) {
                 if (authenticated && profileSetupComplete && !getSharedPreferences("hurry_auth", android.content.Context.MODE_PRIVATE).getBoolean("needsProfileSetup", false)) {
@@ -199,58 +199,7 @@ class MainActivity : ComponentActivity() {
         captureInviteIntent(intent)
     }
 
-    private suspend fun checkForHurryUpdate() {
-        withContext(Dispatchers.IO) {
-            runCatching {
-                val api = URL("https://api.github.com/repos/khaiwilsan676-alt/Khai-dev/releases/latest")
-                val connection = (api.openConnection() as HttpURLConnection).apply {
-                    requestMethod = "GET"
-                    connectTimeout = 8000
-                    readTimeout = 8000
-                    setRequestProperty("Accept", "application/vnd.github+json")
-                    setRequestProperty("User-Agent", "Hurry-Native")
-                }
-                val json = try {
-                    connection.inputStream.bufferedReader().use { it.readText() }
-                } finally {
-                    // Always release the HTTP connection, including non-2xx and
-                    // interrupted reads, so a failed optional update check cannot
-                    // retain sockets while the app is starting.
-                    connection.disconnect()
-                }
 
-                val tag = JSONObject(json).optString("tag_name")
-                val remoteCode = tag.substringAfterLast("-").toIntOrNull() ?: return@runCatching
-                val localCode = packageManager.getPackageInfo(packageName, 0).longVersionCode.toInt()
-                if (remoteCode <= localCode) return@runCatching
-
-                val assets = JSONObject(json).optJSONArray("assets") ?: return@runCatching
-                val asset = (0 until assets.length()).map { assets.getJSONObject(it) }
-                    .firstOrNull { it.optString("name") == "app-debug.apk" }
-                    ?: return@runCatching
-                val downloadUrl = asset.optString("browser_download_url")
-                if (downloadUrl.isBlank()) return@runCatching
-
-                val apk = File(cacheDir, "hurry-native-update.apk")
-                val dl = (URL(downloadUrl).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 15000
-                    readTimeout = 30000
-                    setRequestProperty("User-Agent", "Hurry-Native")
-                }
-                dl.inputStream.use { input -> apk.outputStream().use { output -> input.copyTo(output) } }
-                dl.disconnect()
-
-                runOnUiThread {
-                    val uri: Uri = FileProvider.getUriForFile(this@MainActivity, "$packageName.fileprovider", apk)
-                    val intent = Intent(Intent.ACTION_VIEW).apply {
-                        setDataAndType(uri, "application/vnd.android.package-archive")
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-                    }
-                    startActivity(intent)
-                }
-            }
-        }
-    }
 }
 
 @Composable
