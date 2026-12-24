@@ -264,7 +264,7 @@ fun OtherSocialPages(type: String, onBack: () -> Unit, onOpenProfile: (RoomUser)
                 }
                 loading = rows.isEmpty()
                 try {
-                    rows = SocialFollowApi.list(context, myId, type.lowercase())
+                    rows = SocialFollowApi.list(context, myId, type.lowercase(), forceRefresh = true)
                     listError = withContext(Dispatchers.IO) { SocialFollowApi.listFailed(context, myId, type.lowercase()) }
                 } finally {
                     loading = false
@@ -297,7 +297,7 @@ fun OtherSocialPages(type: String, onBack: () -> Unit, onOpenProfile: (RoomUser)
                         withContext(Dispatchers.IO) {
                             SocialFollowApi.invalidateList(context, myId, type.lowercase())
                         }
-                        rows = SocialFollowApi.list(context, myId, type.lowercase())
+                        rows = SocialFollowApi.list(context, myId, type.lowercase(), forceRefresh = true)
                         listError = SocialFollowApi.listFailed(context, myId, type.lowercase())
                     }
                 }
@@ -331,7 +331,7 @@ fun OtherSocialPages(type: String, onBack: () -> Unit, onOpenProfile: (RoomUser)
                         modifier = Modifier.clickable {
                             followScope.launch {
                                 loading = true
-                                rows = SocialFollowApi.list(context, myId, type.lowercase())
+                                rows = SocialFollowApi.list(context, myId, type.lowercase(), forceRefresh = true)
                                 listError = withContext(Dispatchers.IO) { SocialFollowApi.listFailed(context, myId, type.lowercase()) }
                                 loading = false
                             }
