@@ -13,6 +13,7 @@ import java.util.concurrent.TimeUnit
 
 /** One shared OkHttp transport; legacy callers retain HttpURLConnection semantics. */
 internal object ZyoraHttpGateway {
+    // Reuse the same dispatcher and connection pool across all five app sections.
     private val client = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
@@ -21,7 +22,7 @@ internal object ZyoraHttpGateway {
         .build()
 
     fun openConnection(url: URL): HttpURLConnection =
-        SharedOkHttpConnection(url, client.newBuilder().build())
+        SharedOkHttpConnection(url, client)
 }
 
 private class SharedOkHttpConnection(
