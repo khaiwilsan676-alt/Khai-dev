@@ -64,17 +64,28 @@ object SocialFollowApi {
             // especially when Render was waking from its idle state.
             // If the POST times out after MongoDB commits, reconcile with a fresh
             // uncached GET instead of restoring an obsolete local Follow state.
+            val body = JSONObject()
+                .put("followerId", userId)
+                .put("targetUid", targetId)
+                .put("action", if (follow) "follow" else "unfollow")
             val root = try {
-                request("/api/follows","POST",JSONObject()
-                    .put("followerId",userId)
-                    .put("targetUid",targetId)
-                    .put("action",if(follow)"follow" else "unfollow"))
-            } catch (postError: Exception) {
-                runCatching {
-                    request("/api/follows?targetUid=${enc(targetId)}&followerId=${enc(userId)}")
-                }.getOrElse { throw postError }
+                request("/api/follows", "POST", body)
+            } catch (firstError: Exception) {
+                // POST is idempotent. Retry once after a transient connection
+                // failure; if both attempts fail, accept reconciliation only
+                // when the server confirms the exact requested relationship.
+                try {
+                    request("/api/follows", "POST", body)
+                } catch (retryError: Exception) {
+                    val reconciled = request("/api/follows?targetUid=${enc(targetId)}&followerId=${enc(userId)}")
+                    val actual = reconciled.optBoolean("isFollowing", reconciled.optBoolean("following", false))
+                    if (!reconciled.optBoolean("success", false) || actual != follow) throw retryError
+                    reconciled
+                }
             }
             if (!root.optBoolean("success", false)) error("Follow update was not accepted")
+            val confirmed = root.optBoolean("isFollowing", root.optBoolean("following", follow))
+            if (confirmed != follow) error("Server did not confirm the requested follow state")
             val snap=SocialFollowSnapshot(
                 root.optInt("followers"),
                 root.optInt("followingCount"),
@@ -89,6 +100,65 @@ object SocialFollowApi {
             invalidateList(context, userId, "friends")
             invalidateList(context, targetId, "friends")
             snap
+        }.getOrNull()
+    }
+    fun applyFollowEvent(context:Context, userId:String, type:String, event:JSONObject):List<SocialFollowUser>? {
+        if (userId.isBlank()) return null
+        fun hasAlias(field:String, aliasesField:String):Boolean {
+            if (event.optString(field) == userId) return true
+            val aliases = event.optJSONArray(aliasesField) ?: return false
+            return (0 until aliases.length()).any { aliases.optString(it) == userId }
+        }
+        val isTarget = hasAlias("targetUid", "targetAliases")
+        val isFollower = hasAlias("followerId", "followerAliases")
+        val kind = type.lowercase()
+        val row = when (kind) {
+            "fans" -> if (isTarget) event.optJSONObject("followerProfile") else null
+            "following" -> if (isFollower) event.optJSONObject("targetProfile") else null
+            "friends" -> when {
+                isFollower -> event.optJSONObject("targetProfile")
+                isTarget -> event.optJSONObject("followerProfile")
+                else -> null
+            }
+            else -> null
+        } ?: return null
+        val relationshipExists = when (kind) {
+            "friends" -> event.optBoolean("isFriend", false)
+            else -> event.optString("action").equals("follow", true)
+        }
+        val aliases = listOf("userId", "accountId", "uid", "id")
+            .map { row.optString(it).trim() }.filter { it.isNotBlank() }.toSet()
+        if (aliases.isEmpty()) return null
+        val key = "social_list:$userId:$kind"
+        return runCatching {
+            val db = NativeIndexDatabase(context)
+            val record = db.loadProfile(key) ?: JSONObject().put("rows", org.json.JSONArray())
+            val oldRows = record.optJSONArray("rows") ?: org.json.JSONArray()
+            val kept = org.json.JSONArray()
+            for (i in 0 until oldRows.length()) {
+                val old = oldRows.optJSONObject(i) ?: continue
+                val oldIds = listOf("userId", "accountId", "uid", "id")
+                    .map { old.optString(it).trim() }.filter { it.isNotBlank() }
+                if (oldIds.none { it in aliases }) kept.put(old)
+            }
+            if (relationshipExists) {
+                val normalized = JSONObject()
+                    .put("id", row.optString("id").ifBlank { row.optString("userId") })
+                    .put("uid", row.optString("uid").ifBlank { row.optString("userId") })
+                    .put("accountId", row.optString("accountId").ifBlank { row.optString("userId") })
+                    .put("name", row.optString("name", "User"))
+                    .put("image", row.optString("image"))
+                    .put("gender", row.optString("gender"))
+                    .put("country", row.optString("country"))
+                    .put("countryFlag", row.optString("countryFlag"))
+                val updated = org.json.JSONArray().put(normalized)
+                for (i in 0 until kept.length()) updated.put(kept.getJSONObject(i))
+                db.saveProfile(key, JSONObject().put("rows", updated).put("updatedAt", System.currentTimeMillis()).put("loadError", false))
+                parseRows(updated)
+            } else {
+                db.saveProfile(key, JSONObject().put("rows", kept).put("updatedAt", System.currentTimeMillis()).put("loadError", false))
+                parseRows(kept)
+            }
         }.getOrNull()
     }
     fun invalidateList(context:Context,userId:String,type:String) {
