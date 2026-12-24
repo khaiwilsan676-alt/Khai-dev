@@ -55,9 +55,13 @@ private class SharedOkHttpConnection(
             }
             requestBytes.toByteArray().toRequestBody(contentType.toMediaType())
         } else null
+        val configuredClient = client.newBuilder()
+            .connectTimeout(if (connectTimeout > 0) connectTimeout.toLong() else 10_000L, TimeUnit.MILLISECONDS)
+            .readTimeout(if (readTimeout > 0) readTimeout.toLong() else 15_000L, TimeUnit.MILLISECONDS)
+            .build()
         val request = Request.Builder().url(url.toString()).headers(headers.build())
             .method(requestMethodValue, body).build()
-        response = client.newCall(request).execute()
+        response = configuredClient.newCall(request).execute()
         connected = true
     }
 
