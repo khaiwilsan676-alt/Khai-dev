@@ -1,8 +1,12 @@
 package com.hurry.voicechat
 
 import android.content.Context
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.util.LinkedHashMap
 import java.util.concurrent.ConcurrentHashMap
@@ -31,6 +35,20 @@ internal object ZyoraDataCache {
     }
     private val locks = ConcurrentHashMap<String, Mutex>()
     private val generations = ConcurrentHashMap<String, AtomicLong>()
+    private val databaseMutex = Mutex()
+    private val invalidatedKeys = ConcurrentHashMap.newKeySet<String>()
+    private val invalidatedPrefixes = ConcurrentHashMap.newKeySet<String>()
+
+    // Reuse one SQLiteOpenHelper for API snapshots instead of constructing a new
+    // helper on every screen read/write. All disk operations below run on IO.
+    @Volatile private var snapshotDatabase: NativeIndexDatabase? = null
+
+    private fun database(context: Context): NativeIndexDatabase =
+        snapshotDatabase ?: synchronized(this) {
+            snapshotDatabase ?: NativeIndexDatabase(context.applicationContext).also {
+                snapshotDatabase = it
+            }
+        }
 
     suspend fun getJson(
         context: Context,
@@ -44,10 +62,14 @@ internal object ZyoraDataCache {
         val now = System.currentTimeMillis()
         var cached = synchronized(memory) { memory[key] }
 
-        if (cached == null) {
-            val persisted = runCatching {
-                NativeIndexDatabase(context.applicationContext).loadProfile(dbKey)
-            }.getOrNull()
+        val persistenceInvalidated = key in invalidatedKeys ||
+            invalidatedPrefixes.any { key.startsWith(it) }
+        if (cached == null && !persistenceInvalidated) {
+            val persisted = withContext(Dispatchers.IO) {
+                databaseMutex.withLock {
+                    runCatching { database(context).loadProfile(dbKey) }.getOrNull()
+                }
+            }
             if (persisted != null) {
                 val savedAt = persisted.optLong("_zyoraCacheSavedAt", 0L)
                 val payload = persisted.optJSONObject("_zyoraCachePayload")
@@ -80,11 +102,15 @@ internal object ZyoraDataCache {
                 // the cache with an older snapshot after that mutation invalidated it.
                 if (generations[key]?.get() == generation) {
                     synchronized(memory) { memory[key] = Entry(payload, savedAt) }
-                    runCatching {
-                        val stored = JSONObject()
-                            .put("_zyoraCacheSavedAt", savedAt)
-                            .put("_zyoraCachePayload", fresh)
-                        NativeIndexDatabase(context.applicationContext).saveProfileIfChanged(dbKey, stored)
+                    withContext(Dispatchers.IO) {
+                        databaseMutex.withLock {
+                            runCatching {
+                                val stored = JSONObject()
+                                    .put("_zyoraCacheSavedAt", savedAt)
+                                    .put("_zyoraCachePayload", fresh)
+                                database(context).saveProfileIfChanged(dbKey, stored)
+                            }
+                        }
                     }
                 }
                 return@withLock runCatching { JSONObject(payload) }.getOrNull()
@@ -102,8 +128,16 @@ internal object ZyoraDataCache {
     fun invalidate(key: String, context: Context? = null) {
         generations.computeIfAbsent(key) { AtomicLong(0L) }.incrementAndGet()
         synchronized(memory) { memory.remove(key) }
-        if (context != null) runCatching {
-            NativeIndexDatabase(context.applicationContext).deleteProfile(DB_PREFIX + key)
+        if (context != null) {
+            // Mark persistence invalid before scheduling disk cleanup. A concurrent
+            // read must not resurrect the pre-mutation SQLite snapshot.
+            invalidatedKeys.add(key)
+            CoroutineScope(Dispatchers.IO).launch {
+                databaseMutex.withLock {
+                    runCatching { database(context).deleteProfile(DB_PREFIX + key) }
+                }
+                invalidatedKeys.remove(key)
+            }
         }
     }
 
@@ -116,8 +150,14 @@ internal object ZyoraDataCache {
             val keys = memory.keys.filter { it.startsWith(prefix) }
             keys.forEach(memory::remove)
         }
-        if (context != null) runCatching {
-            NativeIndexDatabase(context.applicationContext).deleteProfilesWithPrefix(DB_PREFIX + prefix)
+        if (context != null) {
+            invalidatedPrefixes.add(prefix)
+            CoroutineScope(Dispatchers.IO).launch {
+                databaseMutex.withLock {
+                    runCatching { database(context).deleteProfilesWithPrefix(DB_PREFIX + prefix) }
+                }
+                invalidatedPrefixes.remove(prefix)
+            }
         }
     }
 }
