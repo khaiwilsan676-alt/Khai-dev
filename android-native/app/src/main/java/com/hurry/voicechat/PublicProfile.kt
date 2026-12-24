@@ -455,7 +455,7 @@ fun PublicProfileScreen(
     val myFollowIdentity = followPrefs.getString("accountId", "").orEmpty().ifBlank { followPrefs.getString("uid", "").orEmpty() }
     val targetFollowIdentity = targetUser?.accountId?.takeIf { it.isNotBlank() } ?: targetUser?.uid?.takeIf { it.isNotBlank() } ?: targetUser?.id.orEmpty()
     var isFollowing by remember { mutableStateOf(false) }
-    var followersCount by remember(targetUser?.uid, targetUser?.id, targetUser?.accountId) { mutableIntStateOf(targetUser?.followers?.takeIf { it > 0 } ?: -1) }
+    var followersCount by remember(targetUser?.uid, targetUser?.id, targetUser?.accountId) { mutableIntStateOf(targetUser?.followers?.takeIf { it >= 0 } ?: -1) }
     var followBusy by remember { mutableStateOf(false) }
     var followStateVersion by remember(targetUser?.uid, targetUser?.id, targetUser?.accountId) { mutableIntStateOf(0) }
     DisposableEffect(targetPresenceId) {
