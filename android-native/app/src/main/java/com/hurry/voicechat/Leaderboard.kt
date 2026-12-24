@@ -630,8 +630,8 @@ private suspend fun loadZyoraLeaderboardFromXml(tab: String, period: String): Zy
         val amount = (if (tab == "charm") listOf("diamondAmount", "amount", "diamonds", "diamond") else listOf("amount", "coins", "coinAmount", "coinsSpent", "giftAmount"))
             .firstNotNullOfOrNull { row.opt(it)?.toString()?.toDoubleOrNull() }?.toLong()?.coerceAtLeast(0L) ?: 0L
         if (amount <= 0L) continue
-        val recipient = row.optJSONObject("recipient") ?: row.optJSONObject("receiver")
-            ?: row.optJSONObject("user") ?: row.optJSONObject("profile") ?: profile
+        val recipient = profile ?: row.optJSONObject("recipient") ?: row.optJSONObject("receiver")
+            ?: row.optJSONObject("user") ?: row.optJSONObject("profile")
         val rowName = if (tab == "room") sequenceOf(
             row.optString("roomName"), row.optString("name"),
             roomSnapshot?.optString("name").orEmpty(), roomSnapshot?.optString("roomName").orEmpty()
@@ -644,22 +644,23 @@ private suspend fun loadZyoraLeaderboardFromXml(tab: String, period: String): Zy
             else sequenceOf(row.optString("senderName"), recipient?.optString("name").orEmpty(), row.optString("name"))
                 .firstOrNull { it.isNotBlank() }.orEmpty()
         val rowImage = if (tab == "room") sequenceOf(
-            row.optString("roomImage"), row.optString("image"), row.optString("cover"),
             roomSnapshot?.optString("image").orEmpty(), roomSnapshot?.optString("roomImage").orEmpty(),
-            roomSnapshot?.optString("cover").orEmpty(), roomSnapshot?.optString("avatar").orEmpty()
+            roomSnapshot?.optString("cover").orEmpty(), roomSnapshot?.optString("avatar").orEmpty(),
+            row.optString("roomImage"), row.optString("image"), row.optString("cover")
         ).firstOrNull { it.isNotBlank() }.orEmpty()
         else if (tab == "charm") sequenceOf(
-            row.optString("recipientImage"), row.optString("receiverImage"),
-            row.optString("recipientPhotoUrl"), row.optString("receiverPhotoUrl"),
             recipient?.optString("image").orEmpty(), recipient?.optString("dp").orEmpty(),
             recipient?.optString("photoURL").orEmpty(), recipient?.optString("photoUrl").orEmpty(),
             recipient?.optString("avatar").orEmpty(), recipient?.optString("avatarUrl").orEmpty(),
+            row.optString("recipientImage"), row.optString("receiverImage"),
+            row.optString("recipientPhotoUrl"), row.optString("receiverPhotoUrl"),
             row.optString("image"), row.optString("dp"), row.optString("photoURL"), row.optString("photoUrl")
         ).firstOrNull { it.isNotBlank() }.orEmpty()
         else sequenceOf(
+            recipient?.optString("image").orEmpty(), recipient?.optString("dp").orEmpty(),
+            recipient?.optString("photoURL").orEmpty(), recipient?.optString("photoUrl").orEmpty(),
             row.optString("senderImage"), row.optString("image"), row.optString("dp"),
-            row.optString("photoURL"), row.optString("photoUrl"),
-            recipient?.optString("image").orEmpty(), recipient?.optString("photoURL").orEmpty()
+            row.optString("photoURL"), row.optString("photoUrl")
         ).firstOrNull { it.isNotBlank() }.orEmpty()
         val rowCountry = sequenceOf(row.optString("country"), recipient?.optString("country").orEmpty())
             .firstOrNull { it.isNotBlank() }.orEmpty()
