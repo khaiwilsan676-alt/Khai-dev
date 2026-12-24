@@ -496,7 +496,10 @@ fun LuckyBagOpenConfirmCards(
                                                 onShowLuckyBagCenterRevealChange(false)
                                                 onShowLuckyBagClaimedCardChange(true)
                                                 onShowFloatingLuckyBagChange(false)
-                                            }.onFailure { err -> onLuckyBagClaimErrorChange(err.message ?: "Claim failed") }
+                                            }.onFailure {
+                                                // A slow network response must not create a blocking timeout popup.
+                                                onLuckyBagClaimErrorChange(null)
+                                            }
                                         }
                                     }
                                 }

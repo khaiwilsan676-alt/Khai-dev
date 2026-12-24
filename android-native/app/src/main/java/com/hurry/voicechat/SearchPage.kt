@@ -81,6 +81,7 @@ fun SearchPage(onBack:()->Unit={},onOpenProfile:(RoomProfileUser)->Unit={},onOpe
     var searching by remember { mutableStateOf(false) }
     var hasSearched by remember { mutableStateOf(false) }
     var requestId by remember { mutableIntStateOf(0) }
+    val searchResultCache = remember { mutableMapOf<String, Pair<Long, List<SearchUserNative>>>() }
 
     // History state - Dummy IDs hata diye, ab ye list khali se start hogi
     val searchHistory = remember { mutableStateListOf<String>() }
@@ -96,6 +97,17 @@ fun SearchPage(onBack:()->Unit={},onOpenProfile:(RoomProfileUser)->Unit={},onOpe
         val q=qInput.trim()
         if(q.length != 4 && q.length != 8) { results=emptyList(); hasSearched=false; searching=false; return }
 
+        val cacheKey = "$tab:$q"
+        val cached = searchResultCache[cacheKey]
+        if (cached != null && cached.first > System.currentTimeMillis()) {
+            if (requestToken == requestId) {
+                results = cached.second
+                searching = false
+                hasSearched = true
+            }
+            return
+        }
+        if (cached != null) searchResultCache.remove(cacheKey)
         if (requestToken == requestId) { searching=true; hasSearched=true }
         val fetched=withContext(Dispatchers.IO) {
             runCatching {
@@ -177,7 +189,13 @@ fun SearchPage(onBack:()->Unit={},onOpenProfile:(RoomProfileUser)->Unit={},onOpe
         }
         if (requestToken == requestId) {
             // A transport/server failure is not a confirmed empty search result.
-            if (fetched != null) results = fetched
+            if (fetched != null) {
+                results = fetched
+                if (fetched.isNotEmpty()) {
+                    searchResultCache[cacheKey] = System.currentTimeMillis() + 2500L to fetched
+                    if (searchResultCache.size > 30) searchResultCache.remove(searchResultCache.keys.first())
+                }
+            }
             searching = false
         }
     }
@@ -187,10 +205,8 @@ fun SearchPage(onBack:()->Unit={},onOpenProfile:(RoomProfileUser)->Unit={},onOpe
         val q = query.trim()
         if (q.length != 4 && q.length != 8) { results=emptyList(); hasSearched=false; searching=false; return@LaunchedEffect }
         if (token != requestId) return@LaunchedEffect
-        // Let rapid input edits settle before issuing the exact-ID request.
-        // LaunchedEffect cancellation prevents an older query from publishing over a newer one.
-        delay(180L)
-        if (token != requestId) return@LaunchedEffect
+        // Exact-ID lookup fires as soon as the complete ID is entered.
+        // LaunchedEffect cancellation prevents an older query publishing over a newer one.
         performSearch(q, token)
     }
 

@@ -83,29 +83,45 @@ fun LuckyBag(senderId: String, senderName: String, senderImage: String, roomId: 
 
     suspend fun refreshClaimDetails() {
         claimLoading = true
+        // Render the device snapshot first so the details surface opens immediately.
+        val localRows = withContext(Dispatchers.IO) {
+            runCatching { NativeIndexDatabase(context).loadLuckyBagClaimsForRoom(roomId) }.getOrDefault(emptyList())
+        }
+        val localBagId = localRows.firstOrNull()?.optString("bagId").orEmpty()
+        val matchingLocal = localRows.filter { it.optString("bagId") == localBagId }
+        if (matchingLocal.isNotEmpty()) {
+            val first = matchingLocal.first()
+            claimBagData = JSONObject()
+                .put("bagId", localBagId)
+                .put("amount", first.optLong("bagAmount"))
+                .put("recipients", first.optInt("recipients"))
+                .put("claimedCount", first.optInt("claimedCount"))
+                .put("claimedTotal", first.optLong("claimedTotal"))
+            claimRows = matchingLocal
+            claimLoading = false
+        }
+
+        // Server's room snapshot is Redis-first and includes the current claims.
+        // MongoDB synchronization happens on the backend without blocking this read.
         val remote = withContext(Dispatchers.IO) {
             runCatching {
                 val encoded = java.net.URLEncoder.encode(roomId, "UTF-8")
                 val connection = (ZyoraHttpGateway.openConnection("https://zyora-group-voice-chat.onrender.com/api/lucky-bag/room/" + encoded) as HttpURLConnection).apply {
-                    connectTimeout = 5000; readTimeout = 5000
+                    connectTimeout = 3500
+                    readTimeout = 4500
                 }
                 try {
                     if (connection.responseCode !in 200..299) JSONObject()
-                    else JSONObject(connection.inputStream.bufferedReader().use { it.readText() }).optJSONObject("bag") ?: JSONObject()
+                    else JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+                        .optJSONObject("bag") ?: JSONObject()
                 } finally { connection.disconnect() }
             }.getOrDefault(JSONObject())
         }
-        val localRows = withContext(Dispatchers.IO) {
-            runCatching { NativeIndexDatabase(context).loadLuckyBagClaimsForRoom(roomId) }.getOrDefault(emptyList())
-        }
-        val bagId = remote.optString("bagId").ifBlank { localRows.firstOrNull()?.optString("bagId").orEmpty() }
-        val matchingLocal = localRows.filter { it.optString("bagId") == bagId }
+        val bagId = remote.optString("bagId").ifBlank { localBagId }
         val remoteRows = remote.optJSONArray("claims")?.let { array ->
             (0 until array.length()).mapNotNull { array.optJSONObject(it) }
         }.orEmpty()
-        // Keep a sender-device copy of every server-returned claim as well as
-        // the socket copy, so a short socket interruption cannot lose details.
-        val cachedRemoteRows = withContext(Dispatchers.IO) {
+        val cachedRemoteRows = if (remoteRows.isNotEmpty()) withContext(Dispatchers.IO) {
             val db = NativeIndexDatabase(context)
             remoteRows.map { row ->
                 JSONObject(row.toString())
@@ -115,19 +131,13 @@ fun LuckyBag(senderId: String, senderName: String, senderImage: String, roomId: 
                     .put("recipients", remote.optInt("recipients", 0))
                     .put("claimedCount", remote.optInt("claimedCount", remoteRows.size))
                     .put("claimedTotal", remote.optLong("claimedTotal", remoteRows.sumOf { it.optLong("amount", 0L) }))
-                    .also { saved ->
-                        db.saveLuckyBagClaim(bagId, roomId, saved.optString("userId"), saved)
-                    }
+                    .also { saved -> db.saveLuckyBagClaim(bagId, roomId, saved.optString("userId"), saved) }
             }
+        } else emptyList()
+        if (remote.has("bagId")) {
+            claimBagData = remote
+            claimRows = cachedRemoteRows
         }
-        claimBagData = if (remote.has("bagId")) remote else matchingLocal.firstOrNull()?.let { first ->
-            JSONObject().put("bagId", bagId)
-                .put("amount", first.optLong("bagAmount"))
-                .put("recipients", first.optInt("recipients"))
-                .put("claimedCount", first.optInt("claimedCount"))
-                .put("claimedTotal", first.optLong("claimedTotal"))
-        } ?: JSONObject()
-        claimRows = if (cachedRemoteRows.isNotEmpty()) cachedRemoteRows else matchingLocal
         claimLoading = false
     }
 
@@ -167,7 +177,7 @@ fun LuckyBag(senderId: String, senderName: String, senderImage: String, roomId: 
                 
                 // DOC icon (Claim Details) - Top Start
                 IconButton(
-                    onClick = { showClaim = true; scope.launch { refreshClaimDetails() } },
+                    onClick = { showClaim = true },
                     modifier = Modifier.align(Alignment.TopStart).padding(start = 16.dp, top = 32.dp).size(28.dp)
                 ) {
                     Icon(Icons.Default.Description, contentDescription = "Claim details", tint = Color.White, modifier = Modifier.fillMaxSize(0.9f))
