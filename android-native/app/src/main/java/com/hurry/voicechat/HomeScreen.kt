@@ -153,12 +153,36 @@ private object NativeRoomMemoryCache {
     var lastRefreshAt: Long = 0L
     var refreshInFlight: Boolean = false
     var isRefreshing by mutableStateOf(false)
-    val manualRefresh = Channel<Unit>(Channel.CONFLATED)
 }
 
 // Request an immediate server reconciliation after a room is created or its settings are saved.
+private object NativeRoomCatalogueSocket {
+    @Volatile var socket: Socket? = null
+}
 internal fun requestHomeRoomRefresh() {
-    NativeRoomMemoryCache.manualRefresh.trySend(Unit)
+    NativeRoomCatalogueSocket.socket?.emit("room_catalogue_snapshot_request", JSONObject(), Ack { args ->
+        val payload = args.firstOrNull() as? JSONObject ?: return@Ack
+        if (!payload.optBoolean("ok")) return@Ack
+        val rows = payload.optJSONArray("rooms") ?: JSONArray()
+        val parsed = buildList {
+            for (index in 0 until rows.length()) {
+                val item = rows.optJSONObject(index) ?: continue
+                val id = sequenceOf("roomId", "accountId", "id", "_id").map { item.optString(it).trim() }
+                    .firstOrNull { it.isNotBlank() && it != "null" } ?: continue
+                val raw = sequenceOf("dp", "image", "roomDp", "Room dp").map { item.optString(it).trim() }
+                    .firstOrNull { it.isNotBlank() && it != "null" && it != "undefined" }.orEmpty()
+                val image = if (raw.startsWith("data:image/", true))
+                    SocketIOConfig.BASE_URL + "/api/rooms/image?roomId=" + java.net.URLEncoder.encode(id, "UTF-8")
+                else if (raw.startsWith("/")) SocketIOConfig.BASE_URL + raw else raw
+                val country = sequenceOf("country", "countryName", "countryCode", "country_code", "flag")
+                    .map { item.optString(it).trim() }.firstOrNull { it.isNotBlank() && it != "null" && it != "undefined" }.orEmpty()
+                add(HurryRoom(id, item.optString("name", item.optString("roomName", "Room")), image,
+                    item.optString("announcement", item.optString("message", "")), country,
+                    item.optBoolean("isLocked", false), item.optString("accountId", id).ifBlank { id }))
+            }
+        }.distinctBy { it.id }
+        NativeRoomMemoryCache.rooms = parsed
+    })
 }
 
 // Process-wide avatar cache keeps daily leaderboard cards warm across tab navigation.
@@ -311,6 +335,7 @@ fun HomeScreen(
             if (socket == null) {
                 onDispose { }
             } else {
+                NativeRoomCatalogueSocket.socket = socket
                 val presenceListener = Emitter.Listener { args ->
                     val payload = args.firstOrNull() as? JSONObject ?: return@Listener
                     val rows = payload.optJSONArray("rooms") ?: JSONArray()
@@ -421,6 +446,7 @@ fun HomeScreen(
                     socket.off("room_catalogue_upsert", catalogueUpsertListener)
                     socket.off("room_catalogue_delete", catalogueDeleteListener)
                     socket.off(Socket.EVENT_CONNECT, connectListener)
+                    if (NativeRoomCatalogueSocket.socket === socket) NativeRoomCatalogueSocket.socket = null
                     socket.disconnect()
                     socket.close()
                 }
@@ -806,7 +832,7 @@ fun HomeScreen(
             override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
                 if (pullDistance >= 72f) {
                     NativeRoomMemoryCache.isRefreshing = true
-                    NativeRoomMemoryCache.manualRefresh.trySend(Unit)
+                    requestHomeRoomRefresh()
                 }
                 pullDistance = 0f
                 return Velocity.Zero
