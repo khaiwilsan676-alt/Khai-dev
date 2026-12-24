@@ -32,8 +32,10 @@ object SocialFollowApi {
         val token = SocketIOConfig.getFirebaseIdToken() ?: error("Please sign in again.")
         val c=(URL(API+path).openConnection() as HttpURLConnection).apply {
             requestMethod=method; connectTimeout=10000; readTimeout=12000
+            useCaches=false
             setRequestProperty("Authorization", "Bearer $token")
-            setRequestProperty("Cache-Control", "no-cache")
+            setRequestProperty("Cache-Control", "no-store")
+            setRequestProperty("Pragma", "no-cache")
             if(body!=null){doOutput=true;setRequestProperty("Content-Type","application/json; charset=utf-8")}
         }
         try {
@@ -60,7 +62,18 @@ object SocialFollowApi {
             // The mutation response already contains the authoritative counts/state.
             // Do not issue a second GET here: that doubled latency on every tap,
             // especially when Render was waking from its idle state.
-            val root=request("/api/follows","POST",JSONObject().put("followerId",userId).put("targetUid",targetId).put("action",if(follow)"follow" else "unfollow"))
+            // If the POST times out after MongoDB commits, reconcile with a fresh
+            // uncached GET instead of restoring an obsolete local Follow state.
+            val root = try {
+                request("/api/follows","POST",JSONObject()
+                    .put("followerId",userId)
+                    .put("targetUid",targetId)
+                    .put("action",if(follow)"follow" else "unfollow"))
+            } catch (postError: Exception) {
+                runCatching {
+                    request("/api/follows?targetUid=${enc(targetId)}&followerId=${enc(userId)}")
+                }.getOrElse { throw postError }
+            }
             if (!root.optBoolean("success", false)) error("Follow update was not accepted")
             val snap=SocialFollowSnapshot(
                 root.optInt("followers"),
