@@ -64,8 +64,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
-import io.socket.client.IO
-import io.socket.client.Socket
 import org.json.JSONObject
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.awaitCancellation
@@ -290,57 +288,42 @@ fun HomeScreen(
         authPrefs.getString("accountId", null)?.takeIf { it.isNotBlank() }
             ?: authPrefs.getString("uid", "").orEmpty()
     }
-    // Homepage room cards are driven only by the server's live Socket.IO presence.
-    // A full server snapshot is sent immediately after register and refreshed on every
-    // room join/leave/disconnect; never infer online members from Room DB or cache.
-    // Keep the live-presence socket connected while Home is retained off-screen.
-    // Re-keying by selectedTab disconnected it, cleared counts, then reconnected on return.
-    LaunchedEffect(mine, checkInUserId) {
-        if (mine || checkInUserId.isBlank()) {
-            NativeRoomMemoryCache.liveRoomCounts = emptyMap()
-            return@LaunchedEffect
-        }
-        val accountId = authPrefs.getString("accountId", "").orEmpty()
-        val socket = runCatching { IO.socket(SocketIOConfig.BASE_URL) }.getOrNull()
-            ?: return@LaunchedEffect
-        val onConnect = io.socket.emitter.Emitter.Listener {
-            socket.emit("register", JSONObject()
-                .put("userId", authPrefs.getString("uid", checkInUserId).orEmpty().ifBlank { checkInUserId })
-                .put("accountId", accountId)
-                .put("deviceName", "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}").put("deviceId", context.getSharedPreferences("hurry_auth", android.content.Context.MODE_PRIVATE).getString("deviceId", "").orEmpty()))
-        }
-        val onPresence = io.socket.emitter.Emitter.Listener { args ->
-            val payload = args.firstOrNull() as? JSONObject ?: return@Listener
-            val rows = payload.optJSONArray("rooms") ?: org.json.JSONArray()
-            val counts = buildMap {
-                for (i in 0 until rows.length()) {
-                    val item = rows.optJSONObject(i) ?: continue
-                    val id = item.optString("roomId").trim()
-                    val count = item.optInt("activeUserCount", 0).coerceAtLeast(0)
-                    if (id.isNotBlank() && count > 0) put(id, count)
-                }
+    // Homepage active-room cards use Redis-backed HTTP presence. Keep the last
+    // confirmed snapshot visible on transient failures; never clear it on timeout.
+    LaunchedEffect(mine, checkInUserId, selectedTab) {
+        if (mine || checkInUserId.isBlank() || selectedTab != HurryTab.HOME) return@LaunchedEffect
+        while (kotlinx.coroutines.currentCoroutineContext().isActive) {
+            val freshCounts = withContext(Dispatchers.IO) {
+                runCatching {
+                    val connection = (java.net.URL("${SocketIOConfig.BASE_URL}/api/rooms/active").openConnection() as java.net.HttpURLConnection).apply {
+                        requestMethod = "GET"
+                        connectTimeout = 5_000
+                        readTimeout = 7_000
+                        useCaches = false
+                        setRequestProperty("Accept", "application/json")
+                        setRequestProperty("Cache-Control", "no-cache")
+                    }
+                    try {
+                        if (connection.responseCode !in 200..299) throw java.io.IOException("Active room presence request failed")
+                        val payload = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+                        val rows = payload.optJSONArray("rooms") ?: org.json.JSONArray()
+                        buildMap {
+                            for (index in 0 until rows.length()) {
+                                val item = rows.optJSONObject(index) ?: continue
+                                val id = item.optString("roomId").trim()
+                                val count = item.optInt("activeUserCount", 0).coerceAtLeast(0)
+                                if (id.isNotBlank() && count > 0) put(id, count)
+                            }
+                        }
+                    } finally {
+                        connection.disconnect()
+                    }
+                }.getOrNull()
             }
-            android.os.Handler(android.os.Looper.getMainLooper()).post {
-                NativeRoomMemoryCache.liveRoomCounts = counts
+            if (freshCounts != null) {
+                NativeRoomMemoryCache.liveRoomCounts = freshCounts
             }
-        }
-        val onDisconnect = io.socket.emitter.Emitter.Listener {
-            android.os.Handler(android.os.Looper.getMainLooper()).post {
-                NativeRoomMemoryCache.liveRoomCounts = emptyMap()
-            }
-        }
-        socket.on(Socket.EVENT_CONNECT, onConnect)
-        socket.on("global_room_presence", onPresence)
-        socket.on(Socket.EVENT_DISCONNECT, onDisconnect)
-        socket.connect()
-        try {
-            awaitCancellation()
-        } finally {
-            socket.off(Socket.EVENT_CONNECT, onConnect)
-            socket.off("global_room_presence", onPresence)
-            socket.off(Socket.EVENT_DISCONNECT, onDisconnect)
-            socket.disconnect()
-            socket.close()
+            kotlinx.coroutines.delay(5_000L)
         }
     }
 
