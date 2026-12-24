@@ -281,6 +281,7 @@ fun HomeScreen(
         runCatching { HurryDatabase.get(context).roomDao() }.getOrNull()
     }
     val roomSyncPrefs = remember { context.getSharedPreferences("native_room_sync", Context.MODE_PRIVATE) }
+    val roomScope = rememberCoroutineScope()
 
     // Observe the shared snapshot itself; a copied local state becomes stale when
     // HomeScreen is disposed/recreated while another instance finishes a refresh.
@@ -323,7 +324,6 @@ fun HomeScreen(
                     }
                     NativeRoomMemoryCache.liveRoomCounts = counts
                 }
-                val roomScope = rememberCoroutineScope()
                 fun parseCatalogueRoom(item: JSONObject): HurryRoom? {
                     val id = sequenceOf("roomId", "accountId", "id", "_id")
                         .map { item.optString(it).trim() }
