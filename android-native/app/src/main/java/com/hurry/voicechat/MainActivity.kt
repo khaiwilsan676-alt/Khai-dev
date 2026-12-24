@@ -153,7 +153,10 @@ class MainActivity : ComponentActivity() {
                 }
             }
             if (showLaunch) {
-                HurryLaunchScreen()
+                Box(Modifier.fillMaxSize()) {
+                    HurryLaunchScreen()
+                    ZyoraLoadingCard(loading = true, modifier = Modifier.fillMaxSize())
+                }
             } else if (!authenticated) {
                 NativeLoginScreen(onLoginSuccess = {
                     val authPrefs = getSharedPreferences("hurry_auth", android.content.Context.MODE_PRIVATE)
