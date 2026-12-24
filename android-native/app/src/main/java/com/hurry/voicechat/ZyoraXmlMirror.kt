@@ -1,5 +1,6 @@
 package com.hurry.voicechat
 
+import android.os.SystemClock
 import android.util.Xml
 import org.json.JSONArray
 import org.json.JSONObject
@@ -8,33 +9,67 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.io.StringReader
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
- * Reads the live MongoDB-backed XML mirror. No disk cache: each call fetches
- * the current mirror, while MongoDB change streams keep the server XML current.
+ * Reads the MongoDB-backed XML mirror.
+ *
+ * The mirror is a relatively large aggregate snapshot. Keep a short in-memory
+ * snapshot and coalesce concurrent callers so room/profile/leaderboard screens
+ * do not download and parse the same full document repeatedly. Failed fetches
+ * are never cached; callers may continue using their existing API fallbacks.
  */
 internal object ZyoraXmlMirror {
+    private const val CACHE_TTL_MS = 60_000L
+    private val fetchMutex = Mutex()
+
+    @Volatile private var cachedRoot: JSONObject? = null
+    @Volatile private var cachedAtElapsedMs: Long = 0L
+
     suspend fun fetch(): JSONObject? = withContext(Dispatchers.IO) {
-        runCatching {
-            val connection = (URL("${SocketIOConfig.BASE_URL}/api/mobile/data.xml?_=${System.currentTimeMillis()}").openConnection() as HttpURLConnection).apply {
-                connectTimeout = 10000
-                readTimeout = 15000
-                useCaches = false
-                setRequestProperty("Cache-Control", "no-cache, no-store")
-                setRequestProperty("Pragma", "no-cache")
-                setRequestProperty("Accept", "application/xml")
+        val now = SystemClock.elapsedRealtime()
+        cachedRoot?.let { cached ->
+            if (now - cachedAtElapsedMs in 0 until CACHE_TTL_MS) {
+                return@withContext runCatching { JSONObject(cached.toString()) }.getOrNull()
             }
-            try {
-                if (connection.responseCode !in 200..299) return@runCatching null
-                val parser = Xml.newPullParser()
-                parser.setInput(StringReader(connection.inputStream.bufferedReader().use { it.readText() }))
-                while (parser.eventType != XmlPullParser.START_TAG && parser.eventType != XmlPullParser.END_DOCUMENT) parser.next()
-                if (parser.eventType != XmlPullParser.START_TAG) return@runCatching null
-                parseElement(parser)
-            } finally { connection.disconnect() }
-        }.getOrNull()
+        }
+
+        fetchMutex.withLock {
+            val afterLock = SystemClock.elapsedRealtime()
+            cachedRoot?.let { cached ->
+                if (afterLock - cachedAtElapsedMs in 0 until CACHE_TTL_MS) {
+                    return@withLock runCatching { JSONObject(cached.toString()) }.getOrNull()
+                }
+            }
+
+            val fresh = downloadAndParse()
+            if (fresh != null) {
+                cachedRoot = fresh
+                cachedAtElapsedMs = SystemClock.elapsedRealtime()
+            }
+            fresh?.let { runCatching { JSONObject(it.toString()) }.getOrNull() }
+        }
     }
+
+    private fun downloadAndParse(): JSONObject? = runCatching {
+        val connection = (URL("${SocketIOConfig.BASE_URL}/api/mobile/data.xml").openConnection() as HttpURLConnection).apply {
+            connectTimeout = 10000
+            readTimeout = 15000
+            useCaches = false
+            setRequestProperty("Cache-Control", "no-cache")
+            setRequestProperty("Accept", "application/xml")
+        }
+        try {
+            if (connection.responseCode !in 200..299) return@runCatching null
+            val parser = Xml.newPullParser()
+            parser.setInput(StringReader(connection.inputStream.bufferedReader().use { it.readText() }))
+            while (parser.eventType != XmlPullParser.START_TAG && parser.eventType != XmlPullParser.END_DOCUMENT) parser.next()
+            if (parser.eventType != XmlPullParser.START_TAG) return@runCatching null
+            parseElement(parser)
+        } finally { connection.disconnect() }
+    }.getOrNull()
 
     private fun parseElement(parser: XmlPullParser): JSONObject {
         val result = JSONObject()
@@ -128,14 +163,10 @@ internal object ZyoraXmlMirror {
         return array
     }
 
-    private fun readText(parser: XmlPullParser): String {
-        val value = parser.nextText()
-        return value
-    }
+    private fun readText(parser: XmlPullParser): String = parser.nextText()
 
     private fun skipElement(parser: XmlPullParser) {
         if (parser.eventType != XmlPullParser.START_TAG) return
-        val name = parser.name
         var depth = 1
         while (depth > 0) {
             when (parser.next()) {
