@@ -294,7 +294,7 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
                     } finally { connection.disconnect() }
                 }.getOrNull()
             }
-            if (accountStatus?.optBoolean("active", true) == false) {
+            if (accountStatus != null && accountStatus.has("active") && !accountStatus.isNull("active") && !accountStatus.optBoolean("active")) {
                 authPrefs.edit()
                     .remove("uid").remove("idToken").remove("deviceSessionToken")
                     .remove("pendingProfileJson").putBoolean("profileSyncPending", false)
@@ -311,8 +311,6 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
                 break
             }
             // One combined server check every 30 seconds; no extra polling requests.
-            // account. Keep the safety check at 30 seconds without tying it to screen rendering
-            // or tab navigation.
             kotlinx.coroutines.delay(30_000L)
         }
     }
