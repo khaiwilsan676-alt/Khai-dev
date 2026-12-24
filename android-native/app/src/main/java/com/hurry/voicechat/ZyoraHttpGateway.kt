@@ -31,6 +31,7 @@ private class SharedOkHttpConnection(
     private val requestHeaders = linkedMapOf<String, String>()
     private val requestBytes = ByteArrayOutputStream()
     private var response: okhttp3.Response? = null
+    private var requestMethodValue: String = "GET"
 
     override fun setRequestProperty(key: String, value: String) { requestHeaders[key] = value }
     override fun addRequestProperty(key: String, value: String) {
@@ -38,7 +39,8 @@ private class SharedOkHttpConnection(
         requestHeaders[key] = if (previous.isNullOrBlank()) value else "$previous, $value"
     }
     override fun getRequestProperty(key: String): String? = requestHeaders[key]
-    override fun setRequestMethod(method: String) { this.method = method }
+    override fun setRequestMethod(method: String) { requestMethodValue = method }
+    override fun getRequestMethod(): String = requestMethodValue
 
     override fun connect() {
         if (response != null) return
@@ -46,15 +48,15 @@ private class SharedOkHttpConnection(
         requestHeaders.forEach { (name, value) -> headers.add(name, value) }
         val contentType = requestHeaders.entries.firstOrNull { it.key.equals("Content-Type", true) }?.value
             ?: "application/json; charset=utf-8"
-        val body = if (doOutput || method.equals("POST", true) ||
-            method.equals("PUT", true) || method.equals("PATCH", true)) {
+        val body = if (doOutput || requestMethodValue.equals("POST", true) ||
+            requestMethodValue.equals("PUT", true) || requestMethodValue.equals("PATCH", true)) {
             if (requestHeaders.keys.none { it.equals("Content-Type", true) }) {
                 headers.add("Content-Type", contentType)
             }
             requestBytes.toByteArray().toRequestBody(contentType.toMediaType())
         } else null
         val request = Request.Builder().url(url.toString()).headers(headers.build())
-            .method(method, body).build()
+            .method(requestMethodValue, body).build()
         response = client.newCall(request).execute()
         connected = true
     }
