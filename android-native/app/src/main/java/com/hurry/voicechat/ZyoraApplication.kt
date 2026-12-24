@@ -4,9 +4,6 @@ import android.app.ActivityManager
 import android.app.Application
 import android.content.Context
 import coil3.ImageLoader
-import coil3.annotation.ExperimentalCoilApi
-import coil3.network.DeDupeConcurrentRequestStrategy
-import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.SingletonImageLoader
 import coil3.PlatformContext
 import coil3.disk.DiskCache
@@ -33,7 +30,6 @@ class ZyoraApplication : Application(), SingletonImageLoader.Factory {
         internal lateinit var appContext: Context
             private set
     }
-    @OptIn(ExperimentalCoilApi::class)
     override fun newImageLoader(context: PlatformContext): ImageLoader {
         val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
         val lowRamDevice = activityManager?.isLowRamDevice == true
@@ -45,16 +41,6 @@ class ZyoraApplication : Application(), SingletonImageLoader.Factory {
         }
 
         return ImageLoader.Builder(context)
-            // Multiple UI surfaces often request the same avatar at the same time.
-            // Coalesce those in-flight requests by diskCacheKey so one DP is downloaded
-            // once and all waiting composables reuse the cached result.
-            .components {
-                add(
-                    OkHttpNetworkFetcherFactory(
-                        concurrentRequestStrategy = { DeDupeConcurrentRequestStrategy() }
-                    )
-                )
-            }
             .memoryCachePolicy(CachePolicy.ENABLED)
             .diskCachePolicy(CachePolicy.ENABLED)
             // Keep HTTP response caching enabled too. Disabling this bypasses the
