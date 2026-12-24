@@ -50,7 +50,7 @@ object SocialFollowApi {
     suspend fun snapshot(context:Context, userId:String, targetId:String):SocialFollowSnapshot?=withContext(Dispatchers.IO){
         if(userId.isBlank()||targetId.isBlank())return@withContext null
         runCatching {
-            val root=request("/api/follows?targetUid=${enc(targetId)}&followerId=${enc(userId)}")
+            val root=request("/api/follows?targetUid=${enc(targetId)}&followerId=${enc(userId)}&stateOnly=true")
             val snap=SocialFollowSnapshot(root.optInt("followers"),root.optInt("followingCount"),root.optInt("friends"),root.optBoolean("isFollowing",root.optBoolean("following")))
             saveSnapshot(context,targetId,snap)
             snap
