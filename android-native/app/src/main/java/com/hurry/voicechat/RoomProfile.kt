@@ -307,7 +307,7 @@ fun RoomProfile(
         }
     }
     var isFollowing by remember(user.uid, user.id, user.accountId) { mutableStateOf(user.isFollowing) }
-    var followersCount by remember(user.uid, user.id, user.accountId) { mutableIntStateOf(user.followers.takeIf { it > 0 } ?: -1) }
+    var followersCount by remember(user.uid, user.id, user.accountId) { mutableIntStateOf(user.followers.takeIf { it >= 0 } ?: -1) }
     var followBusy by remember { mutableStateOf(false) }
     // Prevent an older profile GET from overwriting a newer Follow/Unfollow tap.
     var followStateVersion by remember(user.uid, user.id, user.accountId) { mutableIntStateOf(0) }
