@@ -314,10 +314,12 @@ function ManageUsers({
       }
 
       if (query) {
-        const haystack = [u?.name, u?.username, u?.email, u?.hurryId, u?.id]
-          .filter(Boolean)
-          .join(' ')
-          .toLowerCase();
+        const haystack = [
+          u?.name, u?.username, u?.email, u?.hurryId, u?.accountId,
+          u?.accountNumber, u?.displayAccountNumber, u?.displayUserNumber,
+          u?.publicUserId, u?.zyoraId, u?.id, u?._id, u?.uid,
+          u?.firebaseUid, u?.firebaseUID, u?.appLongId, u?.longId, u?.longID
+        ].filter(Boolean).join(' ').toLowerCase();
         if (!haystack.includes(query)) return false;
       }
 
