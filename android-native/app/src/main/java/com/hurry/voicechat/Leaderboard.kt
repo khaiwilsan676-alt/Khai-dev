@@ -25,6 +25,8 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import coil3.compose.AsyncImage
+import coil3.compose.rememberAsyncImagePainter
+import coil3.compose.AsyncImagePainter
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -310,7 +312,7 @@ private fun CountdownTopOrnament(modifier: Modifier = Modifier) {
 
 // DEFAULT USER ICON AVATAR (Jab Top 1, 2, 3 me koi user na ho)
 @Composable
-fun DefaultUserAvatarIcon(modifier: Modifier = Modifier) {
+fun LeaderboardAvatarLoading(modifier: Modifier = Modifier) {
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(50))
@@ -396,6 +398,38 @@ fun ChromaVideoPlayer(url: String, modifier: Modifier = Modifier) {
             }
         }
     )
+}
+
+// Show only the real leaderboard profile image. Keep the blue three-dot
+// loader visible while a URL is missing/loading/failing; never substitute a
+// coach/default avatar into a real user's podium slot.
+@Composable
+private fun LeaderboardAvatarLoading(modifier: Modifier = Modifier) {
+    Box(modifier, contentAlignment = Alignment.Center) {
+        Text("•••", color = Color(0xFF2196F3), fontSize = 18.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun LeaderboardRealAvatar(
+    model: Any?,
+    contentDescription: String?,
+    modifier: Modifier = Modifier,
+    contentScale: ContentScale = ContentScale.Crop
+) {
+    val source = model?.toString()?.trim().orEmpty()
+    val valid = source.isNotBlank() && !source.equals("null", true) && !source.equals("undefined", true)
+    if (!valid) {
+        LeaderboardAvatarLoading(modifier)
+        return
+    }
+    val painter = rememberAsyncImagePainter(model = model)
+    val state by painter.state.collectAsState()
+    if (state is AsyncImagePainter.State.Success) {
+        Image(painter = painter, contentDescription = contentDescription, modifier = modifier, contentScale = contentScale)
+    } else {
+        LeaderboardAvatarLoading(modifier)
+    }
 }
 
 // IMAGE LOADER 
@@ -1175,7 +1209,7 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
                         ) {
                             val rank1Img = rank1?.image?.let { leaderboardAvatarUrl(it, raw) }?.takeIf { it.isNotBlank() }
                             if (rank1 != null && rank1Img != null) {
-                                FallbackAsyncImage(
+                                LeaderboardRealAvatar(
                                     model = rank1Img,
                                     contentDescription = "Rank 1 Avatar",
                                     modifier = Modifier
