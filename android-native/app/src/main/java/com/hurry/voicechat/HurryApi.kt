@@ -15,14 +15,14 @@ object HurryApi {
     suspend fun inviteStats(userId: String, idToken: String): JSONObject? = withContext(Dispatchers.IO) {
         runCatching {
             val encoded = java.net.URLEncoder.encode(userId, "UTF-8")
-            val c = URL("$API_BASE/api/invites/$encoded").openConnection() as HttpURLConnection
+            val c = ZyoraHttpGateway.openConnection("$API_BASE/api/invites/$encoded") as HttpURLConnection
             c.requestMethod = "GET"; c.connectTimeout = 8000; c.readTimeout = 8000; c.setRequestProperty("Authorization", "Bearer $idToken")
             try { val stream = if (c.responseCode in 200..299) c.inputStream else c.errorStream; JSONObject(stream.bufferedReader().use { it.readText() }) } finally { c.disconnect() }
         }.getOrNull()
     }
     private suspend fun inviteRequest(path: String, body: JSONObject, idToken: String): JSONObject? = withContext(Dispatchers.IO) {
         runCatching {
-            val c = URL("$API_BASE$path").openConnection() as HttpURLConnection
+            val c = ZyoraHttpGateway.openConnection("$API_BASE$path") as HttpURLConnection
             c.requestMethod = "POST"; c.doOutput = true; c.connectTimeout = 8000; c.readTimeout = 8000
             c.setRequestProperty("Content-Type", "application/json"); c.setRequestProperty("Authorization", "Bearer $idToken")
             c.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
