@@ -932,8 +932,7 @@ fun RoomPage(
     var showMenu by remember{mutableStateOf(false)}
     var showPkPage by remember { mutableStateOf(false) }
     var pkBattleMinimized by remember { mutableStateOf(false) }
-    var showStore by remember { mutableStateOf(false) }
-    var storeInitialView by remember { mutableStateOf("store") }
+    var showBag by remember { mutableStateOf(false) }
     var showExitMenu by remember{mutableStateOf(false)}
     // The room remains composed while minimized; no socket-only keep/dispose handoff is used.
     var showRoomCup by remember { mutableStateOf(false) }
@@ -976,14 +975,14 @@ fun RoomPage(
     // Minimize the floating music controller whenever an in-room secondary
     // screen/sheet is opened; keep the compact pill available to restore it.
     LaunchedEffect(
-        showPkPage, showStore, showGames, showLucky777, showWildParty,
+        showPkPage, showBag, showGames, showLucky777, showWildParty,
         showDragonBattle, showFruitRottle, showInfo, showRoomCup,
         showRoomCupOnline, showSettings, showRoomTask, showGift, showEmoji,
         showSeatSheet, selectedOfficialChat, selectedChatProfile,
         MusicPlaybackState.isMusicPageOpen
     ) {
         val secondaryRoomScreenOpen =
-            showPkPage || showStore || showGames || showLucky777 || showWildParty ||
+            showPkPage || showBag || showGames || showLucky777 || showWildParty ||
             showDragonBattle || showFruitRottle || showInfo || showRoomCup ||
             showRoomCupOnline || showSettings || showRoomTask || showGift ||
             showEmoji || showSeatSheet || selectedOfficialChat != null ||
@@ -1208,7 +1207,7 @@ fun RoomPage(
             selectedOfficialChat != null -> selectedOfficialChat = null
             showMessageSheet -> showMessageSheet = false
             showMenu -> showMenu = false
-            showStore -> showStore = false
+            showBag -> showBag = false
             showInfo -> showInfo = false
             showSettings -> showSettings = false
             showGift -> showGift = false
@@ -3493,8 +3492,7 @@ if (musicControllerVisible && miniMusicTrack != null && !musicControllerMinimize
                 showMenu = false
             },
             onOpenStore={ view ->
-                storeInitialView = if (view.equals("bag", true)) "bag" else "store"
-                showStore = true
+                if (view.equals("bag", true)) showBag = true
                 showMenu = false
             },
             luckyBagSenderId = canonicalWalletUserId,
@@ -3532,9 +3530,8 @@ if (musicControllerVisible && miniMusicTrack != null && !musicControllerMinimize
             )
         }
 
-        // Block all room controls while a full-screen Store/Bag/Games/Lucky Bag
-        // overlay is open. Keep this blocker below the actual overlay content.
-        if (showStore || showGames || showLuckyBagCenterReveal || showLuckyBagClaimedCard) {
+        // Block room controls while a full-screen Bag/Games/Lucky Bag overlay is open.
+        if (showBag || showGames || showLuckyBagCenterReveal || showLuckyBagClaimedCard) {
             Box(
                 Modifier.fillMaxSize()
                     .clickable(
@@ -3545,7 +3542,7 @@ if (musicControllerVisible && miniMusicTrack != null && !musicControllerMinimize
         }
 
         val roomFollowers = followedRoomUsers.filter { it.accountId != roomOwner.accountId && it.accountId != roomOwner.id }
-        if(showStore) StorePage(onBack={showStore=false}, initialView=storeInitialView, userId=accountId.ifBlank{roomOwner.accountId.ifBlank{roomOwner.id}})
+        if (showBag) BagPage(onBack = { showBag = false })
         RoomInfo(
             isOpen=showInfo,
             openShareRequest=showRoomShareRequest,
