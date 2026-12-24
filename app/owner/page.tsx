@@ -43,6 +43,7 @@ import BannerTab from '@/components/owner/BannerTab';
 import AnalysisTab from '@/components/owner/AnalysisTab';
 import OwnerUserModals from '@/components/owner/OwnerUserModals';
 import { apiUrl } from '@/src/lib/api';
+import socket from '@/src/lib/socket';
 
 // SIDEBAR ACCORDION COMPONENT
 // ==============================================================
@@ -582,6 +583,7 @@ export default function StaffPanel() {
   useEffect(() => {
     if (!ownerSessionToken || !sharedSnapshotLoaded) return;
     let isMounted = true;
+    let forceOwnerUsersRefresh = false;
 
     const loadRealUsers = async () => {
       if (!ownerSessionToken) { setLoadingUsers(false); return; }
@@ -599,12 +601,11 @@ export default function StaffPanel() {
                 hasWarmUsers = true;
               }
             }
-            // Render the warm snapshot immediately, then refresh from the canonical
-            // server in the background so newly-created users and room ownership appear.
           } catch (cacheReadError) {
             console.warn('Owner users session cache could not be restored:', cacheReadError);
           }
         }
+        if (hasWarmUsers && !forceOwnerUsersRefresh) return;
         let fetchedList: UserRecord[] = [];
         let rawUsers: any[] = [];
         let createdRoomAccountIds = new Set<string>();
@@ -958,9 +959,13 @@ export default function StaffPanel() {
       }
     };
 
-    loadRealUsers();
-
-    // Owner users are read from the MongoDB REST endpoint; no Socket.IO subscription.
+    void loadRealUsers();
+    const refreshUsersOnChange = () => {
+      forceOwnerUsersRefresh = true;
+      void loadRealUsers().finally(() => { forceOwnerUsersRefresh = false; });
+    };
+    socket.on('owner_users_changed', refreshUsersOnChange);
+    if (!socket.connected) socket.connect();
 
     const unsubscribe = onAuthStateChanged(auth, (authUser) => {
       if (authUser?.email) {
@@ -977,6 +982,7 @@ export default function StaffPanel() {
 
     return () => {
       isMounted = false;
+      socket.off('owner_users_changed', refreshUsersOnChange);
       unsubscribe();
     };
   }, [ownerSessionToken, sharedSnapshotLoaded]);
