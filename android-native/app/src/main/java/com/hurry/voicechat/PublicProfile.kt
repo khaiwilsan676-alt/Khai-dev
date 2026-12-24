@@ -1226,13 +1226,13 @@ fun PublicProfileScreen(
     }
 
     // Paint the saved gift snapshot immediately, then revalidate from MongoDB
-    // whenever this profile is opened. A transient/alias-mismatched empty response
-    // must never erase already-confirmed gifts; only a non-empty authoritative
-    // snapshot replaces the cached list. Explicit socket deltas update counts live.
+    // whenever this profile is opened. null means lookup failed or no matching
+    // identity was found; an empty list is a confirmed server snapshot with no
+    // active gifts (including gifts whose seven-day expiry has passed).
     LaunchedEffect(targetPresenceIds) {
         if (targetPresenceIds.isEmpty()) return@LaunchedEffect
         val latestGifts = loadAuthoritativePublicProfileGifts(profileRequestTarget, SocketIOConfig.BASE_URL)
-        if (!latestGifts.isNullOrEmpty() && latestGifts != receivedGifts) {
+        if (latestGifts != null && latestGifts != receivedGifts) {
             receivedGifts = latestGifts
             persistPublicProfileGifts(latestGifts)
         }
