@@ -614,19 +614,11 @@ export default function StaffPanel() {
       socket.on('official_message_history_response', handleOfficialHistoryResponse);
       socket.on('official_broadcast_message', handleOfficialBroadcast);
 
-      const requestOwnerHistories = () => {
-        socket.emit('user_feedback_history_request');
-        socket.emit('ai_support_history_request');
-        socket.emit('user_report_history_request');
-        socket.emit('official_message_history_request');
-        socket.emit('lucky_bag_history_request');
-      };
-      socket.on('connect', requestOwnerHistories);
-      if (socket.connected) requestOwnerHistories();
-
+      // History is loaded from the authenticated shared snapshot below.
+      // Do not request volatile in-memory history on connect: the old flow
+      // fetched before auth and then fetched the same history again after auth.
       return () => {
         isMounted = false;
-        socket.off('connect', requestOwnerHistories);
         socket.off('user_feedback_history_response', handleFeedbackHistoryResponse);
         socket.off('user_feedback', handleUserFeedback);
         socket.off('ai_support_history_response', handleHistoryResponse);
@@ -650,14 +642,8 @@ export default function StaffPanel() {
     const authenticateAndLoad = () => {
       socket.emit('owner_panel_authenticate', { token: ownerSessionToken }, (authResult: any) => {
         if (!active || !authResult?.ok) return;
-        // History requests made on the initial socket connect can run before
-        // Owner authentication. Replay them after auth as well, so feedback,
-        // reports, support chats, official messages and bag activity are recovered.
-        socket.emit('user_feedback_history_request');
-        socket.emit('ai_support_history_request');
-        socket.emit('user_report_history_request');
-        socket.emit('official_message_history_request');
-        socket.emit('lucky_bag_history_request');
+        // One authenticated shared snapshot supplies Owner Panel history.
+        // Keep Socket listeners for live changes; do not replay volatile history.
         socket.emit('owner_shared_snapshot_request');
       });
     };
@@ -818,7 +804,8 @@ export default function StaffPanel() {
           logoutExpiredOwner();
           return;
         }
-        socket.emit('owner_private_message_history_request');
+        // Private-message history is restored from the shared snapshot;
+        // this event only replayed a volatile server-memory buffer.
       });
     };
     const handleSocketConnect = () => requestPrivateMessageHistory();
