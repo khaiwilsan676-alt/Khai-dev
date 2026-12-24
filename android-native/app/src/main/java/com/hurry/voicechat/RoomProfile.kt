@@ -802,9 +802,8 @@ fun RoomProfile(
                                                 followBusy = true
                                                 coroutineScope.launch {
                                                     try {
-                                                        withContext(Dispatchers.IO) {
-                                                            SocialFollowApi.cacheSnapshot(context, targetFollowId, optimistic)
-                                                        }
+                                                        // Keep the optimistic button state in memory only.
+                                                        // SocialFollowApi persists only the server-confirmed state.
                                                         val result = SocialFollowApi.toggle(context, myFollowId, targetFollowId, next)
                                                         if (result != null) {
                                                             // A matching socket event may already have delivered a newer
