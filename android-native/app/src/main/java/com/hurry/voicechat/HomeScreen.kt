@@ -411,8 +411,17 @@ fun HomeScreen(
                 val catalogueDeleteListener = Emitter.Listener { args ->
                     val payload = args.firstOrNull() as? JSONObject ?: return@Listener
                     val id = payload.optString("roomId").trim()
-                    if (id.isBlank()) return@Listener
-                    NativeRoomMemoryCache.rooms = NativeRoomMemoryCache.rooms.orEmpty().filterNot { it.id == id }
+                    val aliases = payload.optJSONArray("aliases")
+                    val deletedIds = buildSet {
+                        if (id.isNotBlank()) add(id)
+                        if (aliases != null) for (index in 0 until aliases.length()) {
+                            aliases.optString(index).trim().takeIf { it.isNotBlank() }?.let(::add)
+                        }
+                    }
+                    if (deletedIds.isEmpty()) return@Listener
+                    NativeRoomMemoryCache.rooms = NativeRoomMemoryCache.rooms.orEmpty().filterNot {
+                        it.id in deletedIds || it.accountId in deletedIds
+                    }
                     roomScope.launch(Dispatchers.IO) {
                         runCatching {
                             dao?.let { database ->
