@@ -553,23 +553,82 @@ private suspend fun loadZyoraLeaderboardFromXml(tab: String, period: String): Zy
 
 private suspend fun loadZyoraLeaderboard(tab: String, period: String): ZyoraLeaderboardData =
     withContext(Dispatchers.IO) {
-        // Leaderboard data arrives through the shared Redis-invalidated WebSocket
-        // XML mirror. Do not fan out one Render HTTP GET per connected user.
-        loadZyoraLeaderboardFromXml(tab, period)
-            ?: throw java.io.IOException("Leaderboard live snapshot unavailable")
+        // Prefer the MongoDB-backed leaderboard API. The XML mirror is only a
+        // snapshot and can lag a committed transfer; it must not win over live data.
+        val encodedTab = URLEncoder.encode(tab, "UTF-8")
+        val encodedPeriod = URLEncoder.encode(period, "UTF-8")
+        // The Home podium and full Leaderboard screen share the same
+        // account-independent read snapshot and in-flight refresh coordinator.
+        val root = ZyoraDataCache.getJson(
+            context = appContext(),
+            key = "home-leaderboard:$tab:$period",
+            maxAgeMs = 15_000L
+        ) {
+            val connection = (ZyoraHttpGateway.openConnection("${SocketIOConfig.BASE_URL}/api/leaderboard?tab=$encodedTab&period=$encodedPeriod&_=${System.currentTimeMillis()}") as HttpURLConnection).apply {
+                connectTimeout = 10000
+                readTimeout = 12000
+                useCaches = false
+                setRequestProperty("Cache-Control", "no-cache, no-store")
+                setRequestProperty("Pragma", "no-cache")
+            }
+            try {
+                val status = connection.responseCode
+                if (status !in 200..299) null
+                else JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+            } finally {
+                connection.disconnect()
+            }
+        } ?: throw java.io.IOException("Leaderboard API unavailable")
+        val array = root.optJSONArray("leaderboard")
+                ?: throw java.io.IOException("Leaderboard API response is missing leaderboard rows")
+            val isRoomTab = tab == "room"
+            val rows = (0 until (array?.length() ?: 0)).mapNotNull { index ->
+                val item = array?.optJSONObject(index) ?: return@mapNotNull null
+                val ownerObj = item.optJSONObject("owner") ?: item.optJSONObject("host")
+                val parsedOwnerId = listOf("ownerId", "hostId", "creatorId", "userId", "ownerUid", "hostUid", "uid")
+                    .firstNotNullOfOrNull { key -> item.optString(key).takeIf { it.isNotBlank() } }
+                    ?: ownerObj?.let { o ->
+                        listOf("userId", "id", "_id", "uid").firstNotNullOfOrNull { key -> o.optString(key).takeIf { it.isNotBlank() } }
+                    }.orEmpty()
+                val parsedOwnerName = listOf("ownerName", "hostName", "creatorName", "userName")
+                    .firstNotNullOfOrNull { key -> item.optString(key).takeIf { it.isNotBlank() } }
+                    ?: ownerObj?.optString("name").orEmpty()
+                ZyoraRank(
+                    id = item.optString(if (isRoomTab) "roomId" else "userId")
+                        .ifBlank { item.optString("id").ifBlank { item.optString("_id") } },
+                    name = item.optString("name", "User"),
+                    image = item.optString("image")
+                        .ifBlank { item.optString("avatar").ifBlank { item.optString("roomImage").ifBlank { item.optString("cover") } } },
+                    coins = item.optLong("coins"),
+                    country = item.optString("country"),
+                    gender = item.optString("gender").ifBlank { "Male" },
+                    level = zyoraPublicLevel(item),
+                    ownerId = parsedOwnerId,
+                    ownerName = parsedOwnerName,
+                    isRoom = isRoomTab,
+                    rank = item.optInt("rank", 0).takeIf { it > 0 } ?: (index + 1)
+                )
+            }
+            // The global leaderboard endpoint resolves all user levels from its
+            // single batched MongoDB profile lookup. Per-row Level API fallbacks
+            // multiplied one screen refresh into up to 50 extra HTTP requests and
+            // caused avoidable timeouts/429s on weak networks.
+            val levelResolvedRows = rows
+            // Keep the backend's explicit rank positions. If rank 1 is absent from a
+            // partial response, never promote rank 2/3 into the missing podium slot.
+            val byRank = levelResolvedRows.associateBy { it.rank.takeIf { rank -> rank > 0 } ?: (levelResolvedRows.indexOf(it) + 1) }
+            val maxRank = byRank.keys.maxOrNull()?.coerceAtMost(100) ?: 0
+            val rankedRows = if (maxRank == 0) rows else (1..maxRank).map { rank ->
+                byRank[rank] ?: ZyoraRank(
+                    id = "", name = "", image = "", coins = 0L, rank = rank,
+                    isRoom = isRoomTab
+                )
+            }
+            // The production backend resolves every row from the canonical MongoDB
+            // profile and returns the authoritative level. Avoid one extra HTTP request
+            // per leaderboard user; this keeps the screen responsive on mobile networks.
+        ZyoraLeaderboardData(rankedRows, root.optLong("endsAt"))
     }
-
-internal suspend fun loadZyoraTopThreeAvatarsFromXml(): Map<String, List<String>> {
-    val raw = "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/"
-    return listOf("honour", "charm", "room").associateWith { category ->
-        val rows = loadZyoraLeaderboardFromXml(category, "daily")?.rows.orEmpty()
-        val ranked = (0 until 3).map { index ->
-            rows.getOrNull(index)?.image?.let { leaderboardAvatarUrl(it, raw) }.orEmpty()
-        }
-        // Home podium layout: rank 2 left, rank 1 centre, rank 3 right.
-        listOf(ranked.getOrNull(1).orEmpty(), ranked.getOrNull(0).orEmpty(), ranked.getOrNull(2).orEmpty())
-    }
-}
 
 private suspend fun loadZyoraOwnRoom(ownUserIds: Set<String>, ownName: String): ZyoraOwnRoom? =
     withContext(Dispatchers.IO) {
@@ -813,24 +872,28 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
     }
 
     LaunchedEffect(tab, period, liveRefreshSignal) {
-        // Use the canonical MongoDB/Redis-backed leaderboard API for all tabs.
-        // The Charm tab needs received-gift rows that may be absent from XML.
+        // Fetch once on entry/selection, then refresh only when the backend
+        // broadcasts a confirmed leaderboard change over Socket.IO.
         val requestedKey = "$tab|$period"
         val latest = runCatching {
-            loadZyoraLeaderboard(tab, period)
-        }.recoverCatching {
             loadZyoraLeaderboardFromXml(tab, period)
-                ?: throw java.io.IOException("Leaderboard snapshot unavailable", it)
         }.getOrNull()
         if (latest != null) {
+            // Snapshot refreshes are additive/reconciliatory, not a reason to
+            // rebuild the leaderboard UI. Keep the existing rows and image cells
+            // alive unless the authoritative rows or period end actually changed.
             val previous = leaderboardCache[requestedKey]
             if (previous != latest) {
                 leaderboardCache = leaderboardCache + (requestedKey to latest)
             }
+        } else if (requestedKey !in leaderboardCache) {
+            // Do not publish a fake empty snapshot on a transient mirror failure.
+            // Keep the loading state only for the first successful snapshot.
         }
     }
-    // Raw WebSocket XML notifications trigger a scoped leaderboard refresh;
-    // the canonical API response is briefly cached to coalesce burst updates.
+    // The XML snapshot arrives over raw WebSocket and refreshes from Redis
+    // Pub/Sub notifications. This page does not fetch leaderboard data over HTTP
+    // and does not create a Socket.IO connection.
     LaunchedEffect(Unit) {
         while (true) { leaderboardNow = System.currentTimeMillis(); delay(1000) }
     }
