@@ -50,7 +50,7 @@ object SocialFollowApi {
     suspend fun snapshot(context:Context, userId:String, targetId:String):SocialFollowSnapshot?=withContext(Dispatchers.IO){
         if(userId.isBlank()||targetId.isBlank())return@withContext null
         runCatching {
-            val root=request("/api/follows?targetUid=${enc(targetId)}&followerId=${enc(userId)}")
+            val root=request("/api/follows?targetUid=${enc(targetId)}&followerId=${enc(userId)}&stateOnly=true")
             val snap=SocialFollowSnapshot(root.optInt("followers"),root.optInt("followingCount"),root.optInt("friends"),root.optBoolean("isFollowing",root.optBoolean("following")))
             saveSnapshot(context,targetId,snap)
             snap
@@ -86,6 +86,8 @@ object SocialFollowApi {
             // immediately so returning to Me/Fans/Following cannot show stale rows.
             invalidateList(context, userId, "following")
             invalidateList(context, targetId, "fans")
+            invalidateList(context, userId, "friends")
+            invalidateList(context, targetId, "friends")
             snap
         }.getOrNull()
     }
@@ -107,7 +109,7 @@ object SocialFollowApi {
         val cached=runCatching{NativeIndexDatabase(context).loadProfile(key)?.optJSONArray("rows")}.getOrNull()
         return parseRows(cached)
     }
-    suspend fun list(context:Context,userId:String,type:String):List<SocialFollowUser> = withContext(Dispatchers.IO){
+    suspend fun list(context:Context,userId:String,type:String,forceRefresh:Boolean=false):List<SocialFollowUser> = withContext(Dispatchers.IO){
         if(userId.isBlank())return@withContext emptyList()
         val key="social_list:$userId:$type"
         val cachedRows=cachedList(context,userId,type)
@@ -115,7 +117,7 @@ object SocialFollowApi {
         val cachedAt = cachedRecord?.optLong("updatedAt", 0L) ?: 0L
         // Keep recently synchronized lists warm across navigation. The backend
         // remains authoritative; an expired or missing snapshot is refreshed below.
-        if (cachedRecord != null && !cachedRecord.optBoolean("loadError", false) && cachedAt > 0L &&
+        if (!forceRefresh && cachedRecord != null && !cachedRecord.optBoolean("loadError", false) && cachedAt > 0L &&
             System.currentTimeMillis() - cachedAt < 15_000L) return@withContext cachedRows
         runCatching {
             // Fetch bounded pages from MongoDB-backed endpoints, then de-duplicate
