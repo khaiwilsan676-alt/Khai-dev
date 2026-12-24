@@ -540,6 +540,7 @@ export default function StaffPanel() {
             since = Math.max(since, Number(row?.updatedAt || row?.timestamp || row?.createdAt || 0));
           }
         }
+        since = Math.max(0, since - 1);
         const endpoint = since > 0
           ? apiUrl(`/api/owner/shared-records?since=${encodeURIComponent(String(since))}`)
           : apiUrl('/api/owner/shared-records');
