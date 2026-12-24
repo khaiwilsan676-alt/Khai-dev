@@ -66,7 +66,7 @@ export default function ManageRooms({ ownerSessionToken, initialOwnerIds, embedd
   const [stateFilter, setStateFilter] = useState<'all' | 'active' | 'inactive'>('all');
   const [liveFilter, setLiveFilter] = useState<'all' | 'yes' | 'no'>('all');
   const [currentPage, setCurrentPage] = useState(1);
-  const [loading, setLoading] = useState(() => !roomsCache?.rooms?.length);
+  const [loading, setLoading] = useState(() => !roomsCache);
   const [selectedRoom, setSelectedRoom] = useState<RoomRecord | null>(null);
   const [editValues, setEditValues] = useState({ name: '', dp: '', admin: '', micMode: '15', theme: '', password: '', announcement: '' });
   const [allowMessages, setAllowMessages] = useState(true);
