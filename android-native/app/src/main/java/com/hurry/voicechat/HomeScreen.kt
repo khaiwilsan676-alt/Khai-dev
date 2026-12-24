@@ -685,43 +685,109 @@ fun HomeScreen(
             }
         }
     }
-    var liveLeaderboardSignal by remember { mutableIntStateOf(0) }
-    DisposableEffect(selectedTab) {
-        if (selectedTab != HurryTab.HOME) {
-            onDispose { }
-        } else {
-            val unsubscribe = ZyoraXmlMirror.connect { liveLeaderboardSignal++ }
-            onDispose { unsubscribe() }
-        }
-    }
-    LaunchedEffect(selectedTab, liveLeaderboardSignal) {
+    LaunchedEffect(selectedTab) {
         if (selectedTab != HurryTab.HOME) return@LaunchedEffect
+        // Start all three leaderboard avatar requests immediately after the first frame.
+        // Existing in-memory avatars remain visible while fresh data is fetched in parallel.
+        withFrameNanos { }
         val cache = NativeLeaderboardAvatarCache
         val expectedCategories = listOf("honour", "charm", "room")
-        val existingComplete = expectedCategories.all { category ->
+        val cacheHasAllDailyAvatars = expectedCategories.all { category ->
             cache.avatars[category]?.size == 3 &&
                 cache.avatars[category].orEmpty().all { it.isNotBlank() }
         }
-        if (existingComplete) leaderboardAvatarsReady = true
-
-        // One shared live WebSocket snapshot supplies all three podiums.
-        // No separate HTTP request per category or per Home visitor.
-        val snapshots = withContext(Dispatchers.IO) {
-            runCatching { loadZyoraTopThreeAvatarsFromXml() }.getOrNull()
-        } ?: return@LaunchedEffect
-
-        expectedCategories.forEach { category ->
-            val avatars = snapshots[category].orEmpty()
-            if (avatars.size == 3 && avatars.all { it.isNotBlank() }) {
-                cache.avatars[category] = avatars
+        val cacheIsFresh = cacheHasAllDailyAvatars &&
+            System.currentTimeMillis() - cache.lastRefreshAt < 15_000L
+        if (cacheIsFresh) {
+            leaderboardAvatarsReady = true
+            return@LaunchedEffect
+        }
+        if (cache.refreshInFlight) {
+            if (cacheHasAllDailyAvatars) leaderboardAvatarsReady = true
+            else {
+                snapshotFlow {
+                    expectedCategories.all { category ->
+                        cache.avatars[category]?.size == 3 &&
+                            cache.avatars[category].orEmpty().all { it.isNotBlank() }
+                    }
+                }.first { it }
+                leaderboardAvatarsReady = true
             }
+            return@LaunchedEffect
         }
-        val complete = expectedCategories.all { category ->
-            cache.avatars[category]?.size == 3 &&
-                cache.avatars[category].orEmpty().all { it.isNotBlank() }
+        leaderboardAvatarsReady = false
+        cache.refreshInFlight = true
+        var successfulCategories = 0
+        try {
+            kotlinx.coroutines.coroutineScope {
+                listOf("honour", "charm", "room").forEach { category ->
+                    launch(Dispatchers.IO) {
+                        val avatars = runCatching {
+                            val response = ZyoraDataCache.getJson(
+                                context = context,
+                                key = "home-leaderboard:$category:daily",
+                                // Keep the persisted snapshot across app restarts; refresh at most once per minute.
+                                maxAgeMs = 60_000L
+                            ) {
+                                val connection = (ZyoraHttpGateway.openConnection("https://zyora-group-voice-chat.onrender.com/api/leaderboard?tab=$category&period=daily") as java.net.HttpURLConnection).apply {
+                                    connectTimeout = 8_000
+                                    readTimeout = 10_000
+                                    setRequestProperty("Accept", "application/json")
+                                }
+                                try {
+                                    if (connection.responseCode !in 200..299) return@getJson null
+                                    org.json.JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+                                } finally {
+                                    connection.disconnect()
+                                }
+                            } ?: return@runCatching null
+                            val rows = response.optJSONArray("leaderboard") ?: org.json.JSONArray()
+                            val rankedAvatars = (0 until 3).map { index ->
+                                    val row = rows.optJSONObject(index)
+                                    val image = row?.let { item ->
+                                        sequenceOf("image", "dp", "photoURL", "photoUrl", "avatar", "avatarUrl", "profileImage", "picture")
+                                            .map { key -> item.optString(key, "").trim() }
+                                            .firstOrNull { value ->
+                                                value.isNotBlank() && value != "null" && value != "undefined" &&
+                                                    !value.equals("/default-avatar.png", true) &&
+                                                    !value.equals("default-avatar.png", true)
+                                            }.orEmpty()
+                                    }.orEmpty()
+                                    when {
+                                        image.isBlank() -> ""
+                                        image.startsWith("data:image/", true) -> image
+                                        image.startsWith("http://", true) || image.startsWith("https://", true) ->
+                                            image.replace(Regex("^https?://(?:zyora-group-voice-chat|zyora-server(?:-[a-z0-9]+)?)\\.onrender\\.com", RegexOption.IGNORE_CASE), "https://zyora-group-voice-chat.onrender.com")
+                                        image.startsWith("/") || listOf("api/", "uploads/", "storage/", "profile-images/", "images/").any { image.startsWith(it, true) } ->
+                                            "https://zyora-group-voice-chat.onrender.com/" + image.trimStart('/')
+                                        else -> RAW + image.trimStart('/')
+                                    }
+                                }
+                            // Rank 1 stays centred; rank 2 left; rank 3 right.
+                            listOf(rankedAvatars[1], rankedAvatars[0], rankedAvatars[2])
+                        }.getOrNull()
+                        if (avatars != null) {
+                            withContext(Dispatchers.Main) {
+                                cache.avatars[category] = avatars
+                                successfulCategories++
+                            }
+                        }
+                    }
+                }
+            }
+            // A partial response must not mark the whole three-card cache fresh.
+            // Failed/empty categories are retried on the next Home entry.
+            val completeDailyAvatarSet = listOf("honour", "charm", "room").all { category ->
+                cache.avatars[category]?.size == 3 &&
+                    cache.avatars[category].orEmpty().all { it.isNotBlank() }
+            }
+            if (successfulCategories > 0 && completeDailyAvatarSet) {
+                cache.lastRefreshAt = System.currentTimeMillis()
+            }
+            leaderboardAvatarsReady = completeDailyAvatarSet
+        } finally {
+            cache.refreshInFlight = false
         }
-        if (complete) cache.lastRefreshAt = System.currentTimeMillis()
-        leaderboardAvatarsReady = complete
     }
     // Shared cache snapshot is read in HomeScreen scope for the three leaderboard cards.
     val dailyTopThreeAvatars = NativeLeaderboardAvatarCache.avatars
