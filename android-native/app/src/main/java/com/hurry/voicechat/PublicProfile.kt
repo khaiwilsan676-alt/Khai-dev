@@ -184,9 +184,12 @@ private suspend fun loadAuthoritativePublicProfileGifts(
     // gift artwork and counts even though the server still had the receipts.
     // Send each stable identity alias using the parameter names supported by
     // giftsOnly; never use the generic search-only "q" parameter here.
+    // One stable identity is enough: the giftsOnly endpoint matches that value
+    // against uid, Firebase UID, account ID, legacy ID and display-number fields.
+    // Avoid serial 8-second requests for every alias when the first lookup is slow.
     val lookups = listOf(
-        "uid" to target?.uid.orEmpty(),
         "accountId" to target?.accountId.orEmpty(),
+        "uid" to target?.uid.orEmpty(),
         "uid" to target?.id.orEmpty(),
         "accountId" to target?.displayAccountNumber.orEmpty()
     ).filter { it.second.isNotBlank() && it.second != "—" }.distinct()
@@ -211,8 +214,9 @@ private suspend fun loadAuthoritativePublicProfileGifts(
                 if (user == null) null else normalizePublicProfileReceivedGifts(user)
             } finally { connection.disconnect() }
         }.getOrNull() ?: continue
-        if (result.isNotEmpty()) return@withContext result
-        successfulEmpty = result
+        // A matched profile with zero gifts is still a successful authoritative
+        // snapshot. Do not issue more alias requests and stack their latency.
+        return@withContext result
     }
     // A successful Mongo-backed API response (including an empty list) is authoritative.
     // Consult the XML mirror only when every API lookup failed, never let an older mirror
