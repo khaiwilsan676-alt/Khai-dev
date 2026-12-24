@@ -88,27 +88,27 @@ private class SharedOkHttpConnection(
             query[URLDecoder.decode(pair[0], "UTF-8")] = URLDecoder.decode(pair.getOrElse(1) { "" }, "UTF-8")
         }
         val (operation, params) = when {
-            path.matches(Regex("/api/lucky-bag/wallet/[^/]+")) -> "wallet_snapshot" to mapOf("userId" to path.substringAfterLast("/"))
-            path == "/api/wallet/demo-recharge" -> "wallet_demo_recharge" to emptyMap()
-            path == "/api/wallet/exchange" -> "wallet_exchange" to emptyMap()
-            path == "/api/users" && query["sellers"] == "true" -> "seller_list" to emptyMap()
-            path == "/api/users" -> "user_search" to query.filterKeys { it in setOf("search", "accountId", "q") }
-            path.matches(Regex("/api/seller/wallet/[^/]+")) -> "seller_wallet" to mapOf("userId" to path.substringAfterLast("/"))
-            path == "/api/cd-key/status" -> "cd_key_status" to emptyMap()
-            path == "/api/cd-key/apply" -> "cd_key_apply" to emptyMap()
-            path == "/api/cd-key/redeem" -> "cd_key_redeem" to emptyMap()
-            path == "/api/profile-visitors" -> "profile_visitors" to query.filterKeys { it in setOf("userId", "type", "compact") }
-            path.matches(Regex("/api/store/inventory/[^/]+")) -> "store_inventory" to mapOf("userId" to path.substringAfterLast("/"))
-            path.matches(Regex("/api/lucky-bag/room/[^/]+")) -> "lucky_bag_room" to mapOf("roomId" to path.substringAfterLast("/"))
-            path == "/api/rooms" && query.containsKey("roomId") -> "room_details" to mapOf("roomId" to query["roomId"].orEmpty())
-            path == "/api/rooms/image" -> "room_image" to mapOf("roomId" to query["roomId"].orEmpty())
+            path.matches(Regex("/api/lucky-bag/wallet/[^/]+")) && method.equals("GET", true) -> "wallet_snapshot" to mapOf("userId" to path.substringAfterLast("/"))
+            path == "/api/wallet/demo-recharge" && method.equals("POST", true) -> "wallet_demo_recharge" to emptyMap()
+            path == "/api/wallet/exchange" && method.equals("POST", true) -> "wallet_exchange" to emptyMap()
+            path == "/api/users" && method.equals("GET", true) && query["sellers"] == "true" -> "seller_list" to emptyMap()
+            path == "/api/users" && method.equals("GET", true) -> "user_search" to query.filterKeys { it in setOf("search", "accountId", "q") }
+            path.matches(Regex("/api/seller/wallet/[^/]+")) && method.equals("GET", true) -> "seller_wallet" to mapOf("userId" to path.substringAfterLast("/"))
+            path == "/api/cd-key/status" && method.equals("GET", true) -> "cd_key_status" to emptyMap()
+            path == "/api/cd-key/apply" && method.equals("POST", true) -> "cd_key_apply" to emptyMap()
+            path == "/api/cd-key/redeem" && method.equals("POST", true) -> "cd_key_redeem" to emptyMap()
+            path == "/api/profile-visitors" && method.equals("GET", true) -> "profile_visitors" to query.filterKeys { it in setOf("userId", "type", "compact") }
+            path.matches(Regex("/api/store/inventory/[^/]+")) && method.equals("GET", true) -> "store_inventory" to mapOf("userId" to path.substringAfterLast("/"))
+            path.matches(Regex("/api/lucky-bag/room/[^/]+")) && method.equals("GET", true) -> "lucky_bag_room" to mapOf("roomId" to path.substringAfterLast("/"))
+            path == "/api/rooms" && method.equals("GET", true) && query.containsKey("roomId") -> "room_details" to mapOf("roomId" to query["roomId"].orEmpty())
+            path == "/api/rooms/image" && method.equals("GET", true) -> "room_image" to mapOf("roomId" to query["roomId"].orEmpty())
             path == "/api/room-follows" && method.equals("POST", true) -> "room_follow_add" to emptyMap()
             path == "/api/room-follows" && method.equals("DELETE", true) -> "room_follow_remove" to query.filterKeys { it in setOf("userId", "roomId") }
             path == "/api/room-follows" && method.equals("GET", true) && query.containsKey("roomId") -> "room_followers" to mapOf("roomId" to query["roomId"].orEmpty())
             path == "/api/room-follows" && method.equals("GET", true) && query.containsKey("userId") -> "user_room_follows" to mapOf("userId" to query["userId"].orEmpty())
-            path == "/api/leaderboard" -> "leaderboard" to query.filterKeys { it in setOf("tab", "period") }
-            path == "/api/rooms" -> "room_catalogue" to emptyMap()
-            path == "/api/room/my" -> "my_room" to mapOf("userId" to query["userId"].orEmpty())
+            path == "/api/leaderboard" && method.equals("GET", true) -> "leaderboard" to query.filterKeys { it in setOf("tab", "period") }
+            path == "/api/rooms" && method.equals("GET", true) -> "room_catalogue" to emptyMap()
+            path == "/api/room/my" && method.equals("GET", true) -> "my_room" to mapOf("userId" to query["userId"].orEmpty())
             path == "/api/daily-checkin" && method.equals("GET", true) -> "daily_checkin_status" to mapOf("userId" to query["userId"].orEmpty())
             path == "/api/daily-checkin" && method.equals("POST", true) -> "daily_checkin_claim" to emptyMap()
             path == "/api/auth/session/verify" && method.equals("POST", true) -> "auth_session_verify" to emptyMap()
