@@ -136,7 +136,7 @@ fun LuckyBag(senderId: String, senderName: String, senderImage: String, roomId: 
         } else emptyList()
         if (remote.has("bagId")) {
             claimBagData = remote
-            claimRows = if (cachedRemoteRows.isNotEmpty()) cachedRemoteRows else matchingLocal
+            claimRows = cachedRemoteRows
         }
         claimLoading = false
     }
