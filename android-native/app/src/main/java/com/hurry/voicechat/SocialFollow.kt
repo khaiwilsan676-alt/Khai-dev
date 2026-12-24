@@ -28,9 +28,12 @@ data class SocialFollowSnapshot(
 object SocialFollowApi {
     private const val API=SocketIOConfig.BASE_URL
     private fun enc(v:String)=URLEncoder.encode(v,"UTF-8")
-    private fun request(path:String,method:String="GET",body:JSONObject?=null):JSONObject {
+    private suspend fun request(path:String,method:String="GET",body:JSONObject?=null):JSONObject = withContext(Dispatchers.IO) {
+        val token = SocketIOConfig.getFirebaseIdToken() ?: error("Please sign in again.")
         val c=(URL(API+path).openConnection() as HttpURLConnection).apply {
-            requestMethod=method; connectTimeout=12000; readTimeout=12000
+            requestMethod=method; connectTimeout=10000; readTimeout=12000
+            setRequestProperty("Authorization", "Bearer $token")
+            setRequestProperty("Cache-Control", "no-cache")
             if(body!=null){doOutput=true;setRequestProperty("Content-Type","application/json; charset=utf-8")}
         }
         try {
@@ -39,7 +42,7 @@ object SocialFollowApi {
             val stream=if(code in 200..299)c.inputStream else c.errorStream
             val raw=stream?.bufferedReader()?.use{it.readText()}.orEmpty()
             if(code !in 200..299) error("Follow API HTTP $code")
-            return JSONObject(raw)
+            JSONObject(raw)
         } finally { c.disconnect() }
     }
     suspend fun snapshot(context:Context, userId:String, targetId:String):SocialFollowSnapshot?=withContext(Dispatchers.IO){
@@ -102,33 +105,44 @@ object SocialFollowApi {
         if (cachedRecord != null && !cachedRecord.optBoolean("loadError", false) && cachedAt > 0L &&
             System.currentTimeMillis() - cachedAt < 15_000L) return@withContext cachedRows
         runCatching {
-            // The backend's canonical fans endpoint is targetUid + followerList.
-            // The previous userId/type query was not implemented server-side and
-            // therefore returned HTTP 400, leaving the Room share sheet empty.
-            val root = if (type.equals("fans", ignoreCase = true)) {
-                request("/api/follows?targetUid=${enc(userId)}")
-            } else {
-                request("/api/follows?userId=${enc(userId)}&type=${enc(type)}")
-            }
-            val sourceRows = if (type.equals("fans", ignoreCase = true)) {
-                root.optJSONArray("followerList") ?: org.json.JSONArray()
-            } else {
-                root.optJSONArray("rows") ?: org.json.JSONArray()
+            // Fetch bounded pages from MongoDB-backed endpoints, then de-duplicate
+            // by canonical account ID before publishing one stable local snapshot.
+            val collected = linkedMapOf<String, JSONObject>()
+            var offset = 0
+            var hasMore = true
+            var pageCount = 0
+            while (hasMore && pageCount < 100) {
+                val root = if (type.equals("fans", ignoreCase = true)) {
+                    request("/api/follows?targetUid=${enc(userId)}&limit=100&offset=$offset")
+                } else {
+                    request("/api/follows?userId=${enc(userId)}&type=${enc(type)}&limit=100&offset=$offset")
+                }
+                val sourceRows = if (type.equals("fans", ignoreCase = true)) {
+                    root.optJSONArray("followerList") ?: org.json.JSONArray()
+                } else {
+                    root.optJSONArray("rows") ?: org.json.JSONArray()
+                }
+                for (i in 0 until sourceRows.length()) {
+                    val row = sourceRows.optJSONObject(i) ?: continue
+                    val id = row.optString("accountId").ifBlank { row.optString("uid").ifBlank { row.optString("id") } }
+                    if (id.isBlank()) continue
+                    collected.putIfAbsent(id, JSONObject()
+                        .put("id", row.optString("id").ifBlank { id })
+                        .put("uid", row.optString("uid").ifBlank { id })
+                        .put("accountId", id)
+                        .put("name", row.optString("name", "User"))
+                        .put("image", row.optString("image"))
+                        .put("gender", row.optString("gender"))
+                        .put("country", row.optString("country"))
+                        .put("countryFlag", row.optString("countryFlag")))
+                }
+                val next = root.optInt("nextOffset", offset + sourceRows.length())
+                hasMore = root.optBoolean("hasMore", false) && next > offset
+                offset = next
+                pageCount++
             }
             val normalized = org.json.JSONArray()
-            for (i in 0 until sourceRows.length()) {
-                val row = sourceRows.optJSONObject(i) ?: continue
-                val id = row.optString("accountId").ifBlank { row.optString("uid").ifBlank { row.optString("id") } }
-                normalized.put(JSONObject()
-                    .put("id", row.optString("id").ifBlank { id })
-                    .put("uid", row.optString("uid").ifBlank { id })
-                    .put("accountId", id)
-                    .put("name", row.optString("name", "User"))
-                    .put("image", row.optString("image"))
-                    .put("gender", row.optString("gender"))
-                    .put("country", row.optString("country"))
-                    .put("countryFlag", row.optString("countryFlag")))
-            }
+            collected.values.forEach { normalized.put(it) }
             NativeIndexDatabase(context).saveProfile(key,JSONObject().put("rows",normalized).put("updatedAt",System.currentTimeMillis()).put("loadError",false))
             parseRows(normalized)
         }.getOrElse {
