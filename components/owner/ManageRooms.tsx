@@ -14,7 +14,6 @@ type RoomRecord = {
 
 type RoomCache = { rooms: RoomRecord[]; expiresAt: number };
 let roomsCache: RoomCache | null = null;
-let roomsSnapshotLoaded = false;
 let roomsLoadPromise: Promise<void> | null = null;
 const ROOM_CACHE_TTL = Number.POSITIVE_INFINITY; // Keep the last MongoDB snapshot visible until a newer snapshot replaces it.
 const PAGE_SIZE = 25;
@@ -193,7 +192,6 @@ export default function ManageRooms({ ownerSessionToken, initialOwnerIds, embedd
     let active = true;
     if (embedded) setSelectedRoom(null);
     if (!roomsCache) roomsCache = readStoredRoomsCache();
-    if (roomsCache) roomsSnapshotLoaded = true;
 
     // Tab changes unmount this component. Reuse the MongoDB-backed snapshot
     // immediately while it is fresh instead of requesting the same room list
@@ -213,7 +211,6 @@ export default function ManageRooms({ ownerSessionToken, initialOwnerIds, embedd
     }
 
     const loadRooms = async () => {
-      if (roomsSnapshotLoaded) return;
       if (roomsLoadPromise) return roomsLoadPromise;
       roomsLoadPromise = (async () => {
       try {
@@ -303,21 +300,12 @@ export default function ManageRooms({ ownerSessionToken, initialOwnerIds, embedd
             roomsChanged = true;
           }
         }
-        // Only remove missing rooms when the API supplied a complete,
-        // successful paginated snapshot. A partial response never deletes rows.
-        const snapshotComplete = Number.isFinite(expectedTotal) && rows.length >= expectedTotal;
-        const finalRooms = snapshotComplete
-          ? reconciled.filter((room) => {
-              if (incomingById.has(String(room.roomId))) return true;
-              roomsChanged = true;
-              return false;
-            })
-          : reconciled;
+        // Keep every previously known room. Partial snapshots never remove rows.
+        const finalRooms = reconciled;
         const nextCacheRooms = roomsChanged ? finalRooms : previousRooms;
         if (roomsChanged || !roomsCache) {
           persistRoomsCache({ rooms: nextCacheRooms, expiresAt: Date.now() + ROOM_CACHE_TTL });
         }
-        roomsSnapshotLoaded = true;
         if (active && roomsChanged) {
           setRooms(nextCacheRooms);
           if (embedded && initialOwnerIds?.length) {
@@ -336,7 +324,8 @@ export default function ManageRooms({ ownerSessionToken, initialOwnerIds, embedd
       })();
       return roomsLoadPromise;
     };
-    if (!roomsSnapshotLoaded && !roomsCache) void loadRooms();
+    // Keep cached rows visible, then silently reconcile MongoDB on mount/refresh.
+    if (!roomsLoadPromise) void loadRooms();
     const upsertRoomFromEvent = (payload: any) => {
       const source = payload?.room;
       if (!source || typeof source !== 'object') return;
@@ -361,15 +350,8 @@ export default function ManageRooms({ ownerSessionToken, initialOwnerIds, embedd
       persistRoomsCache({ rooms: next, expiresAt: Date.now() + ROOM_CACHE_TTL });
       if (active) setRooms(next);
     };
-    const deleteRoomFromEvent = (payload: any) => {
-      const ids = new Set([payload?.roomId, ...(Array.isArray(payload?.aliases) ? payload.aliases : [])]
-        .filter(Boolean).map((value: any) => String(value)));
-      if (!ids.size) return;
-      const previous = roomsCache?.rooms || [];
-      const next = previous.filter((room) => !ids.has(String(room.roomId)) && !ids.has(String(room.id)));
-      if (next.length === previous.length) return;
-      persistRoomsCache({ rooms: next, expiresAt: Date.now() + ROOM_CACHE_TTL });
-      if (active) setRooms(next);
+    const deleteRoomFromEvent = (_payload: any) => {
+      // Never remove a known Owner-panel room from a delete notification.
     };
     socket.on('room_catalogue_upsert', upsertRoomFromEvent);
     socket.on('room_catalogue_delete', deleteRoomFromEvent);
