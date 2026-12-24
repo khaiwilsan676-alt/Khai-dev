@@ -4,6 +4,7 @@ const isGitHubPages = process.env.GITHUB_PAGES === "true";
 const repositoryName = "Khai-dev";
 
 const nextConfig: NextConfig = {
+  experimental: { cpus: 1 },
   ...(isGitHubPages
     ? {
         output: "export" as const,
