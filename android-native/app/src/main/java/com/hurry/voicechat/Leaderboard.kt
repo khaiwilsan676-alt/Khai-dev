@@ -529,20 +529,29 @@ private suspend fun loadZyoraLeaderboard(tab: String, period: String): ZyoraLead
         // snapshot and can lag a committed transfer; it must not win over live data.
         val encodedTab = URLEncoder.encode(tab, "UTF-8")
         val encodedPeriod = URLEncoder.encode(period, "UTF-8")
-        val connection = (ZyoraHttpGateway.openConnection("${SocketIOConfig.BASE_URL}/api/leaderboard?tab=$encodedTab&period=$encodedPeriod&_=${System.currentTimeMillis()}") as HttpURLConnection).apply {
-            connectTimeout = 10000
-            readTimeout = 12000
-            useCaches = false
-            setRequestProperty("Cache-Control", "no-cache, no-store")
-            setRequestProperty("Pragma", "no-cache")
-        }
-        try {
-            val status = connection.responseCode
-            if (status !in 200..299) {
-                throw java.io.IOException("Leaderboard API failed (HTTP $status)")
+        // The Home podium and full Leaderboard screen share the same
+        // account-independent read snapshot and in-flight refresh coordinator.
+        val root = ZyoraDataCache.getJson(
+            context = appContext(),
+            key = "home-leaderboard:$tab:$period",
+            maxAgeMs = 15_000L
+        ) {
+            val connection = (ZyoraHttpGateway.openConnection("${SocketIOConfig.BASE_URL}/api/leaderboard?tab=$encodedTab&period=$encodedPeriod&_=${System.currentTimeMillis()}") as HttpURLConnection).apply {
+                connectTimeout = 10000
+                readTimeout = 12000
+                useCaches = false
+                setRequestProperty("Cache-Control", "no-cache, no-store")
+                setRequestProperty("Pragma", "no-cache")
             }
-            val root = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
-            val array = root.optJSONArray("leaderboard")
+            try {
+                val status = connection.responseCode
+                if (status !in 200..299) null
+                else JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+            } finally {
+                connection.disconnect()
+            }
+        } ?: throw java.io.IOException("Leaderboard API unavailable")
+        val array = root.optJSONArray("leaderboard")
                 ?: throw java.io.IOException("Leaderboard API response is missing leaderboard rows")
             val isRoomTab = tab == "room"
             val rows = (0 until (array?.length() ?: 0)).mapNotNull { index ->
@@ -590,10 +599,7 @@ private suspend fun loadZyoraLeaderboard(tab: String, period: String): ZyoraLead
             // The production backend resolves every row from the canonical MongoDB
             // profile and returns the authoritative level. Avoid one extra HTTP request
             // per leaderboard user; this keeps the screen responsive on mobile networks.
-            ZyoraLeaderboardData(rankedRows, root.optLong("endsAt"))
-        } finally {
-            connection.disconnect()
-        }
+        ZyoraLeaderboardData(rankedRows, root.optLong("endsAt"))
     }
 
 private suspend fun loadZyoraOwnRoom(ownUserIds: Set<String>, ownName: String): ZyoraOwnRoom? =
