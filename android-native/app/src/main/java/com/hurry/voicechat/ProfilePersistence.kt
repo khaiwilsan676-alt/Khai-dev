@@ -207,7 +207,8 @@ internal object ProfilePersistence {
         val json = ZyoraDataCache.getJson(
             context = appContext(),
             key = "level-profile:$query",
-            maxAgeMs = 5_000L
+            maxAgeMs = 5_000L,
+            staleWhileRevalidate = true
         ) {
             var lastError: Throwable? = null
             repeat(2) { attempt ->
@@ -253,11 +254,13 @@ internal object ProfilePersistence {
             .filterNotNull().map { it.trim() }.filter { it.isNotBlank() && it != "—" }.distinct()
         for (identifier in identifiers) {
             val encoded = URLEncoder.encode(identifier, "UTF-8")
-            val query = "search=$encoded&uid=$encoded&accountId=$encoded"
+            // Request only fields used by profile cards/room rows; full user searches can include large histories.
+            val query = "search=$encoded&uid=$encoded&accountId=$encoded&compact=true"
             val root = ZyoraDataCache.getJson(
                 context = appContext(),
                 key = "public-user-profile:$identifier",
-                maxAgeMs = 15_000L
+                maxAgeMs = 60_000L,
+                staleWhileRevalidate = true
             ) {
                 val connection = (URL("$API/api/users?$query").openConnection() as HttpURLConnection).apply {
                     requestMethod = "GET"
