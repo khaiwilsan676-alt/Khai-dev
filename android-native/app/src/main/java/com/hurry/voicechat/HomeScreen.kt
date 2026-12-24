@@ -318,6 +318,7 @@ fun HomeScreen(
         authPrefs.getString("accountId", null)?.takeIf { it.isNotBlank() }
             ?: authPrefs.getString("uid", "").orEmpty()
     }
+    var remoteBanners by remember { mutableStateOf<List<HomeBanner>>(emptyList()) }
     // Live active-room counts are Room presence data. Receive them on the
     // existing Room Socket.IO event channel; do not keep an HTTP/SSE stream open.
     DisposableEffect(mine, checkInUserId, selectedTab) {
@@ -436,7 +437,31 @@ fun HomeScreen(
                         }
                     }
                 }
+                val homeBannersListener = Emitter.Listener { args ->
+                    val payload = args.firstOrNull() as? JSONObject ?: return@Listener
+                    val rows = payload.optJSONArray("banners") ?: JSONArray()
+                    remoteBanners = buildList {
+                        for (index in 0 until rows.length()) {
+                            val item = rows.optJSONObject(index) ?: continue
+                            val image = item.optString("imageUrl").trim()
+                            if (image.startsWith("https://")) add(HomeBanner(image, item.optString("link").trim()))
+                        }
+                    }
+                }
                 val connectListener = Emitter.Listener {
+                    socket.emit("home_banners_snapshot_request", JSONObject(), Ack { ackArgs ->
+                        val payload = ackArgs.firstOrNull() as? JSONObject ?: return@Ack
+                        if (payload.optBoolean("ok")) {
+                            val rows = payload.optJSONArray("banners") ?: JSONArray()
+                            remoteBanners = buildList {
+                                for (index in 0 until rows.length()) {
+                                    val item = rows.optJSONObject(index) ?: continue
+                                    val image = item.optString("imageUrl").trim()
+                                    if (image.startsWith("https://")) add(HomeBanner(image, item.optString("link").trim()))
+                                }
+                            }
+                        }
+                    })
                     socket.emit("global_room_presence_request")
                     socket.emit("room_catalogue_snapshot_request", JSONObject(), Ack { ackArgs ->
                         val payload = ackArgs.firstOrNull() as? JSONObject ?: return@Ack
@@ -445,12 +470,14 @@ fun HomeScreen(
                         }
                     })
                 }
+                socket.on("home_banners_updated", homeBannersListener)
                 socket.on("global_room_presence", presenceListener)
                 socket.on("room_catalogue_upsert", catalogueUpsertListener)
                 socket.on("room_catalogue_delete", catalogueDeleteListener)
                 socket.on(Socket.EVENT_CONNECT, connectListener)
                 socket.connect()
                 onDispose {
+                    socket.off("home_banners_updated", homeBannersListener)
                     socket.off("global_room_presence", presenceListener)
                     socket.off("room_catalogue_upsert", catalogueUpsertListener)
                     socket.off("room_catalogue_delete", catalogueDeleteListener)
@@ -608,13 +635,7 @@ fun HomeScreen(
         return
     }
 
-    var remoteBanners by remember { mutableStateOf<List<HomeBanner>>(emptyList()) }
     var leaderboardAvatarsReady by remember { mutableStateOf(false) }
-    LaunchedEffect(selectedTab) {
-        if (selectedTab == HurryTab.HOME) {
-            HurryApi.fetchHomeBanners()?.let { remoteBanners = it }
-        }
-    }
     val fallbackBanners = listOf(
         HomeBanner(RAW + "file_00000000733082108b77cff496257481.png", ""),
         HomeBanner("", "", R.drawable.home_banner_two),
