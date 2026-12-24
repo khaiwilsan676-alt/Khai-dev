@@ -8,6 +8,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -28,29 +33,39 @@ object RecentRoomHistory {
     var version by mutableIntStateOf(0)
         private set
 
+    // Recent-room persistence is not part of room navigation's critical path.
+    // Never open/query SQLite on the main thread while entering or leaving a room.
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val databaseLock = Any()
+
     private fun key(accountId: String) = KEY_PREFIX + accountId.ifBlank { "guest" }
 
-    @Synchronized
     fun record(context: android.content.Context, accountId: String, room: HurryRoom) {
         val roomId = room.id.ifBlank { room.accountId }.trim()
         if (roomId.isBlank()) return
-        val db = NativeIndexDatabase(context)
-        val saved = db.loadProfile(key(accountId))?.optJSONArray("rooms")
-        val existing = parseRooms(saved)
-        val updated = listOf(room.copy(id = roomId) to System.currentTimeMillis()) +
-            existing.filterNot { it.first.id == roomId }
-        val rows = JSONArray()
-        updated.take(MAX_ROOMS).forEach { (item, visitedAt) ->
-            rows.put(JSONObject()
-                .put("id", item.id)
-                .put("name", item.name)
-                .put("image", item.image)
-                .put("country", item.country)
-                .put("accountId", item.accountId)
-                .put("visitedAt", visitedAt))
+        val stableAccountId = accountId
+        val stableRoom = room.copy(id = roomId)
+        ioScope.launch {
+            synchronized(databaseLock) {
+                val db = NativeIndexDatabase(context.applicationContext)
+                val saved = db.loadProfile(key(stableAccountId))?.optJSONArray("rooms")
+                val existing = parseRooms(saved)
+                val updated = listOf(stableRoom to System.currentTimeMillis()) +
+                    existing.filterNot { it.first.id == roomId }
+                val rows = JSONArray()
+                updated.take(MAX_ROOMS).forEach { (item, visitedAt) ->
+                    rows.put(JSONObject()
+                        .put("id", item.id)
+                        .put("name", item.name)
+                        .put("image", item.image)
+                        .put("country", item.country)
+                        .put("accountId", item.accountId)
+                        .put("visitedAt", visitedAt))
+                }
+                db.saveProfile(key(stableAccountId), JSONObject().put("rooms", rows))
+            }
+            withContext(Dispatchers.Main.immediate) { version++ }
         }
-        db.saveProfile(key(accountId), JSONObject().put("rooms", rows))
-        version++
     }
 
     @Synchronized
@@ -86,7 +101,12 @@ fun MineNativePage(onBack: () -> Unit, createdRoom: HurryRoom? = null, following
     val recentAccountId = authPrefs.getString("accountId", null)?.takeIf { it.isNotBlank() }
         ?: authPrefs.getString("uid", "").orEmpty()
     val recentRevision = RecentRoomHistory.version
-    val recentRooms = remember(recentRevision, recentAccountId) { RecentRoomHistory.load(context, recentAccountId) }
+    var recentRooms by remember(recentAccountId) { mutableStateOf(emptyList<HurryRoom>()) }
+    LaunchedEffect(recentRevision, recentAccountId) {
+        recentRooms = withContext(Dispatchers.IO) {
+            RecentRoomHistory.load(context.applicationContext, recentAccountId)
+        }
+    }
     val card = Modifier.fillMaxWidth().height(112.dp)
     
     // Main Container - Sab kuch ek Column mein daal diya taaki upar ka part fix rahe
@@ -184,7 +204,7 @@ fun MineNativePage(onBack: () -> Unit, createdRoom: HurryRoom? = null, following
         }
 
         // Following/Recent tabs: no tap ripple; moved 2dp upward.
-        Row(Modifier.padding(horizontal = 12.dp).padding(top=8.dp), horizontalArrangement=Arrangement.spacedBy(16.dp)) {
+        Row(Modifier.padding(horizontal = 12.dp).padding(top=8.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             Column(Modifier.clickable(interactionSource = null, indication = null) { recent=false }, horizontalAlignment=Alignment.Start) {
                 Text("Following", fontSize=14.sp, color=if(!recent) Color(0xFF111827) else Color(0xFF9CA3AF))
             }
