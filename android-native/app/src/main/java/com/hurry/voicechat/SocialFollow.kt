@@ -66,6 +66,10 @@ object SocialFollowApi {
                 root.optBoolean("isFollowing",root.optBoolean("following",follow))
             )
             saveSnapshot(context,targetId,snap)
+            // A successful follow changes two independent lists. Expire both
+            // immediately so returning to Me/Fans/Following cannot show stale rows.
+            invalidateList(context, userId, "following")
+            invalidateList(context, targetId, "fans")
             snap
         }.getOrNull()
     }
