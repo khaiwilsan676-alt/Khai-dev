@@ -25,7 +25,201 @@ type ManageUsersProps = {
   ownerUserImageUrl: (value: any) => string;
 };
 
-export default function ManageUsers({
+const USERS_CACHE_STORAGE_KEY = 'manage_users_persistent_cache_v1';
+let memoryUsersCache: any[] = [];
+
+const useIsomorphicLayoutEffect =
+  typeof window !== 'undefined' ? React.useLayoutEffect : React.useEffect;
+
+const getUserKey = (u: any): string =>
+  String(u?.id ?? u?._id ?? u?.hurryId ?? '');
+
+const isSameUserData = (prev: any, next: any): boolean => {
+  if (prev === next) return true;
+  if (!prev || !next) return false;
+  return (
+    prev.id === next.id &&
+    prev.hurryId === next.hurryId &&
+    prev.name === next.name &&
+    prev.email === next.email &&
+    prev.image === next.image &&
+    prev.coins === next.coins &&
+    prev.diamonds === next.diamonds &&
+    prev.roomsCreated === next.roomsCreated &&
+    prev.accountStatus === next.accountStatus &&
+    prev.state === next.state &&
+    prev.isBlocked === next.isBlocked &&
+    prev.isOnline === next.isOnline &&
+    prev.online === next.online &&
+    prev.onlineStatus === next.onlineStatus &&
+    prev.roomId === next.roomId &&
+    prev.currentRoomId === next.currentRoomId &&
+    prev.role === next.role &&
+    prev.position === next.position
+  );
+};
+
+const mergeUsersIncremental = (prevUsers: any[], incomingUsers: any[]): any[] => {
+  if (!Array.isArray(incomingUsers) || incomingUsers.length === 0) {
+    return prevUsers;
+  }
+  if (!Array.isArray(prevUsers) || prevUsers.length === 0) {
+    return incomingUsers;
+  }
+
+  const incomingMap = new Map<string, any>();
+  for (const item of incomingUsers) {
+    const key = getUserKey(item);
+    if (key) incomingMap.set(key, item);
+  }
+
+  let changed = false;
+  const seenKeys = new Set<string>();
+
+  const nextList = prevUsers.map((existing) => {
+    const key = getUserKey(existing);
+    if (key) seenKeys.add(key);
+    const updated = key ? incomingMap.get(key) : undefined;
+    if (!updated) return existing;
+    if (isSameUserData(existing, updated)) return existing;
+    changed = true;
+    return updated;
+  });
+
+  // Sirf naye records ko + add karo, purane rewrite mat karo
+  for (const incoming of incomingUsers) {
+    const key = getUserKey(incoming);
+    if (key && !seenKeys.has(key)) {
+      seenKeys.add(key);
+      nextList.push(incoming);
+      changed = true;
+    }
+  }
+
+  return changed ? nextList : prevUsers;
+};
+
+const readStoredUsers = (): any[] => {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(USERS_CACHE_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+};
+
+const writeStoredUsers = (list: any[]) => {
+  if (typeof window === 'undefined' || !Array.isArray(list) || list.length === 0) return;
+  try {
+    window.localStorage.setItem(USERS_CACHE_STORAGE_KEY, JSON.stringify(list));
+  } catch {
+    // Storage full ya disabled ho toh silently ignore karo
+  }
+};
+
+type UserTableRowProps = {
+  u: any;
+  serialNo: number;
+  getAvatarUrl: (value: any) => string;
+  onOpenUser: (user: any) => void;
+};
+
+const UserTableRow = React.memo(
+  function UserTableRow({ u, serialNo, getAvatarUrl, onOpenUser }: UserTableRowProps) {
+    const userData = u as any;
+    const isOnline = Boolean(
+      userData.isOnline ||
+        userData.online ||
+        userData.onlineStatus ||
+        userData.roomId ||
+        userData.currentRoomId
+    );
+    void isOnline;
+    const userState = String(
+      userData.accountStatus || userData.state || (userData.isBlocked ? 'Blocked' : 'Active')
+    );
+    const coins = Number(userData.coins ?? 0);
+    const diamonds = Number(userData.diamonds ?? 0);
+    const roomsCreated = Number(userData.roomsCreated ?? 0);
+
+    return (
+      <tr className="hover:bg-slate-50/70 transition-colors">
+        <td className="py-3 pl-4 pr-2 text-xs text-slate-500 tabular-nums">{serialNo}</td>
+        <td className="py-3 px-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            {u.image ? (
+              <div className="w-9 h-9 rounded-full overflow-hidden border border-slate-200 shrink-0 bg-slate-50">
+                <img
+                  src={getAvatarUrl(u.image)}
+                  alt={u.name}
+                  className="w-full h-full object-cover"
+                  onError={(e) => {
+                    (e.target as HTMLImageElement).style.display = 'none';
+                    const parent = (e.target as HTMLImageElement).parentElement;
+                    if (parent && !parent.querySelector('.avatar-fallback')) {
+                      const div = document.createElement('div');
+                      div.className =
+                        'avatar-fallback w-full h-full bg-slate-100 text-slate-600 font-semibold flex items-center justify-center text-sm';
+                      div.textContent = u.name.charAt(0).toUpperCase();
+                      parent.appendChild(div);
+                    }
+                  }}
+                />
+              </div>
+            ) : (
+              <div className="w-9 h-9 rounded-full bg-slate-100 text-slate-600 flex items-center justify-center font-semibold text-sm shrink-0">
+                {u.name.charAt(0).toUpperCase()}
+              </div>
+            )}
+            <div className="flex flex-col min-w-0">
+              <span className="text-xs font-medium text-slate-800 truncate max-w-[150px]">{u.name}</span>
+            </div>
+          </div>
+        </td>
+        <td className="py-3 px-2 text-xs text-slate-600 tabular-nums">{u.hurryId || u.id || '—'}</td>
+        <td className="py-3 px-2 text-xs text-slate-600">
+          <span className="block max-w-[220px] truncate" title={u.email || ''}>
+            {u.email && u.email !== '—' ? u.email : '—'}
+          </span>
+        </td>
+        <td className="py-3 px-2">
+          <span
+            className={`inline-flex px-2 py-1 rounded-full text-[10px] font-medium ${
+              /active/i.test(userState)
+                ? 'bg-emerald-50 text-emerald-700'
+                : 'bg-slate-100 text-slate-600'
+            }`}
+          >
+            {userState}
+          </span>
+        </td>
+        <td className="py-3 px-2 text-xs text-slate-600 tabular-nums">
+          {Number(coins || 0).toLocaleString()}
+        </td>
+        <td className="py-3 px-2 text-xs text-slate-600 tabular-nums">
+          {Number(diamonds || 0).toLocaleString()}
+        </td>
+        <td className="py-3 px-2 text-xs text-slate-600 tabular-nums">{roomsCreated}</td>
+        <td className="py-3 pr-4 text-right">
+          <button
+            type="button"
+            onClick={() => onOpenUser(userData)}
+            className="px-3 py-1.5 rounded-md bg-[#197477] hover:bg-[#17696c] text-white text-[10px] font-semibold transition-colors"
+          >
+            Open
+          </button>
+        </td>
+      </tr>
+    );
+  },
+  (prevProps, nextProps) =>
+    prevProps.serialNo === nextProps.serialNo && isSameUserData(prevProps.u, nextProps.u)
+);
+
+function ManageUsers({
   ownerSessionToken, users, selectedManageUser, setSelectedManageUser, loadingUsers,
   searchQuery, handleSearchQueryChange, selectedUserStatusFilter,
   setSelectedUserStatusFilter, selectedRoleFilter, setSelectedRoleFilter,
@@ -35,6 +229,129 @@ export default function ManageUsers({
   const [giftHistory] = React.useState<any[]>([]);
   const [giftHistoryLoading] = React.useState(false);
 
+  // Tab switch par turant memory cache se uthayega, zero blank/reload
+  const [cachedUsers, setCachedUsers] = React.useState<any[]>(() => {
+    if (memoryUsersCache.length > 0) {
+      return users.length > 0 ? mergeUsersIncremental(memoryUsersCache, users) : memoryUsersCache;
+    }
+    return users;
+  });
+
+  // Page refresh par paint hone se pehle localStorage se restore karega
+  useIsomorphicLayoutEffect(() => {
+    if (cachedUsers.length === 0) {
+      const stored = readStoredUsers();
+      if (stored.length > 0) {
+        memoryUsersCache = stored;
+        setCachedUsers(stored);
+      }
+    }
+  }, []);
+
+  // Jab bhi naya data aaye, purana data wipe kiye bina + merge karo
+  React.useEffect(() => {
+    if (!Array.isArray(users) || users.length === 0) return;
+
+    setCachedUsers((prev) => {
+      const base = prev.length > 0 ? prev : memoryUsersCache;
+      const merged = mergeUsersIncremental(base, users);
+      memoryUsersCache = merged;
+      writeStoredUsers(merged);
+      return merged;
+    });
+  }, [users]);
+
+  const setSelectedManageUserRef = React.useRef(setSelectedManageUser);
+  setSelectedManageUserRef.current = setSelectedManageUser;
+  const handleOpenUser = React.useCallback((user: any) => {
+    setSelectedManageUserRef.current(user);
+  }, []);
+
+  const ownerUserImageUrlRef = React.useRef(ownerUserImageUrl);
+  ownerUserImageUrlRef.current = ownerUserImageUrl;
+  const getAvatarUrl = React.useCallback((value: any) => {
+    return ownerUserImageUrlRef.current(value);
+  }, []);
+
+  const stableUsers = cachedUsers.length > 0 ? cachedUsers : users;
+
+  const stableUserMap = React.useMemo(() => {
+    const map = new Map<string, any>();
+    for (const u of stableUsers) {
+      const key = getUserKey(u);
+      if (key) map.set(key, u);
+    }
+    return map;
+  }, [stableUsers]);
+
+  // Agar refresh/tab switch ke time parent users [] bhej de, toh cachedUsers par hi filter/pagination chala do
+  const effectiveFilteredUsers = React.useMemo(() => {
+    if (users.length > 0) {
+      return filteredUsers.map((u) => {
+        const key = getUserKey(u);
+        return (key && stableUserMap.get(key)) || u;
+      });
+    }
+
+    if (stableUsers.length === 0) return [];
+
+    const query = String(searchQuery || '').trim().toLowerCase();
+    return stableUsers.filter((u) => {
+      const isOnline = Boolean(
+        u?.isOnline || u?.online || u?.onlineStatus || u?.roomId || u?.currentRoomId
+      );
+      const isBanned = Boolean(
+        u?.isBlocked || /ban|block/i.test(String(u?.accountStatus || u?.state || ''))
+      );
+
+      if (selectedUserStatusFilter === 'Online' && !isOnline) return false;
+      if (selectedUserStatusFilter === 'Offline' && isOnline) return false;
+      if (selectedUserStatusFilter === 'Banned' && !isBanned) return false;
+
+      if (selectedRoleFilter && selectedRoleFilter !== 'All Roles') {
+        const role = String(u?.role || u?.position || 'NORMAL').toUpperCase();
+        if (role !== selectedRoleFilter.toUpperCase()) return false;
+      }
+
+      if (query) {
+        const haystack = [u?.name, u?.username, u?.email, u?.hurryId, u?.id]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase();
+        if (!haystack.includes(query)) return false;
+      }
+
+      return true;
+    });
+  }, [
+    users.length,
+    filteredUsers,
+    stableUserMap,
+    stableUsers,
+    searchQuery,
+    selectedUserStatusFilter,
+    selectedRoleFilter,
+  ]);
+
+  const effectivePageCount = React.useMemo(() => {
+    if (users.length > 0) return usersPageCount;
+    return Math.max(1, Math.ceil(effectiveFilteredUsers.length / Math.max(1, usersPageSize)));
+  }, [users.length, usersPageCount, effectiveFilteredUsers.length, usersPageSize]);
+
+  const effectivePaginatedUsers = React.useMemo(() => {
+    if (users.length > 0) {
+      return paginatedUsers.map((u) => {
+        const key = getUserKey(u);
+        return (key && stableUserMap.get(key)) || u;
+      });
+    }
+    const start = (usersPage - 1) * usersPageSize;
+    return effectiveFilteredUsers.slice(start, start + usersPageSize);
+  }, [users.length, paginatedUsers, stableUserMap, effectiveFilteredUsers, usersPage, usersPageSize]);
+
+  // Sirf tabhi loading dikhao jab sach me koi cached user hi na ho
+  const showInitialLoading = loadingUsers && stableUsers.length === 0;
+
   return (
     <>
         {!selectedManageUser && (
@@ -42,7 +359,7 @@ export default function ManageUsers({
             <div className="px-6 py-5 border-b border-slate-200 bg-white shadow-sm">
               <div className="flex items-center justify-between gap-4">
                 <h2 className="text-xl font-bold text-slate-800">Users</h2>
-                <span className="text-xs font-semibold px-3 py-1 bg-slate-100 text-slate-600 rounded-full">Total Users: {users.length.toLocaleString()}</span>
+                <span className="text-xs font-semibold px-3 py-1 bg-slate-100 text-slate-600 rounded-full">Total Users: {stableUsers.length.toLocaleString()}</span>
               </div>
               <div className="mt-5 flex flex-nowrap items-center gap-3 overflow-x-auto">
                 <div className="relative w-[140px] md:w-[220px] shrink-0">
@@ -85,7 +402,7 @@ export default function ManageUsers({
 
             <div className="p-5 md:p-6 flex-1 overflow-y-auto">
 
-              {loadingUsers && (
+              {showInitialLoading && (
                 <div className="mb-3 rounded-lg border border-blue-100 bg-blue-50 px-4 py-2 text-xs font-medium text-blue-700">
                   Loading users… Existing users remain visible while new records are syncing.
                 </div>
@@ -106,71 +423,16 @@ export default function ManageUsers({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {paginatedUsers.map((u, idx) => {
-                        const userData = u as any;
-                        const isOnline = Boolean(userData.isOnline || userData.online || userData.onlineStatus || userData.roomId || userData.currentRoomId);
-                        const userState = String(userData.accountStatus || userData.state || (userData.isBlocked ? 'Blocked' : 'Active'));
-                        const coins = Number(userData.coins ?? 0);
-                        const diamonds = Number(userData.diamonds ?? 0);
-                        const roomsCreated = Number(userData.roomsCreated ?? 0);
-                        return (
-                          <tr key={u.id} className="hover:bg-slate-50/70 transition-colors">
-                            <td className="py-3 pl-4 pr-2 text-xs text-slate-500 tabular-nums">{(usersPage - 1) * usersPageSize + idx + 1}</td>
-                            <td className="py-3 px-2">
-                              <div className="flex items-center gap-2.5 min-w-0">
-                                {u.image ? (
-                                  <div className="w-9 h-9 rounded-full overflow-hidden border border-slate-200 shrink-0 bg-slate-50">
-                                    <img
-                                      src={ownerUserImageUrl(u.image)}
-                                      alt={u.name}
-                                      className="w-full h-full object-cover"
-                                      onError={(e) => {
-                                        (e.target as HTMLImageElement).style.display = 'none';
-                                        const parent = (e.target as HTMLImageElement).parentElement;
-                                        if (parent && !parent.querySelector('.avatar-fallback')) {
-                                          const div = document.createElement('div');
-                                          div.className = 'avatar-fallback w-full h-full bg-slate-100 text-slate-600 font-semibold flex items-center justify-center text-sm';
-                                          div.textContent = u.name.charAt(0).toUpperCase();
-                                          parent.appendChild(div);
-                                        }
-                                      }}
-                                    />
-                                  </div>
-                                ) : (
-                                  <div className="w-9 h-9 rounded-full bg-slate-100 text-slate-600 flex items-center justify-center font-semibold text-sm shrink-0">
-                                    {u.name.charAt(0).toUpperCase()}
-                                  </div>
-                                )}
-                                <div className="flex flex-col min-w-0">
-                                  <span className="text-xs font-medium text-slate-800 truncate max-w-[150px]">{u.name}</span>
-                                </div>
-                              </div>
-                            </td>
-                            <td className="py-3 px-2 text-xs text-slate-600 tabular-nums">{u.hurryId || u.id || '—'}</td>
-                            <td className="py-3 px-2 text-xs text-slate-600">
-                              <span className="block max-w-[220px] truncate" title={u.email || ''}>{u.email && u.email !== '—' ? u.email : '—'}</span>
-                            </td>
-                            <td className="py-3 px-2">
-                              <span className={`inline-flex px-2 py-1 rounded-full text-[10px] font-medium ${/active/i.test(userState) ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'}`}>
-                                {userState}
-                              </span>
-                            </td>
-                            <td className="py-3 px-2 text-xs text-slate-600 tabular-nums">{Number(coins || 0).toLocaleString()}</td>
-                            <td className="py-3 px-2 text-xs text-slate-600 tabular-nums">{Number(diamonds || 0).toLocaleString()}</td>
-                            <td className="py-3 px-2 text-xs text-slate-600 tabular-nums">{roomsCreated}</td>
-                            <td className="py-3 pr-4 text-right">
-                              <button
-                                type="button"
-                                onClick={() => setSelectedManageUser(userData)}
-                                className="px-3 py-1.5 rounded-md bg-[#197477] hover:bg-[#17696c] text-white text-[10px] font-semibold transition-colors"
-                              >
-                                Open
-                              </button>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                      {!loadingUsers && filteredUsers.length === 0 && (
+                      {effectivePaginatedUsers.map((u, idx) => (
+                        <UserTableRow
+                          key={getUserKey(u) || idx}
+                          u={u}
+                          serialNo={(usersPage - 1) * usersPageSize + idx + 1}
+                          getAvatarUrl={getAvatarUrl}
+                          onOpenUser={handleOpenUser}
+                        />
+                      ))}
+                      {!showInitialLoading && effectiveFilteredUsers.length === 0 && (
                         <tr>
                           <td colSpan={9} className="py-8 text-center text-slate-400 font-medium text-sm">
                             No users found matching query
@@ -180,15 +442,15 @@ export default function ManageUsers({
                     </tbody>
                   </table>
               </div>
-              {!loadingUsers && filteredUsers.length > 0 && (
+              {effectiveFilteredUsers.length > 0 && (
                 <div className="mt-5 flex items-center justify-between border-t border-slate-100 pt-4">
                   <span className="text-xs font-medium text-slate-500">
-                    Showing {(usersPage - 1) * usersPageSize + 1}–{Math.min(usersPage * usersPageSize, filteredUsers.length)} of {filteredUsers.length} users
+                    Showing {(usersPage - 1) * usersPageSize + 1}–{Math.min(usersPage * usersPageSize, effectiveFilteredUsers.length)} of {effectiveFilteredUsers.length} users
                   </span>
                   <div className="flex items-center gap-2">
-                    <button type="button" disabled={usersPage <= 1} onClick={() => setUsersPage(page => Math.max(1, page - 1))} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 disabled:cursor-not-allowed disabled:opacity-40">Previous</button>
-                    <span className="min-w-[74px] text-center text-xs font-semibold text-slate-600">Page {usersPage} of {usersPageCount}</span>
-                    <button type="button" disabled={usersPage >= usersPageCount} onClick={() => setUsersPage(page => Math.min(usersPageCount, page + 1))} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 disabled:cursor-not-allowed disabled:opacity-40">Next</button>
+                    <button type="button" disabled={usersPage <= 1} onClick={() => setUsersPage((page: number) => Math.max(1, page - 1))} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 disabled:cursor-not-allowed disabled:opacity-40">Previous</button>
+                    <span className="min-w-[74px] text-center text-xs font-semibold text-slate-600">Page {usersPage} of {effectivePageCount}</span>
+                    <button type="button" disabled={usersPage >= effectivePageCount} onClick={() => setUsersPage((page: number) => Math.min(effectivePageCount, page + 1))} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 disabled:cursor-not-allowed disabled:opacity-40">Next</button>
                   </div>
                 </div>
               )}
@@ -282,3 +544,5 @@ export default function ManageUsers({
     </>
   );
 }
+
+export default React.memo(ManageUsers);
