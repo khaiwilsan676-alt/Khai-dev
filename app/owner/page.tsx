@@ -440,197 +440,23 @@ export default function StaffPanel() {
 
   useEffect(() => {
     let isMounted = true;
-
     const initData = async () => {
-      const localFeedbacks = await loadAllFeedbacksFromIndexedDB();
-      if (isMounted && localFeedbacks.length > 0) {
-        setFeedbacks(localFeedbacks.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0)));
-      }
-
-      const localChats = await loadAllSupportChatsFromIndexedDB();
-      if (isMounted && localChats.length > 0) {
-        setSupportChats(localChats.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0)));
+      try {
+        const [localFeedbacks, localChats, localLuckyRows] = await Promise.all([
+          loadAllFeedbacksFromIndexedDB(),
+          loadAllSupportChatsFromIndexedDB(),
+          loadLuckyBagHistory(),
+        ]);
+        if (!isMounted) return;
+        if (localFeedbacks.length) setFeedbacks(localFeedbacks.sort((a, b) => Number(b.timestamp || 0) - Number(a.timestamp || 0)));
+        if (localChats.length) setSupportChats(localChats.sort((a, b) => Number(b.timestamp || 0) - Number(a.timestamp || 0)));
+        if (localLuckyRows.length) setLuckyBagHistory(localLuckyRows);
+      } catch (error) {
+        console.error('Owner local cache restore failed:', error);
       }
     };
-
-    initData();
-
-    if (typeof window !== 'undefined') {
-      if (!socket.connected) {
-        socket.connect();
-      }
-
-      const mergeFeedbackRecord = (current: any, incoming: any) => ({
-        ...(current || {}),
-        ...(incoming || {}),
-        id: String(incoming?.id || current?.id || ''),
-        status: incoming?.status || current?.status || 'pending',
-        timestamp: Math.max(Number(current?.timestamp || 0), Number(incoming?.timestamp || 0)),
-      });
-
-      const handleFeedbackHistoryResponse = (data: any) => {
-        if (!isMounted || !Array.isArray(data?.feedbacks)) return;
-        setFeedbacks((prev) => {
-          const map = new Map<string, any>();
-          prev.forEach((item) => map.set(String(item.id), item));
-          data.feedbacks.forEach((item: any) => {
-            if (!item?.id) return;
-            const id = String(item.id);
-            const merged = mergeFeedbackRecord(map.get(id), item);
-            map.set(id, merged);
-            void saveFeedbackToIndexedDB(merged);
-          });
-          return Array.from(map.values()).sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
-        });
-      };
-
-      const handleUserFeedback = (data: any) => {
-        if (!isMounted || !data?.id) return;
-        setFeedbacks((prev) => {
-          const map = new Map<string, any>();
-          prev.forEach((item) => map.set(String(item.id), item));
-          const id = String(data.id);
-          const merged = mergeFeedbackRecord(map.get(id), data);
-          map.set(id, merged);
-          void saveFeedbackToIndexedDB(merged);
-          return Array.from(map.values()).sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
-        });
-      };
-
-      const mergeSupportChatSnapshot = (current: any, incoming: any) => {
-        const currentTime = Number(current?.timestamp || 0);
-        const incomingTime = Number(incoming?.timestamp || 0);
-        const latest = incomingTime >= currentTime ? incoming : current;
-        return {
-          ...(current || {}),
-          ...(latest || {}),
-          userId: String(incoming?.userId || current?.userId || ''),
-          messages: Array.isArray(latest?.messages)
-            ? latest.messages
-            : Array.isArray(current?.messages)
-            ? current.messages
-            : [],
-          status: incoming?.status || current?.status || 'Open',
-          timestamp: Math.max(currentTime, incomingTime),
-        };
-      };
-
-      const handleHistoryResponse = (data: any) => {
-        if (!isMounted || !Array.isArray(data?.chats)) return;
-        setSupportChats((prev) => {
-          const map = new Map<string, any>();
-          prev.forEach((item) => map.set(String(item.userId), item));
-          data.chats.forEach((item: any) => {
-            if (!item?.userId) return;
-            const userId = String(item.userId);
-            const merged = mergeSupportChatSnapshot(map.get(userId), item);
-            map.set(userId, merged);
-            void saveSupportChatToIndexedDB(merged);
-          });
-          return Array.from(map.values()).sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
-        });
-      };
-
-      const handleAiSupportMessage = (data: any) => {
-        if (!isMounted || !data?.userId || !Array.isArray(data.messages)) return;
-        setSupportChats((prev) => {
-          const map = new Map<string, any>();
-          prev.forEach((item) => map.set(String(item.userId), item));
-          const userId = String(data.userId);
-          const merged = mergeSupportChatSnapshot(map.get(userId), data);
-          map.set(userId, merged);
-          void saveSupportChatToIndexedDB(merged);
-          return Array.from(map.values()).sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
-        });
-      };
-
-      socket.on('user_feedback_history_response', handleFeedbackHistoryResponse);
-      socket.on('user_feedback', handleUserFeedback);
-      socket.on('ai_support_history_response', handleHistoryResponse);
-      socket.on('ai_support_message', handleAiSupportMessage);
-      const handleDaisyMode = (data: any) => {
-        if (typeof data?.enabled === 'boolean') setDaisyEnabled(data.enabled);
-      };
-      socket.on('daisy_mode', handleDaisyMode);
-      const handleUserReport = (data: any) => {
-        if (!isMounted || !data?.id || typeof window === 'undefined' || !window.indexedDB) return;
-        const report = { ...data, status: data.status || 'Open' };
-        const request = window.indexedDB.open('ZyoraReportsDB', 1);
-        request.onupgradeneeded = () => {
-          const db = request.result;
-          if (!db.objectStoreNames.contains('userReports')) {
-            db.createObjectStore('userReports', { keyPath: 'id' });
-          }
-        };
-        request.onsuccess = () => {
-          const db = request.result;
-          const transaction = db.transaction('userReports', 'readwrite');
-          transaction.objectStore('userReports').put(report);
-          transaction.oncomplete = () => db.close();
-          transaction.onerror = () => db.close();
-          transaction.onabort = () => db.close();
-        };
-        request.onerror = () => console.error('Owner report IndexedDB open failed:', request.error);
-      };
-
-      const handleUserReportHistory = (data: any) => {
-        if (!isMounted || !Array.isArray(data?.reports)) return;
-        data.reports.forEach((report: any) => handleUserReport(report));
-      };
-
-      socket.on('user_report', handleUserReport);
-      socket.on('user_report_history_response', handleUserReportHistory);
-
-      const handleOfficialHistoryResponse = (data: any) => {
-        if (!isMounted || !Array.isArray(data?.messages)) return;
-        setOfficialHistory(data.messages.sort((a: any, b: any) => (b.timestamp || 0) - (a.timestamp || 0)));
-      };
-
-      const handleOfficialBroadcast = (data: any) => {
-        if (!isMounted || !data?.id) return;
-        setOfficialHistory((prev) => {
-          if (prev.some((m) => m.id === data.id)) return prev;
-          return [data, ...prev].sort((a: any, b: any) => (b.timestamp || 0) - (a.timestamp || 0));
-        });
-      };
-
-      const handleLuckyBagTransaction = (data: any) => {
-        if (!isMounted || !data?.id || !data?.userId || !data?.type) return;
-        const record = { ...data, id: String(data.id), createdAt: Number(data.createdAt || Date.now()) };
-        void saveLuckyBagHistory(record)
-          .then(async () => {
-            const rows = await loadLuckyBagHistory();
-            if (isMounted) setLuckyBagHistory(rows);
-          })
-          .catch((error) => console.error('Owner Lucky Bag IndexedDB save failed:', error));
-      };
-      const handleLuckyBagHistory = (data: any) => {
-        if (!isMounted || !Array.isArray(data?.transactions)) return;
-        data.transactions.forEach((record: any) => handleLuckyBagTransaction(record));
-      };
-      socket.on('lucky_bag_transaction', handleLuckyBagTransaction);
-      socket.on('lucky_bag_history_response', handleLuckyBagHistory);
-      socket.on('official_message_history_response', handleOfficialHistoryResponse);
-      socket.on('official_broadcast_message', handleOfficialBroadcast);
-
-      // History is loaded from the authenticated shared snapshot below.
-      // Do not request volatile in-memory history on connect: the old flow
-      // fetched before auth and then fetched the same history again after auth.
-      return () => {
-        isMounted = false;
-        socket.off('user_feedback_history_response', handleFeedbackHistoryResponse);
-        socket.off('user_feedback', handleUserFeedback);
-        socket.off('ai_support_history_response', handleHistoryResponse);
-        socket.off('ai_support_message', handleAiSupportMessage);
-        socket.off('daisy_mode', handleDaisyMode);
-        socket.off('user_report', handleUserReport);
-        socket.off('user_report_history_response', handleUserReportHistory);
-        socket.off('lucky_bag_transaction', handleLuckyBagTransaction);
-        socket.off('lucky_bag_history_response', handleLuckyBagHistory);
-        socket.off('official_message_history_response', handleOfficialHistoryResponse);
-        socket.off('official_broadcast_message', handleOfficialBroadcast);
-      };
-    }
+    void initData();
+    return () => { isMounted = false; };
   }, []);
 
   useEffect(() => {
