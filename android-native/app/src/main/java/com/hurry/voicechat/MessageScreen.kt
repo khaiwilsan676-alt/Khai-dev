@@ -255,7 +255,7 @@ private suspend fun fetchLatestChatProfile(peerId: String): JSONObject? = withCo
     val root = ZyoraDataCache.getJson(
         context = appContext(),
         key = "chat-peer-profile:$peerId",
-        maxAgeMs = 10_000L
+        maxAgeMs = 60_000L
     ) {
         val connection = (java.net.URL("https://zyora-group-voice-chat.onrender.com/api/users?uid=$encoded&accountId=$encoded")
             .openConnection() as java.net.HttpURLConnection).apply {
