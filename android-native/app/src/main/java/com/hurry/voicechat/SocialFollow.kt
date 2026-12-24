@@ -28,9 +28,12 @@ data class SocialFollowSnapshot(
 object SocialFollowApi {
     private const val API=SocketIOConfig.BASE_URL
     private fun enc(v:String)=URLEncoder.encode(v,"UTF-8")
-    private fun request(path:String,method:String="GET",body:JSONObject?=null):JSONObject {
+    private suspend fun request(path:String,method:String="GET",body:JSONObject?=null):JSONObject = withContext(Dispatchers.IO) {
+        val token = SocketIOConfig.getFirebaseIdToken() ?: error("Please sign in again.")
         val c=(URL(API+path).openConnection() as HttpURLConnection).apply {
-            requestMethod=method; connectTimeout=12000; readTimeout=12000
+            requestMethod=method; connectTimeout=10000; readTimeout=12000
+            setRequestProperty("Authorization", "Bearer $token")
+            setRequestProperty("Cache-Control", "no-cache")
             if(body!=null){doOutput=true;setRequestProperty("Content-Type","application/json; charset=utf-8")}
         }
         try {
@@ -39,7 +42,7 @@ object SocialFollowApi {
             val stream=if(code in 200..299)c.inputStream else c.errorStream
             val raw=stream?.bufferedReader()?.use{it.readText()}.orEmpty()
             if(code !in 200..299) error("Follow API HTTP $code")
-            return JSONObject(raw)
+            JSONObject(raw)
         } finally { c.disconnect() }
     }
     suspend fun snapshot(context:Context, userId:String, targetId:String):SocialFollowSnapshot?=withContext(Dispatchers.IO){
