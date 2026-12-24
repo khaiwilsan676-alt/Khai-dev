@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { socket } from '@/src/lib/socket';
+import { apiUrl } from '@/src/lib/api';
 
 type GameTab = 'game_wild_party' | 'game_fruit_rottle' | 'game_dragon_battle' | 'game_lucky_777';
 type GameKey = 'wildparty' | 'fruitparty' | 'dragonbattle' | 'lucky777';
@@ -19,16 +19,16 @@ const GAMES: Record<GameTab, { key: GameKey; title: string }> = {
   game_lucky_777: { key: 'lucky777', title: 'Lucky 777' },
 };
 
-const PROBABILITY_STORAGE_KEY = 'zyora-owner-game-probabilities';
-
 export default function GameManagementTab({
   activeTab,
   isLoggedIn,
   ownerSessionToken,
 }: GameManagementTabProps) {
   const [winningChances, setWinningChances] = useState<Partial<Record<GameKey, string>>>({});
-  const [rounds, setRounds] = useState<Partial<Record<GameKey, number>>>({});
   const [stats, setStats] = useState<Record<string, any>>({});
+  const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState('');
   const selectedGame = GAMES[activeTab];
   const winningChance = winningChances[selectedGame.key] ?? '10';
   const selectedStats = stats[selectedGame.key] || {};
@@ -38,68 +38,62 @@ export default function GameManagementTab({
   const coinLabel = (value: number) => value.toLocaleString('en-IN');
 
   useEffect(() => {
-    try {
-      const stored = localStorage.getItem(PROBABILITY_STORAGE_KEY);
-      if (stored) setWinningChances(JSON.parse(stored));
-    } catch {
-      // Ignore malformed local owner-panel preferences.
-    }
-  }, []);
-
-  useEffect(() => {
-    if (!isLoggedIn || !ownerSessionToken) {
-      return;
-    }
-
+    if (!isLoggedIn || !ownerSessionToken) return;
     let active = true;
-    const handleRoundResult = (result: any) => {
-      if (!active || !result || !['wildparty', 'fruitparty', 'dragonbattle', 'lucky777'].includes(result.game)) return;
-      const round = Number(result.round ?? result.roundId ?? result.roundID ?? result.currentRound);
-      if (!Number.isSafeInteger(round) || round <= 0) return;
-      setRounds(previous => ({ ...previous, [result.game as GameKey]: round }));
-    };
-
-    const authenticateAndRequest = () => {
-      if (!socket.connected) return;
-      socket.emit('owner_panel_authenticate', { token: ownerSessionToken }, (result: any) => {
+    setLoading(true);
+    fetch(apiUrl('/api/owner/game-management'), {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${ownerSessionToken}` },
+      cache: 'no-store',
+    })
+      .then(async response => {
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(payload.error || 'Could not load game settings.');
         if (!active) return;
-        if (!result?.ok) {
-          return;
+        const next: Partial<Record<GameKey, string>> = {};
+        for (const key of Object.keys(GAMES).map(tab => GAMES[tab as GameTab].key)) {
+          const value = payload.probabilities?.[key];
+          if (Number.isFinite(Number(value))) next[key] = String(value);
         }
-        // The server sends the latest verified round only after this request.
-        socket.emit('owner_game_round_results_request');
-        socket.emit('owner_game_stats_request');
-      });
-    };
-
-    const handleStats = (rows: any[]) => { if (!active || !Array.isArray(rows)) return; setStats(previous => { const next = { ...previous }; for (const row of rows) if (row?.game && Number(row.round) > 0) { const old = next[row.game]; if (!old || Number(row.round) >= Number(old.round)) next[row.game] = row; } return next; }); };
-    const handleStatsUpdate = (row: any) => { if (!active || !row?.game || !Number(row.round)) return; setStats(previous => ({ ...previous, [row.game]: !previous[row.game] || Number(row.round) >= Number(previous[row.game].round) ? row : previous[row.game] })); };
-    const handleConnect = () => authenticateAndRequest();
-
-    // Subscribe before requesting results so the initial server response is not missed.
-    socket.on('owner_game_round_result', handleRoundResult);
-    socket.on('owner_game_stats_snapshot', handleStats);
-    socket.on('owner_game_stats', handleStatsUpdate);
-    socket.on('connect', handleConnect);
-    if (socket.connected) authenticateAndRequest();
-    else socket.connect();
-
-    return () => {
-      active = false;
-      socket.off('owner_game_round_result', handleRoundResult);
-      socket.off('owner_game_stats_snapshot', handleStats);
-      socket.off('owner_game_stats', handleStatsUpdate);
-      socket.off('connect', handleConnect);
-    };
+        setWinningChances(next);
+        setStats(payload.stats || {});
+      })
+      .catch(error => {
+        if (active) setMessage(error instanceof Error ? error.message : 'Could not load game settings.');
+      })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
   }, [isLoggedIn, ownerSessionToken]);
 
-  const saveProbability = () => {
-    const next = { ...winningChances, [selectedGame.key]: winningChance };
-    setWinningChances(next);
+  const saveProbability = async () => {
+    const percent = Number(winningChance);
+    if (!Number.isInteger(percent) || percent < 0 || percent > 100) {
+      setMessage('Enter a whole percentage from 0 to 100.');
+      return;
+    }
+    if (!ownerSessionToken) {
+      setMessage('Owner session expired. Please sign in again.');
+      return;
+    }
+    setSaving(true);
+    setMessage('');
     try {
-      localStorage.setItem(PROBABILITY_STORAGE_KEY, JSON.stringify(next));
-    } catch {
-      // Keep the current in-memory value if browser storage is unavailable.
+      const response = await fetch(apiUrl('/api/owner/game-probability'), {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${ownerSessionToken}`,
+        },
+        body: JSON.stringify({ game: selectedGame.key, percent }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.error || 'Could not save game probability.');
+      setWinningChances(previous => ({ ...previous, [selectedGame.key]: String(payload.percent ?? percent) }));
+      setMessage('Saved to MongoDB.');
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Could not save game probability.');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -108,8 +102,8 @@ export default function GameManagementTab({
       <div className="mx-auto w-full max-w-7xl space-y-6 p-5 md:p-8">
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
           {[
-            ['Total Users', coinLabel(Number(selectedStats.totalUsers ?? selectedStats.userIds?.length ?? 0))],
-            ['Round Number', selectedStats.round ? `#${selectedStats.round}` : (rounds[selectedGame.key] ? `#${rounds[selectedGame.key]}` : '—')],
+            ['Total Users', coinLabel(Number(selectedStats.totalUsers || 0))],
+            ['Round Number', selectedStats.round ? `#${selectedStats.round}` : '—'],
             ['Total Loss Coins', coinLabel(totalBet)],
             ['Total Win Coins', coinLabel(totalPayout)],
           ].map(([title, value]) => (
@@ -143,10 +137,12 @@ export default function GameManagementTab({
           <button
             type="button"
             onClick={saveProbability}
-            className="mt-3 h-11 rounded-xl bg-[#197477] px-6 text-sm font-bold text-white transition hover:bg-[#145f62]"
+            disabled={saving || loading}
+            className="mt-3 h-11 rounded-xl bg-[#197477] px-6 text-sm font-bold text-white transition hover:bg-[#145f62] disabled:cursor-not-allowed disabled:opacity-60"
           >
-            Save
+            {saving ? 'Saving…' : 'Save'}
           </button>
+          {message && <p className="mt-2 text-sm font-medium text-slate-600">{message}</p>}
         </div>
       </div>
     </div>
