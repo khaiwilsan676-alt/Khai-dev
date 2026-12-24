@@ -688,6 +688,20 @@ fun MessageScreen(onChat: (String, String, String) -> Unit, embeddedSheet: Boole
     // Keep a reference so peers hydrated after the initial socket handshake can
     // receive their first presence query without forcing a socket reconnect.
     var inboxPresenceSocket by remember(currentUserId) { mutableStateOf<Socket?>(null) }
+    val requestedPresencePeers = remember(currentUserId) {
+        java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    }
+    fun requestPeerStatus(peerId: String) {
+        val activeSocket = inboxPresenceSocket
+        if (peerId.isBlank() || peerId.startsWith("hurry_") ||
+            activeSocket?.connected() != true || !requestedPresencePeers.add(peerId)
+        ) return
+        activeSocket.emit("check_presence", peerId)
+        activeSocket.emit(
+            "user_room_status_request",
+            JSONObject().put("userId", peerId).put("accountId", peerId)
+        )
+    }
     DisposableEffect(currentUserId) {
         if (currentUserId.isBlank()) return@DisposableEffect onDispose { }
         val presenceSocket = IO.socket(SocketIOConfig.BASE_URL, IO.Options().apply {
@@ -696,17 +710,6 @@ fun MessageScreen(onChat: (String, String, String) -> Unit, embeddedSheet: Boole
             reconnectionAttempts = Int.MAX_VALUE
         })
         inboxPresenceSocket = presenceSocket
-        // Prevent the initial connect callback and conversation hydration from
-        // requesting the same peer twice on this socket.
-        val requestedPresencePeers = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
-        fun requestPeerStatus(peerId: String) {
-            if (peerId.isBlank() || peerId.startsWith("hurry_") || !requestedPresencePeers.add(peerId)) return
-            presenceSocket.emit("check_presence", peerId)
-            presenceSocket.emit(
-                "user_room_status_request",
-                JSONObject().put("userId", peerId).put("accountId", peerId)
-            )
-        }
         val mainHandler = Handler(Looper.getMainLooper())
         fun applyRoomStatus(payload: JSONObject?) {
             if (payload == null) return
