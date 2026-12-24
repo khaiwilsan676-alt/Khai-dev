@@ -1219,7 +1219,7 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
                                     contentScale = ContentScale.Crop,
                                 )
                             } else {
-                                DefaultUserAvatarIcon(
+                                LeaderboardAvatarLoading(
                                     modifier = Modifier
                                         .offset(y = (-9).dp)
                                         .size(100.dp)
@@ -1276,7 +1276,7 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
                                 Box(modifier = Modifier.fillMaxWidth().height(175.dp), contentAlignment = Alignment.Center) {
                                     val rank2Img = rank2?.image?.let { leaderboardAvatarUrl(it, raw) }?.takeIf { it.isNotBlank() }
                                     if (rank2 != null && rank2Img != null) {
-                                        FallbackAsyncImage(
+                                        LeaderboardRealAvatar(
                                             model = rank2Img,
                                             contentDescription = "Rank 2 Avatar",
                                             modifier = Modifier
@@ -1286,7 +1286,7 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
                                             contentScale = ContentScale.Crop,
                                         )
                                     } else {
-                                        DefaultUserAvatarIcon(
+                                        LeaderboardAvatarLoading(
                                             modifier = Modifier
                                                 .offset(y = (-6).dp)
                                                 .size(65.dp)
@@ -1338,7 +1338,7 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
                                 Box(modifier = Modifier.fillMaxWidth().height(175.dp), contentAlignment = Alignment.Center) {
                                     val rank3Img = rank3?.image?.let { leaderboardAvatarUrl(it, raw) }?.takeIf { it.isNotBlank() }
                                     if (rank3 != null && rank3Img != null) {
-                                        FallbackAsyncImage(
+                                        LeaderboardRealAvatar(
                                             model = rank3Img,
                                             contentDescription = "Rank 3 Avatar",
                                             modifier = Modifier
@@ -1348,7 +1348,7 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
                                             contentScale = ContentScale.Crop,
                                         )
                                     } else {
-                                        DefaultUserAvatarIcon(
+                                        LeaderboardAvatarLoading(
                                             modifier = Modifier
                                                 .offset(y = (-6).dp)
                                                 .size(65.dp)
@@ -1488,7 +1488,7 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
                                             textAlign = TextAlign.Center
                                         )
                                         Spacer(Modifier.width(6.dp))
-                                        FallbackAsyncImage(
+                                        LeaderboardRealAvatar(
                                             model = resolvedAvatarUrl,
                                             contentDescription = "Avatar",
                                             modifier = Modifier
@@ -1581,7 +1581,7 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
                     textAlign = TextAlign.Center
                 )
                 Spacer(Modifier.width(6.dp))
-                FallbackAsyncImage(
+                LeaderboardRealAvatar(
                     model = bottomAvatar,
                     contentDescription = if (tab == "room") "Your room avatar" else "Your avatar",
                     modifier = Modifier
