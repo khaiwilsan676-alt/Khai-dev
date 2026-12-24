@@ -92,7 +92,7 @@ private class SharedOkHttpConnection(
             path == "/api/wallet/demo-recharge" && method.equals("POST", true) -> "wallet_demo_recharge" to emptyMap()
             path == "/api/wallet/exchange" && method.equals("POST", true) -> "wallet_exchange" to emptyMap()
             path == "/api/users" && method.equals("GET", true) && query["sellers"] == "true" -> "seller_list" to emptyMap()
-            path == "/api/users" && method.equals("GET", true) -> "user_search" to query.filterKeys { it in setOf("search", "accountId", "q") }
+            path == "/api/users" && method.equals("GET", true) -> "user_search" to query.filterKeys { it in setOf("search", "accountId", "q", "searchMode") }
             path.matches(Regex("/api/seller/wallet/[^/]+")) && method.equals("GET", true) -> "seller_wallet" to mapOf("userId" to path.substringAfterLast("/"))
             path == "/api/cd-key/status" && method.equals("GET", true) -> "cd_key_status" to emptyMap()
             path == "/api/cd-key/apply" && method.equals("POST", true) -> "cd_key_apply" to emptyMap()
