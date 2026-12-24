@@ -217,7 +217,7 @@ fun FollowPage(
 // -------------------------------------------------------------
 @Composable
 fun OtherSocialPages(type: String, onBack: () -> Unit, onOpenProfile: (RoomUser) -> Unit = {}) {
-    val socialPage = type in setOf("Fans", "Following")
+    val socialPage = type in setOf("Fans", "Friends", "Following")
 
     Column(
         Modifier
@@ -290,13 +290,18 @@ fun OtherSocialPages(type: String, onBack: () -> Unit, onOpenProfile: (RoomUser)
                     val affected = when (type.lowercase()) {
                         "fans" -> targetMatches
                         "following" -> followerMatches
+                        "friends" -> targetMatches || followerMatches
                         else -> false
                     }
                     if (affected) followScope.launch {
-                        withContext(Dispatchers.IO) {
-                            SocialFollowApi.invalidateList(context, myId, type.lowercase())
+                        // Update the visible list from the Redis-backed live event
+                        // first; reconcile with the canonical API in the background.
+                        val immediate = withContext(Dispatchers.IO) {
+                            SocialFollowApi.applyFollowEvent(context, myId, type.lowercase(), event)
                         }
-                        rows = SocialFollowApi.list(context, myId, type.lowercase(), forceRefresh = true)
+                        if (immediate != null) rows = immediate
+                        val refreshed = SocialFollowApi.list(context, myId, type.lowercase(), forceRefresh = true)
+                        rows = refreshed
                         listError = SocialFollowApi.listFailed(context, myId, type.lowercase())
                     }
                 }
