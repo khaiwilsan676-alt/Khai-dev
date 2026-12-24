@@ -410,6 +410,31 @@ fun PublicProfileScreen(
     }
     var liveRoomId by remember(targetPresenceId) { mutableStateOf("") }
     var giftRefreshTick by remember(targetPresenceIds) { mutableIntStateOf(0) }
+    val publicProfileGiftPrefs = remember(context) { context.getSharedPreferences("public_profile_gifts", Context.MODE_PRIVATE) }
+    val giftCacheKey = remember(targetPresenceIds) { targetPresenceIds.sorted().joinToString("|") }
+    var receivedGifts by remember(giftCacheKey) {
+        mutableStateOf(
+            runCatching {
+                val raw = publicProfileGiftPrefs.getString("gifts:$giftCacheKey", null)
+                val array = raw?.let(::JSONArray) ?: JSONArray()
+                buildList {
+                    for (i in 0 until array.length()) {
+                        val item = array.optJSONObject(i) ?: continue
+                        val image = item.optString("image").trim()
+                        val count = item.optInt("count", 0)
+                        if (image.isNotBlank() && count > 0) add(image to count)
+                    }
+                }
+            }.getOrDefault(emptyList())
+        )
+    }
+    fun persistPublicProfileGifts(items: List<Pair<String, Int>>) {
+        val array = JSONArray()
+        items.forEach { (image, count) ->
+            if (count > 0) array.put(JSONObject().put("image", image).put("count", count))
+        }
+        publicProfileGiftPrefs.edit().putString("gifts:$giftCacheKey", array.toString()).apply()
+    }
     var levelRefreshTick by remember(targetPresenceIds) { mutableIntStateOf(0) }
     var profileSectionRefreshTick by remember(targetPresenceIds) { mutableIntStateOf(0) }
     var familyRefreshTick by remember(targetPresenceIds) { mutableIntStateOf(0) }
@@ -667,31 +692,7 @@ fun PublicProfileScreen(
                 ?: sequenceOf(targetUser?.image, targetUser?.photo).mapNotNull(usableProfileImage).firstOrNull()
         )
     }
-    val publicProfileGiftPrefs = remember(context) { context.getSharedPreferences("public_profile_gifts", Context.MODE_PRIVATE) }
-    val giftCacheKey = remember(targetPresenceIds) { targetPresenceIds.sorted().joinToString("|") }
-    var receivedGifts by remember(giftCacheKey) {
-        mutableStateOf(
-            runCatching {
-                val raw = publicProfileGiftPrefs.getString("gifts:$giftCacheKey", null)
-                val array = raw?.let(::JSONArray) ?: JSONArray()
-                buildList {
-                    for (i in 0 until array.length()) {
-                        val item = array.optJSONObject(i) ?: continue
-                        val image = item.optString("image").trim()
-                        val count = item.optInt("count", 0)
-                        if (image.isNotBlank() && count > 0) add(image to count)
-                    }
-                }
-            }.getOrDefault(emptyList())
-        )
-    }
-    fun persistPublicProfileGifts(items: List<Pair<String, Int>>) {
-        val array = JSONArray()
-        items.forEach { (image, count) ->
-            if (count > 0) array.put(JSONObject().put("image", image).put("count", count))
-        }
-        publicProfileGiftPrefs.edit().putString("gifts:$giftCacheKey", array.toString()).apply()
-    } 
+ 
 
     var showEditSheet by remember { mutableStateOf(false) }
     var showBackgroundLevelHint by remember { mutableStateOf(false) }
