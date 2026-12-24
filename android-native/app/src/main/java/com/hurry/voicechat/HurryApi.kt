@@ -3,6 +3,7 @@ package com.hurry.voicechat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import java.net.HttpURLConnection
 
 private val API_BASE = SocketIOConfig.BASE_URL
 
