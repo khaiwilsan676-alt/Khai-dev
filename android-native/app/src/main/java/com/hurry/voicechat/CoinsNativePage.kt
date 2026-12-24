@@ -390,6 +390,22 @@ private fun WalletNativePage(onBack: () -> Unit, initialTab: Int, onChat: (Strin
     }
     // In-flight HTTP snapshots must never replace a newer Socket.IO wallet event.
     var walletEventGeneration by remember(walletUserId) { mutableIntStateOf(0) }
+    // Cross-screen in-process sync: games/room write this shared cache directly;
+    // observe it here without opening a wallet socket or making another HTTP call.
+    DisposableEffect(walletCachePrefs, walletUserId, walletAccountId) {
+        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { prefs, key ->
+            if (key == "balance_$walletUserId" || key == "balance_$walletAccountId" ||
+                key == "diamonds_$walletUserId" || key == "diamonds_$walletAccountId") {
+                val cachedCoins = prefs.getLong("balance_$walletUserId", prefs.getLong("balance_$walletAccountId", coins)).coerceAtLeast(0L)
+                val cachedDiamonds = prefs.getLong("diamonds_$walletUserId", prefs.getLong("diamonds_$walletAccountId", diamonds)).coerceAtLeast(0L)
+                walletEventGeneration += 1
+                coins = (cachedCoins + NativeWalletPending.delta(context, walletUserId)).coerceAtLeast(0L)
+                diamonds = cachedDiamonds
+            }
+        }
+        walletCachePrefs.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { walletCachePrefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
     var din by remember { mutableStateOf("") }
     var cin by remember { mutableStateOf("") }
     var rate by remember { mutableStateOf("100%") }
