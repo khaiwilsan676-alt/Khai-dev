@@ -310,9 +310,9 @@ private fun CountdownTopOrnament(modifier: Modifier = Modifier) {
     }
 }
 
-// DEFAULT USER ICON AVATAR (Jab Top 1, 2, 3 me koi user na ho)
+// Legacy decorative avatar helper retained for unrelated callers.
 @Composable
-fun LeaderboardAvatarLoading(modifier: Modifier = Modifier) {
+fun DefaultUserAvatarIcon(modifier: Modifier = Modifier) {
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(50))
