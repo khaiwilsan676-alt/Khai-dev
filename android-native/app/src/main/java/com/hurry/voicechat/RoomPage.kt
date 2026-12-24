@@ -863,7 +863,7 @@ fun RoomPage(
         followed = withContext(Dispatchers.IO) {
             runCatching {
                 val url = java.net.URL("https://zyora-group-voice-chat.onrender.com/api/room-follows?userId=" + java.net.URLEncoder.encode(accountId, "UTF-8"))
-                val conn = (url.openConnection() as java.net.HttpURLConnection).apply { connectTimeout = 8000; readTimeout = 8000 }
+                val conn = (ZyoraHttpGateway.openConnection(url) as java.net.HttpURLConnection).apply { connectTimeout = 8000; readTimeout = 8000 }
                 try {
                     val body = conn.inputStream.bufferedReader().use { it.readText() }
                     val follows = JSONObject(body).optJSONArray("follows") ?: JSONArray()
@@ -2527,7 +2527,7 @@ Column(Modifier.fillMaxSize()) { // REMOVED imePadding() FROM HERE TO PREVENT TO
                                                     val encodedUser = java.net.URLEncoder.encode(accountId, "UTF-8")
                                                     val encodedRoom = java.net.URLEncoder.encode(roomId, "UTF-8")
                                                     val url = if (next) java.net.URL("https://zyora-group-voice-chat.onrender.com/api/room-follows") else java.net.URL("https://zyora-group-voice-chat.onrender.com/api/room-follows?userId=$encodedUser&roomId=$encodedRoom")
-                                                    val conn = (url.openConnection() as java.net.HttpURLConnection).apply {
+                                                    val conn = (ZyoraHttpGateway.openConnection(url) as java.net.HttpURLConnection).apply {
                                                         requestMethod = if (next) "POST" else "DELETE"
                                                         connectTimeout = 8000
                                                         readTimeout = 8000
@@ -3580,7 +3580,7 @@ if (musicControllerVisible && miniMusicTrack != null && !musicControllerMinimize
                             val encodedUser=java.net.URLEncoder.encode(accountId,"UTF-8")
                             val encodedRoom=java.net.URLEncoder.encode(roomId,"UTF-8")
                             val url=if(next) java.net.URL("https://zyora-group-voice-chat.onrender.com/api/room-follows") else java.net.URL("https://zyora-group-voice-chat.onrender.com/api/room-follows?userId=$encodedUser&roomId=$encodedRoom")
-                            val conn=(url.openConnection() as java.net.HttpURLConnection).apply {
+                            val conn=(ZyoraHttpGateway.openConnection(url) as java.net.HttpURLConnection).apply {
                                 requestMethod=if(next) "POST" else "DELETE"
                                 connectTimeout=8000; readTimeout=8000
                                 if(next) { doOutput=true; setRequestProperty("Content-Type","application/json") }
