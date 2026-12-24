@@ -310,7 +310,7 @@ fun HomeScreen(
                         lastPresenceVersion = payload.optString("version", lastPresenceVersion)
                         if (!payload.optBoolean("changed", true)) return@runCatching null
                         val rows = payload.optJSONArray("rooms") ?: org.json.JSONArray()
-                        buildMap {
+                        buildMap<String, Int> {
                             for (index in 0 until rows.length()) {
                                 val item = rows.optJSONObject(index) ?: continue
                                 val id = item.optString("roomId").trim()
