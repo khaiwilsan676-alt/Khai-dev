@@ -183,12 +183,19 @@ export default function ManageRooms({ ownerSessionToken, initialOwnerIds, embedd
           });
           if (!response.ok) throw new Error(`Rooms API failed: ${response.status}`);
           const data = await response.json();
-          const pageRows = Array.isArray(data?.rooms) ? data.rooms : [];
+          const pageRows = Array.isArray(data) ? data
+            : Array.isArray(data?.rooms) ? data.rooms
+            : Array.isArray(data?.data?.rooms) ? data.data.rooms
+            : Array.isArray(data?.result?.rooms) ? data.result.rooms
+            : Array.isArray(data?.items) ? data.items
+            : [];
           rows.push(...pageRows);
-          const reportedTotal = Number(data?.total);
+          const reportedTotal = Number(data?.total ?? data?.data?.total ?? data?.result?.total);
           if (Number.isFinite(reportedTotal) && reportedTotal >= 0) expectedTotal = reportedTotal;
+          const hasMore = data?.hasMore ?? data?.data?.hasMore ?? data?.result?.hasMore;
           offset += pageRows.length;
-          if (!pageRows.length || pageRows.length < pageSize || data?.hasMore === false || offset >= expectedTotal) break;
+          if (!pageRows.length || hasMore === false || offset >= expectedTotal ||
+              (!Number.isFinite(expectedTotal) && pageRows.length < pageSize)) break;
         }
         let users: any[] = [];
         try {
