@@ -67,12 +67,8 @@ export default function UserRechargeTab({ ownerSessionToken }: { ownerSessionTok
 
   const loadRecords = useCallback(async () => {
     // Keep the last MongoDB snapshot visible; only show a blocking loader on first-ever load.
-    setRecords((current) => {
-      const cached = current.length ? current : readRechargeCache();
-      if (cached.length) setLoading(false);
-      else setLoading(true);
-      return cached;
-    });
+    if (readRechargeCache().length === 0) setLoading(true);
+    else setLoading(false);
     setError('');
     try {
       const response = await fetch(apiUrl('/api/owner/recharges/list'), {
