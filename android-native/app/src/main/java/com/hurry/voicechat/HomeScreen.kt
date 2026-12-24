@@ -386,8 +386,9 @@ fun HomeScreen(
                             parseCatalogueRoom(item)?.let(::add)
                         }
                     }.distinctBy { it.id }
-                    val previous = NativeRoomMemoryCache.rooms.orEmpty()
-                    val changed = parsed != previous
+                    val cachedRooms = NativeRoomMemoryCache.rooms
+                    val previous = cachedRooms.orEmpty()
+                    val changed = cachedRooms == null || parsed != previous
                     // A successful refresh is reconciliation, not a reason to rebuild
                     // an unchanged catalogue or flash/rebind every visible room card.
                     if (changed) NativeRoomMemoryCache.rooms = parsed
