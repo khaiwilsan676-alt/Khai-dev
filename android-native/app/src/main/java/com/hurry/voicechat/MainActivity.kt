@@ -965,7 +965,7 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
                                 "Level" -> retainedLevelPageContent()
                                 "Medal" -> MedalScreen(onBack = { openedMePage = null })
                                 "Store" -> StorePage(onBack = { openedMePage = null }, initialView = "store", userId = authPrefs.getString("accountId", userId).orEmpty(), onOpenBag = { bagOpenedFromStore = true; openedMePage = "Bag" })
-                                "Bag" -> StorePage(onBack = { openedMePage = if (bagOpenedFromStore) "Store" else null; bagOpenedFromStore = false }, initialView = "bag", userId = authPrefs.getString("accountId", userId).orEmpty(), isActive = true)
+                                "Bag" -> BagPage(onBack = { openedMePage = if (bagOpenedFromStore) "Store" else null; bagOpenedFromStore = false })
                                 "Seller Center" -> retainedSellerCenterContent()
                                 "SVIP" -> SVIP1Page(userName = authPrefs.getString("name", "User").orEmpty().ifBlank { "User" }, userAvatarUrl = authPrefs.getString("image", "").orEmpty().takeIf { it.isNotBlank() }, onBack = { openedMePage = null }, onTabSelected = { index -> openedMePage = when (index) { 0 -> "SVIP"; 1 -> "SVIP2"; 2 -> "SVIP3"; 3 -> "SVIP4"; 4 -> "SVIP5"; 5 -> "SVIP6"; else -> null } })
                                 "SVIP2" -> SVIP2Page(userName = authPrefs.getString("name", "User").orEmpty().ifBlank { "User" }, userAvatarUrl = authPrefs.getString("image", "").orEmpty().takeIf { it.isNotBlank() }, onBack = { openedMePage = null }, initialTabIndex = 1, onTabSelected = { index -> openedMePage = when (index) { 0 -> "SVIP"; 1 -> "SVIP2"; 2 -> "SVIP3"; 3 -> "SVIP4"; 4 -> "SVIP5"; 5 -> "SVIP6"; else -> null } })
