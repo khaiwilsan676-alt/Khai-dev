@@ -456,7 +456,7 @@ private data class ZyoraOwnRoom(
 private data class ZyoraLeaderboardData(val rows: List<ZyoraRank>, val endsAt: Long)
 
 private suspend fun loadZyoraOwnRoomFromXml(userIds: Set<String>, userName: String): ZyoraOwnRoom? {
-    val root = ZyoraXmlMirror.fetch() ?: return null
+    val root = ZyoraXmlMirror.fetchLive() ?: return null
     val rooms = root.optJSONObject("rooms")?.optJSONArray("rooms") ?: return null
     for (index in 0 until rooms.length()) {
         val room = rooms.optJSONObject(index) ?: continue
