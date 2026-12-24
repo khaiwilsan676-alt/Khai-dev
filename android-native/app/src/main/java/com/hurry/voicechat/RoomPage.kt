@@ -123,7 +123,7 @@ fun TransparentGreenImage(url: String, modifier: Modifier = Modifier) {
                 // This artwork is displayed in a small room control. Decode it at a
                 // bounded resolution instead of allocating a full-resolution bitmap,
                 // a second ARGB copy and a full IntArray at the source image size.
-                val connection = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
+                val connection = (ZyoraHttpGateway.openConnection(url) as java.net.HttpURLConnection).apply {
                     connectTimeout = 7_000
                     readTimeout = 9_000
                     useCaches = true
@@ -384,7 +384,7 @@ fun RoomPage(
             runCatching {
                 val idToken = SocketIOConfig.getFirebaseIdToken() ?: error("Please sign in again.")
                 val encoded = java.net.URLEncoder.encode(canonicalWalletUserId, "UTF-8")
-                val conn = (java.net.URL("https://zyora-group-voice-chat.onrender.com/api/lucky-bag/wallet/" + encoded).openConnection() as java.net.HttpURLConnection).apply {
+                val conn = (ZyoraHttpGateway.openConnection("https://zyora-group-voice-chat.onrender.com/api/lucky-bag/wallet/" + encoded) as java.net.HttpURLConnection).apply {
                     setRequestProperty("Authorization", "Bearer $idToken")
                     connectTimeout = 10000
                     readTimeout = 10000
@@ -551,7 +551,7 @@ fun RoomPage(
             val inventoryLookup = withContext(Dispatchers.IO) {
                 runCatching {
                     val encoded = java.net.URLEncoder.encode(roomOwner.accountId.ifBlank { roomOwner.id.ifBlank { roomOwner.uid } }, "UTF-8")
-                    val conn = (java.net.URL("https://zyora-group-voice-chat.onrender.com/api/store/inventory/$encoded").openConnection() as java.net.HttpURLConnection).apply {
+                    val conn = (ZyoraHttpGateway.openConnection("https://zyora-group-voice-chat.onrender.com/api/store/inventory/$encoded") as java.net.HttpURLConnection).apply {
                         connectTimeout = 8000
                         readTimeout = 8000
                         useCaches = false
@@ -700,7 +700,7 @@ fun RoomPage(
         withContext(Dispatchers.IO) {
             runCatching {
                 val encodedRoom = java.net.URLEncoder.encode(roomId, "UTF-8")
-                val connection = (java.net.URL("https://zyora-group-voice-chat.onrender.com/api/lucky-bag/room/$encodedRoom").openConnection() as java.net.HttpURLConnection).apply {
+                val connection = (ZyoraHttpGateway.openConnection("https://zyora-group-voice-chat.onrender.com/api/lucky-bag/room/$encodedRoom") as java.net.HttpURLConnection).apply {
                     connectTimeout = 8000
                     readTimeout = 8000
                 }
@@ -732,7 +732,7 @@ fun RoomPage(
                 roomAdminIds.mapNotNull { adminId ->
                     runCatching {
                         val encoded = java.net.URLEncoder.encode(adminId, "UTF-8")
-                        val conn = (java.net.URL("https://zyora-group-voice-chat.onrender.com/api/users?search=$encoded&accountId=$encoded&q=$encoded").openConnection() as java.net.HttpURLConnection).apply {
+                        val conn = (ZyoraHttpGateway.openConnection("https://zyora-group-voice-chat.onrender.com/api/users?search=$encoded&accountId=$encoded&q=$encoded") as java.net.HttpURLConnection).apply {
                             connectTimeout = 2500
                             readTimeout = 2500
                         }
@@ -772,7 +772,7 @@ fun RoomPage(
         withContext(Dispatchers.IO) {
             runCatching {
                 val encoded = java.net.URLEncoder.encode(roomId, "UTF-8")
-                val conn = (java.net.URL("https://zyora-group-voice-chat.onrender.com/api/rooms?roomId=$encoded").openConnection() as java.net.HttpURLConnection).apply { connectTimeout=10000; readTimeout=10000 }
+                val conn = (ZyoraHttpGateway.openConnection("https://zyora-group-voice-chat.onrender.com/api/rooms?roomId=$encoded") as java.net.HttpURLConnection).apply { connectTimeout=10000; readTimeout=10000 }
                 try {
                     if (conn.responseCode in 200..299) {
                         val root = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
@@ -839,7 +839,7 @@ fun RoomPage(
         followedRoomUsers = withContext(Dispatchers.IO) {
             runCatching {
                 val encodedRoom = java.net.URLEncoder.encode(roomId, "UTF-8")
-                val connection = (java.net.URL("https://zyora-group-voice-chat.onrender.com/api/room-follows?roomId=$encodedRoom").openConnection() as java.net.HttpURLConnection).apply {
+                val connection = (ZyoraHttpGateway.openConnection("https://zyora-group-voice-chat.onrender.com/api/room-follows?roomId=$encodedRoom") as java.net.HttpURLConnection).apply {
                     connectTimeout = 10000
                     readTimeout = 10000
                     setRequestProperty("Accept", "application/json")
@@ -2062,7 +2062,7 @@ fun RoomPage(
                 roomIoScope.launch {
                     val updated = runCatching {
                         val encodedRoom = java.net.URLEncoder.encode(roomId, "UTF-8")
-                        val connection = (java.net.URL("https://zyora-group-voice-chat.onrender.com/api/room-follows?roomId=$encodedRoom").openConnection() as java.net.HttpURLConnection).apply {
+                        val connection = (ZyoraHttpGateway.openConnection("https://zyora-group-voice-chat.onrender.com/api/room-follows?roomId=$encodedRoom") as java.net.HttpURLConnection).apply {
                             connectTimeout = 10000
                             readTimeout = 10000
                         }
@@ -2187,7 +2187,7 @@ fun RoomPage(
                 val equipped = vehicleLookupIds.firstNotNullOfOrNull { lookupId ->
                     runCatching {
                         val encoded = java.net.URLEncoder.encode(lookupId, "UTF-8")
-                        val connection = (java.net.URL("https://zyora-group-voice-chat.onrender.com/api/store/inventory/" + encoded).openConnection() as java.net.HttpURLConnection).apply {
+                        val connection = (ZyoraHttpGateway.openConnection("https://zyora-group-voice-chat.onrender.com/api/store/inventory/" + encoded) as java.net.HttpURLConnection).apply {
                             connectTimeout = 10000
                             readTimeout = 12000
                             useCaches = false
