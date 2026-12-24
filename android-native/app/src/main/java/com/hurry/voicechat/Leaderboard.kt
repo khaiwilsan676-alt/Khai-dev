@@ -824,7 +824,9 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
 
     LaunchedEffect(ownUserIds, ownName, liveRefreshSignal) {
         val fetched = runCatching { loadZyoraOwnRoomFromXml(ownUserIds, ownName) }.getOrNull()
-        if (fetched != null) ownRoom = fetched
+        // Keep the current room card untouched when a mirror refresh contains
+        // the same room; only publish a real room change to Compose.
+        if (fetched != null && fetched != ownRoom) ownRoom = fetched
     }
 
     val ownIndex = leaderboardRows.indexOfFirst { !it.isRoom && ((ownUserId.isNotBlank() && it.id == ownUserId) || it.id in ownUserIds || it.name.equals(ownName, ignoreCase = true)) }
@@ -877,11 +879,16 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
             loadZyoraLeaderboardFromXml(tab, period)
         }.getOrNull()
         if (latest != null) {
-            leaderboardCache = leaderboardCache + (requestedKey to latest)
+            // Snapshot refreshes are additive/reconciliatory, not a reason to
+            // rebuild the leaderboard UI. Keep the existing rows and image cells
+            // alive unless the authoritative rows or period end actually changed.
+            val previous = leaderboardCache[requestedKey]
+            if (previous != latest) {
+                leaderboardCache = leaderboardCache + (requestedKey to latest)
+            }
         } else if (requestedKey !in leaderboardCache) {
-            // Stop the blocking loader on an initial failed/empty request;
-            // a later socket/periodic refresh can still populate this key.
-            leaderboardCache = leaderboardCache + (requestedKey to ZyoraLeaderboardData(emptyList(), 0L))
+            // Do not publish a fake empty snapshot on a transient mirror failure.
+            // Keep the loading state only for the first successful snapshot.
         }
     }
     // The XML snapshot arrives over raw WebSocket and refreshes from Redis
