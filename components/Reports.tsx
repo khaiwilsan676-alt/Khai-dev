@@ -88,7 +88,7 @@ const getReason = (report: any) => {
 };
 const getStatus = (report: any) => REPORT_STATUSES.includes(report.status) ? report.status : 'Open';
 
-export default function Reports() {
+export default function Reports({ ownerSessionToken }: { ownerSessionToken: string }) {
   const [reports, setReports] = useState<any[]>([]);
   const [userProfiles, setUserProfiles] = useState<any[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
@@ -101,9 +101,38 @@ export default function Reports() {
 
   useEffect(() => {
     let mounted = true;
+    // MongoDB is the source of truth. Restore the local cache first, then
+    // hydrate reports directly from the authenticated shared-records API.
     void loadLocalReports().then((items) => {
-      if (mounted) setReports(items.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0)));
+      if (mounted && items.length) setReports(items.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0)));
     });
+    if (ownerSessionToken) {
+      void fetch(apiUrl('/api/owner/shared-records'), {
+        headers: { Accept: 'application/json', Authorization: `Bearer ${ownerSessionToken}` },
+        cache: 'no-store',
+      }).then(async response => {
+        if (!response.ok) throw new Error(`MongoDB reports request failed: ${response.status}`);
+        const payload = await response.json();
+        const rows = Array.isArray(payload?.records)
+          ? payload.records
+              .filter((entry: any) => entry?.store === 'userReports' && entry?.record?.id)
+              .map((entry: any) => ({ ...entry.record, updatedAt: Number(entry.updatedAt || entry.record.updatedAt || 0) }))
+          : [];
+        if (!mounted) return;
+        if (rows.length) {
+          const byId = new Map<string, any>();
+          rows.forEach((row: any) => byId.set(String(row.id), row));
+          setReports(previous => {
+            previous.forEach(row => {
+              const key = String(row.id);
+              if (!byId.has(key) || Number(row.updatedAt || row.timestamp || 0) > Number(byId.get(key).updatedAt || byId.get(key).timestamp || 0)) byId.set(key, row);
+            });
+            return Array.from(byId.values()).sort((a, b) => Number(b.timestamp || 0) - Number(a.timestamp || 0));
+          });
+          await Promise.all(rows.map((row: any) => saveLocalReport(row, false)));
+        }
+      }).catch(error => console.error('Owner Reports MongoDB load failed:', error));
+    }
     void fetch(apiUrl('/api/users'), { cache: 'no-store', headers: { Accept: 'application/json' } })
       .then(response => response.ok ? response.json() : Promise.reject(new Error('Users API unavailable')))
       .then(data => {
