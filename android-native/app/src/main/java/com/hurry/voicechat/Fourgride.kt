@@ -172,7 +172,7 @@ private fun queryDeviceMusic(context: android.content.Context): List<DeviceMusic
 }
 
 private enum class TopToolType {
-    CLEAR_CHAT, PUBLIC_MSG, ENTRY_EFFECT, GIFT_EFFECT, MUSIC, SPEAKER, STORE, MY_ITEM
+    CLEAR_CHAT, PUBLIC_MSG, ENTRY_EFFECT, GIFT_EFFECT, MUSIC, SPEAKER, MY_ITEM
 }
 
 private enum class PlayToolType {
