@@ -583,7 +583,6 @@ export default function StaffPanel() {
   useEffect(() => {
     if (!ownerSessionToken || !sharedSnapshotLoaded) return;
     let isMounted = true;
-    let forceOwnerUsersRefresh = false;
 
     const loadRealUsers = async () => {
       if (!ownerSessionToken) { setLoadingUsers(false); return; }
@@ -605,7 +604,7 @@ export default function StaffPanel() {
             console.warn('Owner users session cache could not be restored:', cacheReadError);
           }
         }
-        if (hasWarmUsers && !forceOwnerUsersRefresh) return;
+        if (hasWarmUsers) return;
         let fetchedList: UserRecord[] = [];
         let rawUsers: any[] = [];
         let createdRoomAccountIds = new Set<string>();
@@ -960,11 +959,70 @@ export default function StaffPanel() {
     };
 
     void loadRealUsers();
-    const refreshUsersOnChange = () => {
-      forceOwnerUsersRefresh = true;
-      void loadRealUsers().finally(() => { forceOwnerUsersRefresh = false; });
+    const refreshUserDelta = async (payload: any) => {
+      const uid = String(payload?.uid || payload?.userId || '').trim();
+      const accountId = String(payload?.accountId || '').trim();
+      if (!uid && !accountId) return;
+      const matches = (user: any) =>
+        (!!uid && [user.id, user.uid, user.appLongId].some((value) => String(value || '') === uid)) ||
+        (!!accountId && [user.hurryId, user.accountId, user.accountNumber].some((value) => String(value || '') === accountId));
+      if (payload?.deleted) {
+        setUsers((current) => {
+          const next = current.filter((user) => !matches(user));
+          if (next.length === current.length) return current;
+          try { localStorage.setItem('zyora_owner_users_cache_v1', JSON.stringify(next)); } catch {}
+          return next;
+        });
+        return;
+      }
+      try {
+        const params = new URLSearchParams();
+        if (uid) params.set('uid', uid);
+        if (accountId) params.set('accountId', accountId);
+        const response = await fetch(apiUrl('/api/owner/users?' + params.toString()), {
+          cache: 'no-store',
+          headers: { Accept: 'application/json', Authorization: `Bearer ${ownerSessionToken}` },
+        });
+        if (!response.ok) return;
+        const data = await response.json();
+        const raw = data?.user || (Array.isArray(data?.users) ? data.users[0] : null);
+        if (!raw) return;
+        const incoming: any = {
+          id: String(raw._id || raw.id || raw.uid || uid || accountId),
+          uid: String(raw.uid || raw.firebaseUid || raw.firebaseUID || uid || ''),
+          name: String(raw.name || raw.displayName || raw.userName || 'User'),
+          username: String(raw.username || raw.userName || ''),
+          hurryId: String(raw.accountId || raw.accountNumber || raw.displayAccountNumber || raw.displayUserNumber || raw.hurryId || accountId || '—'),
+          email: String(raw.email || raw.gmail || raw.emailPhone || raw.emailAddress || '—'),
+          role: String(raw.role || raw.userRole || 'NORMAL'),
+          image: ownerUserImageUrl(ownerUserImageValue(raw)),
+          longId: String(raw.longId || raw.accountId || raw.hurryId || '—'),
+          appLongId: String(raw.appLongId || raw.uid || raw.id || uid || '—'),
+          vipId: String(raw.vipId || raw.vipID || ''),
+          vipIdDays: Number(raw.vipIdDays || 0),
+          vipIdExpiresAt: Number(raw.vipIdExpiresAt || 0),
+          vipIdBadge: Boolean(raw.vipIdBadge),
+          country: String(raw.country || raw.countryName || '—'),
+          accountStatus: String(raw.accountStatus || raw.status || (raw.isBlocked ? 'Blocked' : 'Using')),
+          isOnline: Boolean(raw.isOnline || raw.online || raw.onlineStatus || raw.roomId || raw.currentRoomId),
+          isBanned: Boolean(raw.isBanned || raw.isBlocked || /banned|blocked/i.test(String(raw.accountStatus || raw.status || ''))),
+          coins: Number(raw.coins ?? raw.coin ?? raw.wallet?.coins ?? raw.wallet?.coin ?? 0),
+          diamonds: Number(raw.diamonds ?? raw.diamond ?? raw.wallet?.diamonds ?? raw.wallet?.diamond ?? 0),
+          roomsCreated: 0,
+        };
+        setUsers((current) => {
+          const index = current.findIndex(matches);
+          const next = [...current];
+          if (index >= 0) next[index] = { ...current[index], ...incoming };
+          else next.push(incoming);
+          try { localStorage.setItem('zyora_owner_users_cache_v1', JSON.stringify(next)); } catch {}
+          return next;
+        });
+      } catch (error) {
+        console.warn('Owner user delta sync skipped:', error);
+      }
     };
-    socket.on('owner_users_changed', refreshUsersOnChange);
+    socket.on('owner_users_changed', refreshUserDelta);
     if (!socket.connected) socket.connect();
 
     const unsubscribe = onAuthStateChanged(auth, (authUser) => {
@@ -982,7 +1040,7 @@ export default function StaffPanel() {
 
     return () => {
       isMounted = false;
-      socket.off('owner_users_changed', refreshUsersOnChange);
+      socket.off('owner_users_changed', refreshUserDelta);
       unsubscribe();
     };
   }, [ownerSessionToken, sharedSnapshotLoaded]);
