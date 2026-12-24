@@ -695,14 +695,12 @@ fun HomeScreen(
         if (cache.refreshInFlight) {
             if (cacheHasAllDailyAvatars) leaderboardAvatarsReady = true
             else {
-                withTimeoutOrNull(10_000L) {
-                    snapshotFlow {
-                        expectedCategories.all { category ->
-                            cache.avatars[category]?.size == 3 &&
-                                cache.avatars[category].orEmpty().all { it.isNotBlank() }
-                        }
-                    }.first { it }
-                }
+                snapshotFlow {
+                    expectedCategories.all { category ->
+                        cache.avatars[category]?.size == 3 &&
+                            cache.avatars[category].orEmpty().all { it.isNotBlank() }
+                    }
+                }.first { it }
                 leaderboardAvatarsReady = true
             }
             return@LaunchedEffect
@@ -826,8 +824,8 @@ fun HomeScreen(
     LaunchedEffect(selectedTab, rooms, filteredRoomsPrepared, leaderboardAvatarsReady) {
         if (selectedTab != HurryTab.HOME) return@LaunchedEffect
         // The first batch can legitimately contain fewer than six live rooms.
-        // Leaderboard avatar requests are non-critical and must never hold the
-        // startup overlay open after the room snapshot has been filtered.
+        // Keep the startup splash visible until room data and all three daily
+        // Honour/Charm/Room avatar sets are ready (cache or refreshed server data).
         if (rooms != null && filteredRoomsPrepared && leaderboardAvatarsReady) ZyoraStartupSplashState.homeReady = true
     }
 
