@@ -37,6 +37,19 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 
+private const val BAG_GITHUB_ASSET_BASE = "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/"
+private fun bagAssetUrl(raw: String): String {
+    val value = raw.trim()
+    if (value.isBlank()) return ""
+    if (value.startsWith("file:", true) || value.startsWith("content:", true)) return value
+    val uri = runCatching { Uri.parse(value) }.getOrNull()
+    val host = uri?.host.orEmpty().lowercase()
+    if (host == "raw.githubusercontent.com" && uri?.path.orEmpty().contains("/Khai-dev/main/public/")) return value
+    val path = if (uri?.scheme == "http" || uri?.scheme == "https") uri.lastPathSegment.orEmpty() else value.substringAfterLast('/')
+    val filename = Uri.decode(path).trim()
+    if (filename.isBlank() || filename.contains('?') || filename.contains('#')) return ""
+    return BAG_GITHUB_ASSET_BASE + Uri.encode(filename)
+}
 private data class BagRewardItem(val id: String, val name: String, val tab: String, val image: String, val video: String, val duration: String, val expiresAt: Long)
 
 @Composable
@@ -137,7 +150,7 @@ fun BagPage(onBack: () -> Unit = {}) {
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         AsyncImage(
-                            model = if (item.image.startsWith("http")) item.image else "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/" + item.image.removePrefix("/"),
+                            model = bagAssetUrl(item.image),
                             contentDescription = item.name,
                             modifier = Modifier.size(64.dp),
                             contentScale = ContentScale.Fit
@@ -167,8 +180,7 @@ fun BagPage(onBack: () -> Unit = {}) {
     }
 
     selectedEntry?.let { entry ->
-        val videoUrl = if (entry.video.startsWith("http://", true) || entry.video.startsWith("https://", true))
-            entry.video else "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/" + entry.video.removePrefix("/")
+        val videoUrl = bagAssetUrl(entry.video)
         Dialog(
             onDismissRequest = {
                 selectedEntry = null
