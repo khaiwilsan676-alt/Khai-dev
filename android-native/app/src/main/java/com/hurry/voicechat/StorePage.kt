@@ -65,14 +65,11 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.platform.LocalContext
 import android.net.Uri
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.view.TextureView
 import android.media.MediaPlayer
 import android.graphics.SurfaceTexture
 import android.view.Surface
 import androidx.compose.foundation.Image
-import androidx.compose.ui.graphics.asImageBitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -2900,82 +2897,6 @@ fun StorePage(onBack: () -> Unit = {}, initialView: String = "store", userId: St
                 }
                 Spacer(Modifier.height(18.dp))
             }
-        }
-    }
-}
-
-@Composable
-private fun StoreChromaImage(
-    url: String,
-    description: String,
-    modifier: Modifier = Modifier,
-    contentScale: ContentScale = ContentScale.Fit
-) {
-    val context = LocalContext.current.applicationContext
-    var bitmap by remember(url) { mutableStateOf<Bitmap?>(null) }
-    LaunchedEffect(url) {
-        bitmap = withContext(Dispatchers.IO) {
-            runCatching {
-                val digest = MessageDigest.getInstance("SHA-256")
-                    .digest(url.toByteArray())
-                    .joinToString("") { "%02x".format(it) }
-                val cachedFile = File(context.filesDir, "store-image-$digest.img")
-                if (!cachedFile.isFile || cachedFile.length() <= 0L) {
-                    val tempFile = File.createTempFile("store-image-$digest-", ".tmp", context.filesDir)
-                    try {
-                        val connection = (URL(url).openConnection() as java.net.HttpURLConnection).apply {
-                            connectTimeout = 7_000
-                            readTimeout = 15_000
-                            useCaches = true
-                        }
-                        try {
-                            connection.inputStream.use { input ->
-                                tempFile.outputStream().use { output -> input.copyTo(output) }
-                            }
-                        } finally {
-                            connection.disconnect()
-                        }
-                        check(tempFile.length() > 0L) { "Store image download was empty" }
-                        if (!tempFile.renameTo(cachedFile)) tempFile.copyTo(cachedFile, overwrite = true)
-                    } finally {
-                        tempFile.delete()
-                    }
-                }
-                val original = BitmapFactory.decodeFile(cachedFile.absolutePath)
-                if (original == null) null else {
-                    val pixels = IntArray(original.width * original.height)
-                    original.getPixels(pixels, 0, original.width, 0, 0, original.width, original.height)
-                    for (i in pixels.indices) {
-                        val color = pixels[i]
-                        val a = (color ushr 24) and 0xFF
-                        val r = (color ushr 16) and 0xFF
-                        val g = (color ushr 8) and 0xFF
-                        val b = color and 0xFF
-
-                        val maxRB = max(r, b)
-                        val greenness = g - maxRB
-
-                        val edge0 = 10.2f
-                        val edge1 = 38.25f
-                        val t = ((greenness.toFloat() - edge0) / (edge1 - edge0)).coerceIn(0f, 1f)
-                        val blend = t * t * (3f - 2f * t)
-
-                        val despilledG = min(g, maxRB + 13)
-
-                        val finalAlpha = (a * (1f - blend)).roundToInt().coerceIn(0, 255)
-                        pixels[i] = (finalAlpha shl 24) or (r shl 16) or (despilledG shl 8) or b
-                    }
-                    Bitmap.createBitmap(pixels, original.width, original.height, Bitmap.Config.ARGB_8888)
-                }
-            }.getOrNull()
-        }
-    }
-    val imageBitmap = bitmap
-    if (imageBitmap != null) {
-        Image(bitmap = imageBitmap.asImageBitmap(), contentDescription = description, modifier = modifier, contentScale = contentScale)
-    } else {
-        Box(modifier, contentAlignment = Alignment.Center) {
-            CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp, color = StoreBlue)
         }
     }
 }
