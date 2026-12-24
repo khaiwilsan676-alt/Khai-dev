@@ -621,11 +621,11 @@ export default function StaffPanel() {
             const controller = new AbortController();
             const timeoutId = window.setTimeout(() => controller.abort(), 20000);
             try {
-              const response = await fetch(`${ROOM_API_BASE}/api/users?limit=${pageSize}&offset=${offset}`, {
+              const response = await fetch(`${ROOM_API_BASE}/api/owner/users?limit=${pageSize}&offset=${offset}`, {
                 method: 'GET',
                 cache: 'no-store',
                 signal: controller.signal,
-                headers: { Accept: 'application/json', 'Cache-Control': 'no-cache' },
+                headers: { Accept: 'application/json', 'Cache-Control': 'no-cache', Authorization: `Bearer ${ownerSessionToken}` },
               });
               if (!response.ok) throw new Error(`Owner MongoDB users API failed: ${response.status}`);
               const data = await response.json();
