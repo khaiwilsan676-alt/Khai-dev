@@ -13,7 +13,7 @@ type RoomRecord = {
 
 type RoomCache = { rooms: RoomRecord[]; expiresAt: number };
 let roomsCache: RoomCache | null = null;
-const ROOM_CACHE_TTL = 20_000;
+const ROOM_CACHE_TTL = 120_000; // Keep rooms ready across Owner Panel tab switches.
 const PAGE_SIZE = 25;
 
 const textValue = (...values: unknown[]) => {
@@ -170,6 +170,28 @@ export default function ManageRooms({ ownerSessionToken, initialOwnerIds, embedd
   useEffect(() => {
     let active = true;
     if (embedded) setSelectedRoom(null);
+
+    // Tab changes unmount this component. Reuse the MongoDB-backed snapshot
+    // immediately while it is fresh instead of requesting the same room list
+    // again every time the Owner opens the Rooms tab.
+    if (roomsCache && Date.now() < roomsCache.expiresAt) {
+      setRooms(roomsCache.rooms);
+      setLoading(false);
+      if (embedded && initialOwnerIds?.length) {
+        const wanted = new Set(initialOwnerIds.map(value => String(value).trim()).filter(Boolean));
+        const ownedRoom = roomsCache.rooms.find(room => wanted.has(room.ownerId) || [room.raw?.ownerUid, room.raw?.ownerId, room.raw?.ownerAccountId, room.raw?.createdBy, room.raw?.hostId, room.raw?.userId, room.roomId].some(value => value && wanted.has(String(value))));
+        if (ownedRoom) setSelectedRoom(ownedRoom);
+      }
+      return () => { active = false; };
+    }
+
+    // Expired cache remains visible; refresh it in the background without
+    // replacing the room table with a loading screen.
+    if (roomsCache) {
+      setRooms(roomsCache.rooms);
+      setLoading(false);
+    }
+
     const loadRooms = async () => {
       try {
         const pageSize = 100;
@@ -256,7 +278,7 @@ export default function ManageRooms({ ownerSessionToken, initialOwnerIds, embedd
     };
     void loadRooms();
     return () => { active = false; };
-  }, [embedded, initialOwnerIds?.join('|')]);
+  }, [embedded, initialOwnerIds?.join('|'), ownerSessionToken]);
 
   const filteredRooms = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
