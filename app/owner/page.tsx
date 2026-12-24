@@ -1250,7 +1250,11 @@ export default function StaffPanel() {
 
         {activeTab === 'user_ip_search' && <UserIpSearchTab users={users} loadingUsers={loadingUsers} />}
 
-        {activeTab === 'manage_rooms' && <ManageRooms ownerSessionToken={ownerSessionToken} />}
+        {/* Keep Rooms mounted after the Owner Panel opens so tab switches never
+            destroy its visible MongoDB snapshot or restart its loading state. */}
+        <div className={activeTab === 'manage_rooms' ? 'flex min-h-0 flex-1' : 'hidden'}>
+          <ManageRooms ownerSessionToken={ownerSessionToken} />
+        </div>
 
         {activeTab === 'seller_center' && (
           <SellerCenterUsers
