@@ -204,7 +204,32 @@ fun MeScreen(onOpen: (String) -> Unit = {}, onPublicProfile: (RoomProfileUser) -
                 (event.optJSONArray("followerAliases")?.let { aliases ->
                     (0 until aliases.length()).any { visitorIdentityAliases.contains(aliases.optString(it)) }
                 } ?: false)
-            if (targetMatches || followerMatches) followScope.launch { refresh() }
+            if (targetMatches || followerMatches) {
+                // Apply the committed server counts directly to the Me tab.
+                // Do not wait for a second GET after every follow/unfollow.
+                if (targetMatches && event.has("followers")) {
+                    fansCount = event.optInt("followers").coerceAtLeast(0)
+                }
+                if (followerMatches && event.has("followingCount")) {
+                    followingCount = event.optInt("followingCount").coerceAtLeast(0)
+                }
+                if (followerMatches && event.has("friends")) {
+                    friendsCount = event.optInt("friends").coerceAtLeast(0)
+                }
+                followCountsReady = true
+                followScope.launch {
+                    withContext(Dispatchers.IO) {
+                        SocialFollowApi.cacheSnapshot(
+                            context, visitorUserId,
+                            SocialFollowSnapshot(
+                                followers = fansCount,
+                                followingCount = followingCount,
+                                friends = friendsCount
+                            )
+                        )
+                    }
+                }
+            }
         }
         val visitorListener = Emitter.Listener { args ->
             val event = args.firstOrNull() as? JSONObject ?: return@Listener
