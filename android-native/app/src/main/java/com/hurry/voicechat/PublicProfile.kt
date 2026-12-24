@@ -420,7 +420,6 @@ fun PublicProfileScreen(
         while (true) {
             kotlinx.coroutines.delay(20_000L)
             periodicProfileRefreshTick++
-            giftRefreshTick++
             levelRefreshTick++
             profileSectionRefreshTick++
             familyRefreshTick++
@@ -509,7 +508,32 @@ fun PublicProfileScreen(
             val recipientIds = payload.optJSONArray("recipientAliases")
             val matches = targetPresenceIds.contains(payload.optString("recipientId")) ||
                 (0 until (recipientIds?.length() ?: 0)).any { targetPresenceIds.contains(recipientIds?.optString(it).orEmpty()) }
-            if (matches) mainHandler.post { giftRefreshTick++; levelRefreshTick++ }
+            if (matches) mainHandler.post {
+                val image = sequenceOf("giftImage", "image", "giftImageUrl", "giftUrl").map { payload.optString(it).trim() }
+                    .firstOrNull { it.isNotBlank() && it != "null" }.orEmpty()
+                val delta = payload.optInt("count", payload.optInt("multiplier", 1)).coerceAtLeast(1)
+                val operation = payload.optString("operation", "add").lowercase()
+                if (image.isNotBlank()) {
+                    val key = runCatching { URL(image).path.substringAfterLast("/public/", image).trimStart('/').lowercase() }
+                        .getOrDefault(image.substringAfterLast("/public/", image).trimStart('/').lowercase())
+                    val current = receivedGifts.toMutableList()
+                    val index = current.indexOfFirst { existing ->
+                        val existingKey = runCatching { URL(existing.first).path.substringAfterLast("/public/", existing.first).trimStart('/').lowercase() }
+                            .getOrDefault(existing.first.substringAfterLast("/public/", existing.first).trimStart('/').lowercase())
+                        existingKey == key
+                    }
+                    if (operation == "remove" || operation == "subtract" || operation == "decrement") {
+                        if (index >= 0) {
+                            val nextCount = (current[index].second - delta).coerceAtLeast(0)
+                            if (nextCount == 0) current.removeAt(index) else current[index] = current[index].first to nextCount
+                        }
+                    } else if (index >= 0) current[index] = current[index].first to (current[index].second + delta)
+                    else current.add(image to delta)
+                    receivedGifts = current
+                    persistPublicProfileGifts(current)
+                }
+                levelRefreshTick++
+            }
         }
         // User profile writes broadcast this event. Refresh the profile snapshot only
         // after an actual server change, then patch visible sections in place.
@@ -643,7 +667,31 @@ fun PublicProfileScreen(
                 ?: sequenceOf(targetUser?.image, targetUser?.photo).mapNotNull(usableProfileImage).firstOrNull()
         )
     }
-    var receivedGifts by remember { mutableStateOf(listOf<Pair<String, Int>>()) } 
+    val publicProfileGiftPrefs = remember(context) { context.getSharedPreferences("public_profile_gifts", Context.MODE_PRIVATE) }
+    val giftCacheKey = remember(targetPresenceIds) { targetPresenceIds.sorted().joinToString("|") }
+    var receivedGifts by remember(giftCacheKey) {
+        mutableStateOf(
+            runCatching {
+                val raw = publicProfileGiftPrefs.getString("gifts:$giftCacheKey", null)
+                val array = raw?.let(::JSONArray) ?: JSONArray()
+                buildList {
+                    for (i in 0 until array.length()) {
+                        val item = array.optJSONObject(i) ?: continue
+                        val image = item.optString("image").trim()
+                        val count = item.optInt("count", 0)
+                        if (image.isNotBlank() && count > 0) add(image to count)
+                    }
+                }
+            }.getOrDefault(emptyList())
+        )
+    }
+    fun persistPublicProfileGifts(items: List<Pair<String, Int>>) {
+        val array = JSONArray()
+        items.forEach { (image, count) ->
+            if (count > 0) array.put(JSONObject().put("image", image).put("count", count))
+        }
+        publicProfileGiftPrefs.edit().putString("gifts:$giftCacheKey", array.toString()).apply()
+    } 
 
     var showEditSheet by remember { mutableStateOf(false) }
     var showBackgroundLevelHint by remember { mutableStateOf(false) }
@@ -1179,16 +1227,15 @@ fun PublicProfileScreen(
     // Fetch gifts once on first composition, then only on a matching gift event.
     // Query all stable Mongo user aliases: accountId-only lookup can miss older
     // gift-history rows that were recorded against Firebase uid/id.
+    // Load the full gift snapshot only when this profile has no local snapshot.
+    // Reopens paint cached images/counts immediately; realtime gift events patch deltas.
     LaunchedEffect(targetPresenceIds) {
+        if (receivedGifts.isNotEmpty()) return@LaunchedEffect
         val latestGifts = loadAuthoritativePublicProfileGifts(profileRequestTarget, SocketIOConfig.BASE_URL)
-        // Publish only a real change. Identical socket snapshots must not invalidate
-        // the whole Gift section or cause its image cells to be rebound.
-        if (latestGifts != null && latestGifts != receivedGifts) receivedGifts = latestGifts
-    }
-    LaunchedEffect(giftRefreshTick, targetPresenceIds) {
-        if (giftRefreshTick <= 0) return@LaunchedEffect
-        val latestGifts = loadAuthoritativePublicProfileGifts(profileRequestTarget, SocketIOConfig.BASE_URL)
-        if (latestGifts != null && latestGifts != receivedGifts) receivedGifts = latestGifts
+        if (latestGifts != null && latestGifts != receivedGifts) {
+            receivedGifts = latestGifts
+            persistPublicProfileGifts(latestGifts)
+        }
     }
     val avatarLetter = userName.take(1).uppercase()
     
