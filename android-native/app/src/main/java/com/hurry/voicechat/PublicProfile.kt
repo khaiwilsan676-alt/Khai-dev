@@ -643,7 +643,11 @@ fun PublicProfileScreen(
                 ?: sequenceOf(targetUser?.image, targetUser?.photo).mapNotNull(usableProfileImage).firstOrNull()
         )
     }
-    var receivedGifts by remember { mutableStateOf(listOf<Pair<String, Int>>()) } 
+    // Restore the last confirmed gift list immediately when the profile is reopened.
+    // A transient gifts API failure must not make existing gifts appear to disappear.
+    var receivedGifts by remember(profileCacheKeys) {
+        mutableStateOf(cachedProfile?.let(::normalizePublicProfileReceivedGifts) ?: emptyList())
+    } 
 
     var showEditSheet by remember { mutableStateOf(false) }
     var showBackgroundLevelHint by remember { mutableStateOf(false) }
@@ -1733,26 +1737,14 @@ fun PublicProfileScreen(
                                         horizontalAlignment = Alignment.CenterHorizontally,
                                         verticalArrangement = Arrangement.spacedBy(2.dp)
                                     ) {
+                                        // Keep gift artwork on the normal Coil image path.
+                                        // Offscreen DstIn masking could leave a blank/transparent
+                                        // tile after LazyGrid items were hidden and rebound.
                                         AsyncImage(
                                             model = profileAsset(giftImage),
                                             contentDescription = "Received gift",
                                             contentScale = ContentScale.Fit,
-                                            modifier = Modifier
-                                                .size(62.dp)
-                                                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                                                .drawWithContent {
-                                                    drawContent()
-                                                    val edgeFade = 0.12f
-                                                    drawRect(
-                                                        brush = Brush.horizontalGradient(
-                                                            0f to Color.Transparent,
-                                                            edgeFade to Color.White,
-                                                            (1f - edgeFade) to Color.White,
-                                                            1f to Color.Transparent
-                                                        ),
-                                                        blendMode = BlendMode.DstIn
-                                                    )
-                                                }
+                                            modifier = Modifier.size(62.dp)
                                         )
                                         Text(
                                             text = "×$giftCount",
