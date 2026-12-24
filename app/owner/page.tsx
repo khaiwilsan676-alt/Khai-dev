@@ -606,8 +606,9 @@ export default function StaffPanel() {
                 hasWarmUsers = true;
               }
             }
-            const lastSync = Number(localStorage.getItem('zyora_owner_users_cache_sync_v1') || 0);
-            if (hasWarmUsers && Date.now() - lastSync < 60000) return;
+            // Keep the last successful users snapshot permanently; do not
+            // expire it on a timer or force a full reload on panel reopen.
+            if (hasWarmUsers) return;
           } catch (cacheReadError) {
             console.warn('Owner users session cache could not be restored:', cacheReadError);
           }
