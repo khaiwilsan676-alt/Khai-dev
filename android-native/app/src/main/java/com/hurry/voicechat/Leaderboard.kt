@@ -493,7 +493,7 @@ private suspend fun loadZyoraLeaderboardFromXml(tab: String, period: String): Zy
             for (i in 0 until chatRows.length()) put(chatRows.optJSONObject(i))
         }
     }
-    if (rows.length() == 0) return ZyoraLeaderboardData(emptyList(), 0L)
+    // Period countdown must continue even when there are no gift rows.
     val calendar = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("Asia/Kolkata")).apply {
         set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0)
         set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
@@ -502,13 +502,40 @@ private suspend fun loadZyoraLeaderboardFromXml(tab: String, period: String): Zy
             "monthly" -> set(java.util.Calendar.DAY_OF_MONTH, 1)
         }
     }
+    val periodEnd = (calendar.clone() as java.util.Calendar).apply {
+        when (period) {
+            "weekly" -> add(java.util.Calendar.DAY_OF_MONTH, 7)
+            "monthly" -> add(java.util.Calendar.MONTH, 1)
+            else -> add(java.util.Calendar.DAY_OF_MONTH, 1)
+        }
+    }.timeInMillis
+    if (rows.length() == 0) return ZyoraLeaderboardData(emptyList(), periodEnd)
     val start = calendar.timeInMillis
     val totals = linkedMapOf<String, ZyoraRank>()
     for (i in 0 until rows.length()) {
         val row = rows.optJSONObject(i) ?: continue
-        val kind = row.optString("kind").lowercase()
-        if (tab == "charm" && kind !in setOf("received", "receive", "gift_received", "giftreceived")) continue
-        if (tab != "charm" && kind in setOf("received", "receive", "gift_received", "giftreceived")) continue
+        val kind = sequenceOf("kind", "type", "giftType", "action")
+            .map { row.optString(it).trim().lowercase(Locale.ROOT) }
+            .firstOrNull { it.isNotBlank() }.orEmpty()
+        val recipientId = listOf(
+            "recipientId", "recipientUid", "recipientAccountId", "recipientUserId",
+            "receiverId", "receiverUid", "receiverAccountId", "toUserId", "toUid",
+            "targetUserId", "targetAccountId", "userId"
+        ).firstNotNullOfOrNull { row.optString(it).takeIf(String::isNotBlank) }.orEmpty()
+        val receivedKinds = setOf("received", "receive", "gift_received", "giftreceived", "gift-received", "receiver")
+        val sentKinds = setOf("sent", "send", "gift_sent", "giftsent", "gift-sent", "sender")
+        // Older XML snapshots may omit kind or use type/giftType; a recipient ID
+        // still identifies a valid Charm row.
+        if (tab == "charm" && kind in sentKinds) continue
+        if (tab == "charm" && kind.isNotBlank() && kind !in receivedKinds && recipientId.isBlank()) continue
+        if (tab == "charm" && recipientId.isBlank()) continue
+        if (tab != "charm" && kind in receivedKinds) continue
+        val coachRole = sequenceOf("role", "userType", "accountType", "profileType")
+            .map { row.optString(it).trim().lowercase(Locale.ROOT) }
+            .any { it == "coach" || it == "system" || it == "bot" }
+        val isCoach = row.optBoolean("isCoach") || row.optBoolean("is_coach") ||
+            row.optBoolean("coachAccount") || coachRole
+        if (isCoach) continue
         val rawTime = row.opt("timestamp") ?: row.opt("createdAt") ?: row.opt("created_at") ?: row.opt("time") ?: row.opt("ts")
         val timestamp = when (rawTime) {
             is Number -> if (rawTime.toLong() < 1_000_000_000_000L) rawTime.toLong() * 1000L else rawTime.toLong()
@@ -519,7 +546,7 @@ private suspend fun loadZyoraLeaderboardFromXml(tab: String, period: String): Zy
         }
         if (timestamp > 0L && timestamp < start) continue
         val id = (if (tab == "room") row.optString("roomId") else if (tab == "charm") {
-            listOf("recipientId", "recipientUid", "recipientAccountId", "recipientUserId", "receiverId", "receiverUid", "receiverAccountId", "toUserId", "toUid", "targetUserId", "targetAccountId", "userId").firstNotNullOfOrNull { row.optString(it).takeIf(String::isNotBlank) }
+            recipientId
         } else {
             listOf("senderId", "senderUid", "senderAccountId", "senderUserId", "userId", "accountId").firstNotNullOfOrNull { row.optString(it).takeIf(String::isNotBlank) }
         }) ?: continue
@@ -527,27 +554,52 @@ private suspend fun loadZyoraLeaderboardFromXml(tab: String, period: String): Zy
         val amount = (if (tab == "charm") listOf("diamondAmount", "amount", "diamonds", "diamond") else listOf("amount", "coins", "coinAmount", "coinsSpent", "giftAmount"))
             .firstNotNullOfOrNull { row.opt(it)?.toString()?.toDoubleOrNull() }?.toLong()?.coerceAtLeast(0L) ?: 0L
         if (amount <= 0L) continue
+        val recipient = row.optJSONObject("recipient") ?: row.optJSONObject("receiver")
+            ?: row.optJSONObject("user") ?: row.optJSONObject("profile")
+        val rowName = if (tab == "room") row.optString("roomName", row.optString("name", "Room"))
+            else if (tab == "charm") sequenceOf(
+                row.optString("recipientName"), row.optString("receiverName"),
+                recipient?.optString("name").orEmpty(), recipient?.optString("displayName").orEmpty(),
+                row.optString("name")
+            ).firstOrNull { it.isNotBlank() }.orEmpty()
+            else sequenceOf(row.optString("senderName"), recipient?.optString("name").orEmpty(), row.optString("name"))
+                .firstOrNull { it.isNotBlank() }.orEmpty()
+        val rowImage = if (tab == "room") sequenceOf(
+            row.optString("roomImage"), row.optString("image"), row.optString("cover")
+        ).firstOrNull { it.isNotBlank() }.orEmpty()
+        else if (tab == "charm") sequenceOf(
+            row.optString("recipientImage"), row.optString("receiverImage"),
+            row.optString("recipientPhotoUrl"), row.optString("receiverPhotoUrl"),
+            recipient?.optString("image").orEmpty(), recipient?.optString("dp").orEmpty(),
+            recipient?.optString("photoURL").orEmpty(), recipient?.optString("photoUrl").orEmpty(),
+            recipient?.optString("avatar").orEmpty(), recipient?.optString("avatarUrl").orEmpty(),
+            row.optString("image"), row.optString("dp"), row.optString("photoURL"), row.optString("photoUrl")
+        ).firstOrNull { it.isNotBlank() }.orEmpty()
+        else sequenceOf(
+            row.optString("senderImage"), row.optString("image"), row.optString("dp"),
+            row.optString("photoURL"), row.optString("photoUrl"),
+            recipient?.optString("image").orEmpty(), recipient?.optString("photoURL").orEmpty()
+        ).firstOrNull { it.isNotBlank() }.orEmpty()
+        val rowCountry = sequenceOf(row.optString("country"), recipient?.optString("country").orEmpty())
+            .firstOrNull { it.isNotBlank() }.orEmpty()
+        val rowGender = sequenceOf(row.optString("gender"), recipient?.optString("gender").orEmpty())
+            .firstOrNull { it.isNotBlank() }.orEmpty()
         val current = totals[id]
         totals[id] = if (current == null) ZyoraRank(
-            id = id,
-            name = if (tab == "room") row.optString("roomName", row.optString("name", "Room")) else if (tab == "charm") row.optString("recipientName", row.optString("receiverName", row.optString("name", "User"))) else row.optString("senderName", row.optString("name", "User")),
-            image = if (tab == "room") row.optString("roomImage", row.optString("image", "")) else if (tab == "charm") row.optString("recipientImage", row.optString("receiverImage", row.optString("image", ""))) else row.optString("senderImage", row.optString("image", "")),
-            coins = amount,
-            country = row.optString("country"),
-            gender = row.optString("gender"),
-            level = zyoraPublicLevel(row),
+            id = id, name = rowName.ifBlank { "User" }, image = rowImage, coins = amount,
+            country = rowCountry, gender = rowGender, level = zyoraPublicLevel(row),
             isRoom = tab == "room"
-        ) else current.copy(coins = current.coins + amount)
+        ) else current.copy(
+            coins = current.coins + amount,
+            name = rowName.ifBlank { current.name },
+            image = rowImage.ifBlank { current.image },
+            country = rowCountry.ifBlank { current.country },
+            gender = rowGender.ifBlank { current.gender }
+        )
     }
-    if (totals.isEmpty()) return ZyoraLeaderboardData(emptyList(), 0L)
-    val ranked = totals.values.sortedByDescending { it.coins }.mapIndexed { index, item -> item.copy(level = item.level, ownerId = item.ownerId, ownerName = item.ownerName) }
-    val periodEnd = (calendar.clone() as java.util.Calendar).apply {
-        when (period) {
-            "weekly" -> add(java.util.Calendar.DAY_OF_MONTH, 7)
-            "monthly" -> add(java.util.Calendar.MONTH, 1)
-            else -> add(java.util.Calendar.DAY_OF_MONTH, 1)
-        }
-    }.timeInMillis
+    if (totals.isEmpty()) return ZyoraLeaderboardData(emptyList(), periodEnd)
+    val ranked = totals.values.sortedByDescending { it.coins }
+        .map { item -> item.copy(level = item.level, ownerId = item.ownerId, ownerName = item.ownerName) }
     return ZyoraLeaderboardData(ranked, periodEnd)
 }
 
