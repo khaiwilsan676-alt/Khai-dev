@@ -915,16 +915,36 @@ export default function StaffPanel() {
           // return no rows. Keep the last known users visible until recovery.
           if (fetchedList.length > 0) {
             setUsers((previous) => {
-              const byId = new Map<string, UserRecord>();
-              [...previous, ...fetchedList].forEach((user) => byId.set(String(user.id), user));
-              const merged = Array.from(byId.values());
-              try {
-                localStorage.setItem('zyora_owner_users_cache_v1', JSON.stringify(merged));
-              localStorage.setItem('zyora_owner_users_cache_sync_v1', String(Date.now()));
-              } catch (cacheError) {
-                console.warn('Owner users session cache could not be saved:', cacheError);
+              const incomingById = new Map(fetchedList.map((user) => [String(user.id), user]));
+              const previousById = new Map(previous.map((user) => [String(user.id), user]));
+              let changed = false;
+              const merged = previous.map((existing) => {
+                const incoming = incomingById.get(String(existing.id));
+                if (!incoming) return existing;
+                // Preserve the exact row object when its displayed data did not change.
+                if (JSON.stringify(existing) === JSON.stringify(incoming)) return existing;
+                changed = true;
+                return incoming;
+              });
+              const seen = new Set(previous.map((user) => String(user.id)));
+              for (const incoming of fetchedList) {
+                const id = String(incoming.id);
+                if (!seen.has(id)) {
+                  merged.push(incoming);
+                  seen.add(id);
+                  changed = true;
+                }
               }
-              return merged;
+              const result = changed ? merged : previous;
+              if (changed) {
+                try {
+                  localStorage.setItem('zyora_owner_users_cache_v1', JSON.stringify(result));
+                  localStorage.setItem('zyora_owner_users_cache_sync_v1', String(Date.now()));
+                } catch (cacheError) {
+                  console.warn('Owner users session cache could not be saved:', cacheError);
+                }
+              }
+              return result;
             });
           } else {
             console.warn('Owner users API and XML mirror returned no rows; preserving existing/cached users.');
