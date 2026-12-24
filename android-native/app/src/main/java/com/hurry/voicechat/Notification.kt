@@ -138,6 +138,7 @@ fun NotificationController() {
         }
 
         val connectListener = Emitter.Listener {
+            socket?.emit("zyora_notifications_subscribe")
             socket?.emit("zyora_notification_history_request")
         }
 
@@ -151,6 +152,7 @@ fun NotificationController() {
         }
 
         onDispose {
+            socket?.emit("zyora_notifications_unsubscribe")
             socket?.off("zyora_luxury_gift_notification", giftListener)
             socket?.off("zyora_game_big_win_notification", gameListener)
             socket?.off("zyora_notification_history", historyListener)
