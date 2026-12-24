@@ -80,8 +80,13 @@ export default function UserRechargeTab({ ownerSessionToken }: { ownerSessionTok
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data?.error || 'Could not load recharge records.');
       const freshRows = Array.isArray(data.records) ? data.records : [];
-      saveRechargeCache(freshRows);
-      setRecords(freshRows);
+      // A transient empty API response must not erase a previously saved snapshot.
+      if (freshRows.length > 0 || readRechargeCache().length === 0) {
+        saveRechargeCache(freshRows);
+        setRecords(freshRows);
+      } else {
+        setRecords(readRechargeCache());
+      }
     } catch (err: any) {
       setError(err?.message || 'Could not load recharge records.');
     } finally {
@@ -115,8 +120,12 @@ export default function UserRechargeTab({ ownerSessionToken }: { ownerSessionTok
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data?.error || 'Could not load this user’s recharge history.');
       const freshHistory = Array.isArray(data.recharges) ? data.recharges : [];
-      rechargeHistoryCache.set(row.walletDocumentId, freshHistory);
-      setHistory(freshHistory);
+      if (freshHistory.length > 0 || cachedHistory.length === 0) {
+        rechargeHistoryCache.set(row.walletDocumentId, freshHistory);
+        setHistory(freshHistory);
+      } else {
+        setHistory(cachedHistory);
+      }
     } catch (err: any) {
       setHistoryError(err?.message || 'Could not load recharge history.');
     } finally {
