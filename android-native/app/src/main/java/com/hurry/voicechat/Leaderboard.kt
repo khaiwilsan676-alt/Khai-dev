@@ -562,7 +562,7 @@ private suspend fun loadZyoraLeaderboard(tab: String, period: String): ZyoraLead
         val root = ZyoraDataCache.getJson(
             context = appContext(),
             key = "home-leaderboard:$tab:$period",
-            maxAgeMs = 15_000L
+            maxAgeMs = 1_000L
         ) {
             val connection = (ZyoraHttpGateway.openConnection("${SocketIOConfig.BASE_URL}/api/leaderboard?tab=$encodedTab&period=$encodedPeriod&_=${System.currentTimeMillis()}") as HttpURLConnection).apply {
                 connectTimeout = 10000
@@ -888,9 +888,8 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
             }
         }
     }
-    // The XML snapshot arrives over raw WebSocket and refreshes from Redis
-    // Pub/Sub notifications. This page does not fetch leaderboard data over HTTP
-    // and does not create a Socket.IO connection.
+    // Raw WebSocket XML notifications trigger a scoped leaderboard refresh;
+    // the canonical API response is briefly cached to coalesce burst updates.
     LaunchedEffect(Unit) {
         while (true) { leaderboardNow = System.currentTimeMillis(); delay(1000) }
     }
