@@ -2021,17 +2021,37 @@ fun RoomPage(
                         !seat.occupied || seat.accountId.isBlank() || seenOccupiedAccounts.add(seat.accountId)
                     }.asReversed()
                     val byNumber = normalizedParsed.associateBy { it.number }
-                    for (index in seats.indices) {
-                        val number = seats[index].number
-                        val incoming = byNumber[number]
-                        seats[index] = incoming?.copy(
-                            speaking = !incoming.muted && !incoming.selfMuted && (incoming.speaking || incoming.accountId in activeVoiceSpeakerIds)
-                        ) ?: NativeRoomSeat(number=number)
-                    }
-                    normalizedParsed.filter { it.number !in seats.map(NativeRoomSeat::number) }.forEach { incoming ->
-                        seats.add(incoming.copy(
-                            speaking = !incoming.muted && (incoming.speaking || incoming.accountId in activeVoiceSpeakerIds)
-                        ))
+                    if (payload.optBoolean("patch", false)) {
+                        val removed = payload.optJSONArray("removedSeatNumbers") ?: JSONArray()
+                        for (index in seats.indices) {
+                            val number = seats[index].number
+                            if ((0 until removed.length()).any { removed.optInt(it) == number }) {
+                                seats[index] = NativeRoomSeat(number = number)
+                            }
+                            val incoming = byNumber[number] ?: continue
+                            seats[index] = incoming.copy(
+                                speaking = !incoming.muted && !incoming.selfMuted &&
+                                    (incoming.speaking || incoming.accountId in activeVoiceSpeakerIds)
+                            )
+                        }
+                        normalizedParsed.filter { incoming -> seats.none { it.number == incoming.number } }.forEach { incoming ->
+                            seats.add(incoming.copy(
+                                speaking = !incoming.muted && (incoming.speaking || incoming.accountId in activeVoiceSpeakerIds)
+                            ))
+                        }
+                    } else {
+                        for (index in seats.indices) {
+                            val number = seats[index].number
+                            val incoming = byNumber[number]
+                            seats[index] = incoming?.copy(
+                                speaking = !incoming.muted && !incoming.selfMuted && (incoming.speaking || incoming.accountId in activeVoiceSpeakerIds)
+                            ) ?: NativeRoomSeat(number=number)
+                        }
+                        normalizedParsed.filter { it.number !in seats.map(NativeRoomSeat::number) }.forEach { incoming ->
+                            seats.add(incoming.copy(
+                                speaking = !incoming.muted && (incoming.speaking || incoming.accountId in activeVoiceSpeakerIds)
+                            ))
+                        }
                     }
                 }
             }
