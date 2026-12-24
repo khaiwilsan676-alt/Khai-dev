@@ -217,7 +217,7 @@ fun FollowPage(
 // -------------------------------------------------------------
 @Composable
 fun OtherSocialPages(type: String, onBack: () -> Unit, onOpenProfile: (RoomUser) -> Unit = {}) {
-    val socialPage = type in setOf("Friends", "Fans", "Following")
+    val socialPage = type in setOf("Fans", "Following")
 
     Column(
         Modifier
@@ -290,7 +290,6 @@ fun OtherSocialPages(type: String, onBack: () -> Unit, onOpenProfile: (RoomUser)
                     val affected = when (type.lowercase()) {
                         "fans" -> targetMatches
                         "following" -> followerMatches
-                        "friends" -> targetMatches || followerMatches
                         else -> false
                     }
                     if (affected) followScope.launch {
