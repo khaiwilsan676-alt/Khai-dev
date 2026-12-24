@@ -530,20 +530,35 @@ export default function StaffPanel() {
     };
     const loadSnapshot = async () => {
       try {
-        const response = await fetch(apiUrl('/api/owner/shared-records'), {
+        // Read the local MongoDB mirror first and request only records newer
+        // than its newest version. Reopening the panel never downloads the
+        // complete shared-record collection again.
+        let since = 0;
+        for (const config of OWNER_SHARED_DB_STORES) {
+          const rows = await readOwnerSharedStore(config);
+          for (const row of rows) {
+            since = Math.max(since, Number(row?.updatedAt || row?.timestamp || row?.createdAt || 0));
+          }
+        }
+        const endpoint = since > 0
+          ? apiUrl(`/api/owner/shared-records?since=${encodeURIComponent(String(since))}`)
+          : apiUrl('/api/owner/shared-records');
+        const response = await fetch(endpoint, {
           headers: { Accept: 'application/json', Authorization: `Bearer ${ownerSessionToken}` },
           cache: 'no-store',
         });
         if (!response.ok) throw new Error(`Owner shared data request failed: ${response.status}`);
         await handleSharedRecords(await response.json());
       } catch (error) {
-        console.error('Owner MongoDB snapshot load failed:', error);
+        console.error('Owner MongoDB delta sync failed:', error);
       } finally {
         if (active) setSharedSnapshotLoaded(true);
       }
     };
     void loadSnapshot();
-    return () => { active = false; };
+    // Small delta checks keep other devices in sync without full snapshots.
+    const syncId = window.setInterval(() => { if (active) void loadSnapshot(); }, 20000);
+    return () => { active = false; window.clearInterval(syncId); };
   }, [isLoggedIn, ownerSessionToken]);
 
   useEffect(() => {
@@ -577,15 +592,21 @@ export default function StaffPanel() {
     const loadRealUsers = async () => {
       if (!ownerSessionToken) { setLoadingUsers(false); return; }
       try {
-        // Restore the last successful list immediately. Never replace it with
-        // an empty response from a temporarily incomplete API page.
+        // Restore users instantly. A successful recent snapshot is reused on
+        // panel reopen; do not repeat the full paginated users + rooms download.
+        let hasWarmUsers = false;
         if (typeof window !== 'undefined') {
           try {
             const cachedUsers = localStorage.getItem('zyora_owner_users_cache_v1');
             if (cachedUsers) {
               const parsedUsers = JSON.parse(cachedUsers);
-              if (Array.isArray(parsedUsers) && parsedUsers.length) setUsers(parsedUsers);
+              if (Array.isArray(parsedUsers) && parsedUsers.length) {
+                setUsers(parsedUsers);
+                hasWarmUsers = true;
+              }
             }
+            const lastSync = Number(localStorage.getItem('zyora_owner_users_cache_sync_v1') || 0);
+            if (hasWarmUsers && Date.now() - lastSync < 60000) return;
           } catch (cacheReadError) {
             console.warn('Owner users session cache could not be restored:', cacheReadError);
           }
@@ -905,6 +926,7 @@ export default function StaffPanel() {
               const merged = Array.from(byId.values());
               try {
                 localStorage.setItem('zyora_owner_users_cache_v1', JSON.stringify(merged));
+              localStorage.setItem('zyora_owner_users_cache_sync_v1', String(Date.now()));
               } catch (cacheError) {
                 console.warn('Owner users session cache could not be saved:', cacheError);
               }
