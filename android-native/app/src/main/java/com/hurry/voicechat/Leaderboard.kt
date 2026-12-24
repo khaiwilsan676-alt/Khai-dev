@@ -409,7 +409,7 @@ private fun LeaderboardChromaImage(url: String, contentDescription: String?, mod
             bitmap = withContext(Dispatchers.IO) {
                 runCatching {
                     LeaderboardChromaCache.images.get(url) ?: run {
-                        val connection = URL(url).openConnection().apply {
+                        val connection = ZyoraHttpGateway.openConnection(url).apply {
                             connectTimeout = 7_000
                             readTimeout = 9_000
                             useCaches = true
@@ -529,7 +529,7 @@ private suspend fun loadZyoraLeaderboard(tab: String, period: String): ZyoraLead
         // snapshot and can lag a committed transfer; it must not win over live data.
         val encodedTab = URLEncoder.encode(tab, "UTF-8")
         val encodedPeriod = URLEncoder.encode(period, "UTF-8")
-        val connection = (URL("${SocketIOConfig.BASE_URL}/api/leaderboard?tab=$encodedTab&period=$encodedPeriod&_=${System.currentTimeMillis()}").openConnection() as HttpURLConnection).apply {
+        val connection = (ZyoraHttpGateway.openConnection("${SocketIOConfig.BASE_URL}/api/leaderboard?tab=$encodedTab&period=$encodedPeriod&_=${System.currentTimeMillis()}") as HttpURLConnection).apply {
             connectTimeout = 10000
             readTimeout = 12000
             useCaches = false
@@ -608,7 +608,7 @@ private suspend fun loadZyoraOwnRoom(ownUserIds: Set<String>, ownName: String): 
         }
         for (endpoint in endpoints) {
             val found = runCatching {
-                val connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+                val connection = (ZyoraHttpGateway.openConnection(endpoint) as HttpURLConnection).apply {
                     connectTimeout = 8000
                     readTimeout = 10000
                     useCaches = false
