@@ -207,7 +207,7 @@ internal object ProfilePersistence {
         val json = ZyoraDataCache.getJson(
             context = appContext(),
             key = "level-profile:$query",
-            maxAgeMs = 60_000L
+            maxAgeMs = 15_000L
         ) {
             var lastError: Throwable? = null
             repeat(2) { attempt ->
@@ -266,7 +266,7 @@ internal object ProfilePersistence {
         val root = ZyoraDataCache.getJson(
             context = appContext(),
             key = "public-user-profile:$identityKey",
-            maxAgeMs = 15_000L
+            maxAgeMs = 60_000L
         ) {
             val connection = (URL("$API/api/users?$query").openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
