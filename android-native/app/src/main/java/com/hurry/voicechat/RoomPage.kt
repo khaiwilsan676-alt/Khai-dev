@@ -354,6 +354,20 @@ fun RoomPage(
     var roomWalletEventAt by remember(canonicalWalletUserId) { mutableLongStateOf(0L) }
     // Ignore wallet GET responses that started before a newer wallet event or debit.
     val roomWalletEventGeneration = remember(canonicalWalletUserId) { java.util.concurrent.atomic.AtomicLong(0L) }
+    // Keep the room's visible balance in step with local game/wallet writes.
+    // This is a SharedPreferences observer, not a network/socket subscription.
+    DisposableEffect(canonicalWalletUserId, accountId) {
+        val prefs = appContext.getSharedPreferences("zyora_wallet_cache", android.content.Context.MODE_PRIVATE)
+        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { changed, key ->
+            if (key == "balance_$canonicalWalletUserId" || key == "balance_$accountId") {
+                val latest = changed.getLong("balance_$canonicalWalletUserId", changed.getLong("balance_$accountId", roomWalletBalance)).coerceAtLeast(0L)
+                roomWalletEventGeneration.incrementAndGet()
+                roomWalletBalance = (latest + NativeWalletPending.delta(appContext, canonicalWalletUserId)).coerceAtLeast(0L)
+            }
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
     var showGift by remember { mutableStateOf(false) }
 
     // Reconcile the visible wallet with MongoDB on initial load and every
