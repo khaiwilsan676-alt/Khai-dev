@@ -3081,18 +3081,6 @@ fun FruitRottle(onClose: () -> Unit = {}) {
     var lastBets by remember(walletUserId) { mutableStateOf(List(8) { 0L }) }
     val latestRound by rememberUpdatedState(currentRound)
 
-    val walletSocket = remember(walletUserId, walletAccountNumber) {
-        runCatching {
-            IO.socket(SocketIOConfig.BASE_URL, IO.Options().apply {
-                transports = arrayOf("websocket")
-                reconnection = true
-                reconnectionAttempts = Int.MAX_VALUE
-                reconnectionDelay = 1000
-                reconnectionDelayMax = 5000
-            })
-        }.getOrNull()
-    }
-
     var fruitGameSocket by remember { mutableStateOf<Socket?>(null) }
     LaunchedEffect(Unit) {
         fruitGameSocket?.disconnect()
@@ -3212,19 +3200,7 @@ fun FruitRottle(onClose: () -> Unit = {}) {
         }
     }
 
-    DisposableEffect(walletSocket, fruitGameSocket, walletUserId, walletAccountNumber) {
-        val registerWallet = {
-            if (walletUserId.isNotBlank()) {
-                walletSocket?.emit("register", JSONObject().put("userId", walletUserId).put("accountId", walletAccountNumber))
-            }
-        }
-        val onConnect = Emitter.Listener {
-            registerWallet()
-            fruitGameSocket?.emit("fruitrottle_game_join")
-            fruitGameSocket?.emit("fruitrottle_round_request", JSONObject().put("round", latestRound))
-            fruitGameSocket?.emit("fruitparty_top_winners_request", JSONObject().put("round", latestRound - 1))
-            fruitGameSocket?.emit("fruitparty_top_winners_request", JSONObject().put("round", latestRound))
-        }
+    DisposableEffect(fruitGameSocket) {
         val onGameConnect = Emitter.Listener {
             fruitGameSocket?.emit("fruitrottle_game_join")
             fruitGameSocket?.emit("game_round_result_update", JSONObject()
@@ -3232,26 +3208,6 @@ fun FruitRottle(onClose: () -> Unit = {}) {
             fruitGameSocket?.emit("fruitrottle_round_request", JSONObject().put("round", latestRound))
             fruitGameSocket?.emit("fruitparty_top_winners_request", JSONObject().put("round", latestRound - 1))
             fruitGameSocket?.emit("fruitparty_top_winners_request", JSONObject().put("round", latestRound))
-        }
-        val onBalanceUpdated = Emitter.Listener { args ->
-            val payload = args.firstOrNull() as? JSONObject ?: return@Listener
-            val id = payload.optString("userId")
-            val balance = payload.optLong("balance", -1L)
-            if (id in setOf(walletUserId, walletAccountNumber) && balance >= 0L) {
-                scope.launch(Dispatchers.Main.immediate) {
-                    walletStateMutex.withLock {
-                        val ids = payload.optJSONArray("transactionIds")
-                        if (ids != null) for (i in 0 until ids.length()) {
-                            ids.optString(i).takeIf { it.isNotBlank() }?.let { NativeWalletPending.acknowledge(context, walletUserId, it) }
-                        } else payload.optString("transactionId").takeIf { it.isNotBlank() }?.let {
-                            NativeWalletPending.acknowledge(context, walletUserId, it)
-                        }
-                        walletBalance = (balance + NativeWalletPending.delta(context, walletUserId)).coerceAtLeast(0L)
-                        walletPrefs.edit().putLong("balance_$walletUserId", walletBalance)
-                            .putLong("last_sync_$walletUserId", System.currentTimeMillis()).apply()
-                    }
-                }
-            }
         }
         val onRoundBets = Emitter.Listener { args ->
             val payload = args.firstOrNull() as? JSONObject ?: return@Listener
@@ -3329,28 +3285,17 @@ fun FruitRottle(onClose: () -> Unit = {}) {
                 }
             }
         }
-        walletSocket?.on(Socket.EVENT_CONNECT, onConnect)
-        walletSocket?.on("wallet_balance_updated", onBalanceUpdated)
         fruitGameSocket?.on(Socket.EVENT_CONNECT, onGameConnect)
         fruitGameSocket?.on("fruitrottle_round_bets", onRoundBets)
         fruitGameSocket?.on("fruitrottle_online_count", onOnlineCount)
         fruitGameSocket?.on("fruitparty_top_winners_v2", onPreviousWinners)
-        if (walletSocket?.connected() == true) {
-            registerWallet()
-            fruitGameSocket?.emit("fruitrottle_game_join")
-            fruitGameSocket?.emit("fruitrottle_round_request", JSONObject().put("round", latestRound))
-            fruitGameSocket?.emit("fruitparty_top_winners_request", JSONObject().put("round", latestRound - 1))
-            fruitGameSocket?.emit("fruitparty_top_winners_request", JSONObject().put("round", latestRound))
-        } else walletSocket?.connect()
         if (fruitGameSocket?.connected() != true) fruitGameSocket?.connect()
+
         onDispose {
-            walletSocket?.off(Socket.EVENT_CONNECT, onConnect)
-            walletSocket?.off("wallet_balance_updated", onBalanceUpdated)
             fruitGameSocket?.off(Socket.EVENT_CONNECT, onGameConnect)
             fruitGameSocket?.off("fruitrottle_round_bets", onRoundBets)
             fruitGameSocket?.off("fruitrottle_online_count", onOnlineCount)
             fruitGameSocket?.off("fruitparty_top_winners_v2", onPreviousWinners)
-            walletSocket?.disconnect(); walletSocket?.close()
             fruitGameSocket?.emit("fruitrottle_game_leave")
             fruitGameSocket?.disconnect(); fruitGameSocket?.close()
         }
