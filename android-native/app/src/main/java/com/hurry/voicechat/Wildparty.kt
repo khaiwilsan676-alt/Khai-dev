@@ -1254,22 +1254,13 @@ fun Wildparty(onClose:()->Unit={},onMinimize:()->Unit={},modifier:Modifier=Modif
  val walletSyncMutex = remember(walletAccountId) { Mutex() }
  // Protects only short local balance/queue merges; never held during HTTP.
  val walletStateMutex = remember(walletAccountId) { Mutex() }
-  val walletSocket = remember(walletAccountId, walletAccountNumber) {
-   runCatching { IO.socket(SocketIOConfig.BASE_URL, IO.Options().apply {
-    transports = arrayOf("websocket"); reconnection = true
-    reconnectionAttempts = Int.MAX_VALUE; reconnectionDelay = 1000; reconnectionDelayMax = 5000
-   }) }.getOrNull()
-  }
   var gameSocket by remember { mutableStateOf<Socket?>(null) }
   LaunchedEffect(Unit) {
    gameSocket?.disconnect()
    gameSocket?.close()
    gameSocket = SocketIOConfig.createAuthenticatedGameSocket()
   }
-  DisposableEffect(walletSocket, gameSocket, walletAccountId, walletAccountNumber) {
-   val registerWallet = { if (walletAccountId.isNotBlank()) walletSocket?.emit(
-    "register", JSONObject().put("userId", walletAccountId).put("accountId", walletAccountNumber)
-   ) }
+  DisposableEffect(gameSocket) {
    val onWinners = Emitter.Listener { args ->
     val payload = args.firstOrNull() as? JSONObject ?: return@Listener
     val payloadRound = payload.optInt("round", -1)
@@ -1310,41 +1301,7 @@ fun Wildparty(onClose:()->Unit={},onMinimize:()->Unit={},modifier:Modifier=Modif
      .put("winnerKey", outcome.second.toString()).put("winnerMode", outcome.first.name)
      .put("winnerImages", images))
    }
-   val onConnect = Emitter.Listener { registerWallet() }
    val onGameConnect = Emitter.Listener { requestWinners(); publishCurrentWinner() }
-   val onBalanceUpdated = Emitter.Listener { args ->
-    val payload = args.firstOrNull() as? JSONObject ?: return@Listener
-    val eventUserId = payload.optString("userId")
-    val updatedBalance = payload.optLong("balance", -1L)
-    if (eventUserId in setOf(walletAccountId, walletAccountNumber) && updatedBalance >= 0L) {
-     scope.launch {
-      // Server snapshot is canonical; never add unconfirmed device deltas.
-      walletStateMutex.withLock {
-       val appliedIds = payload.optJSONArray("transactionIds")
-       if (appliedIds != null) {
-        for (index in 0 until appliedIds.length()) {
-         appliedIds.optString(index).takeIf { it.isNotBlank() }
-          ?.let { NativeWalletPending.acknowledge(context, walletAccountId, it) }
-        }
-       } else {
-        payload.optString("transactionId").takeIf { it.isNotBlank() }
-         ?.let { NativeWalletPending.acknowledge(context, walletAccountId, it) }
-       }
-       val remainingDelta = NativeWalletPending.delta(context, walletAccountId)
-       val visibleBalance = (updatedBalance + remainingDelta).coerceAtLeast(0L)
-       balance = visibleBalance
-       walletCachePrefs.edit().putLong("balance_$walletAccountId", visibleBalance)
-        .putLong("last_sync_$walletAccountId", System.currentTimeMillis()).apply()
-       withContext(Dispatchers.IO) {
-        val old = dao.getUserData() ?: UserDataEntity(balance = visibleBalance)
-        dao.saveUserData(old.copy(balance = visibleBalance))
-       }
-      }
-     }
-    }
-   }
-   walletSocket?.on(Socket.EVENT_CONNECT, onConnect)
-   walletSocket?.on("wallet_balance_updated", onBalanceUpdated)
    gameSocket?.on(Socket.EVENT_CONNECT, onGameConnect)
    gameSocket?.on("wildparty_top_winners_v2", onWinners)
    if (walletSocket?.connected() == true) registerWallet() else walletSocket?.connect()
