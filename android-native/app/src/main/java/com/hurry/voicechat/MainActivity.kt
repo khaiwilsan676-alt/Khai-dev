@@ -277,7 +277,7 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
             if (deviceSessionToken.isNotBlank()) {
                 val sessionStillActive = withContext(Dispatchers.IO) {
                     runCatching {
-                        val sessionConnection = (URL("https://zyora-group-voice-chat.onrender.com/api/auth/session/verify").openConnection() as HttpURLConnection).apply {
+                        val sessionConnection = (ZyoraHttpGateway.openConnection("https://zyora-group-voice-chat.onrender.com/api/auth/session/verify") as HttpURLConnection).apply {
                             requestMethod = "POST"; connectTimeout = 7000; readTimeout = 7000; doOutput = true
                             setRequestProperty("Content-Type", "application/json")
                         }
@@ -309,7 +309,7 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
             }
             val ban = withContext(Dispatchers.IO) {
                 runCatching {
-                    val connection = (URL("https://zyora-group-voice-chat.onrender.com/api/check-ban").openConnection() as HttpURLConnection).apply {
+                    val connection = (ZyoraHttpGateway.openConnection("https://zyora-group-voice-chat.onrender.com/api/check-ban") as HttpURLConnection).apply {
                         requestMethod = "POST"; connectTimeout = 7000; readTimeout = 7000; doOutput = true
                         setRequestProperty("Content-Type", "application/json")
                     }
@@ -353,7 +353,7 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
             withContext(Dispatchers.IO) {
                 runCatching {
                     val encoded = java.net.URLEncoder.encode(stableOwnerId, "UTF-8")
-                    val connection = (URL("https://zyora-group-voice-chat.onrender.com/api/rooms?roomId=$encoded").openConnection() as HttpURLConnection).apply {
+                    val connection = (ZyoraHttpGateway.openConnection("https://zyora-group-voice-chat.onrender.com/api/rooms?roomId=$encoded") as HttpURLConnection).apply {
                         connectTimeout = 10000
                         readTimeout = 10000
                     }
@@ -512,7 +512,7 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
                 repeat(2) { attempt ->
                     if (result == null) {
                         result = runCatching {
-                            val connection = (URL("https://zyora-group-voice-chat.onrender.com/api/room-access").openConnection() as HttpURLConnection).apply {
+                            val connection = (ZyoraHttpGateway.openConnection("https://zyora-group-voice-chat.onrender.com/api/room-access") as HttpURLConnection).apply {
                                 requestMethod = "POST"
                                 connectTimeout = 15000
                                 readTimeout = 60000
@@ -594,7 +594,7 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
             val room = withContext(Dispatchers.IO) {
                 runCatching {
                     val encoded = java.net.URLEncoder.encode(targetRoomId, "UTF-8")
-                    val connection = (URL("https://zyora-group-voice-chat.onrender.com/api/rooms?roomId=$encoded").openConnection() as HttpURLConnection).apply {
+                    val connection = (ZyoraHttpGateway.openConnection("https://zyora-group-voice-chat.onrender.com/api/rooms?roomId=$encoded") as HttpURLConnection).apply {
                         connectTimeout = 8000
                         readTimeout = 8000
                         setRequestProperty("Accept", "application/json")
@@ -904,7 +904,7 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
                                                         .put("message", it.name + "'s Room Notice")
                                                         .put("theme", "default")
                                                     val idToken = ProfilePersistence.firebaseIdToken() ?: error("Please sign in again.")
-                                                    val connection = (URL("${SocketIOConfig.BASE_URL}/api/rooms").openConnection() as HttpURLConnection).apply {
+                                                    val connection = (ZyoraHttpGateway.openConnection("${SocketIOConfig.BASE_URL}/api/rooms") as HttpURLConnection).apply {
                                                         requestMethod = "PUT"
                                                         connectTimeout = 10000
                                                         readTimeout = 10000
