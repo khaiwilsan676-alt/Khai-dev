@@ -114,7 +114,7 @@ private suspend fun loadProfileVisitors(
     runCatching {
         val url = URL(
             VISITOR_API + "/api/profile-visitors?userId=" +
-                java.net.URLEncoder.encode(userId, "UTF-8") + "&type=" + type
+                java.net.URLEncoder.encode(userId, "UTF-8") + "&type=" + type + "&compact=true"
         )
         val connection = (url.openConnection() as HttpURLConnection).apply {
             connectTimeout = 8000

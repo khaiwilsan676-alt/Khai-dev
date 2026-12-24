@@ -147,9 +147,16 @@ fun RoomInfo(
                     fun valid(v:String)=v.trim().takeIf { it.isNotBlank() && it!="null" && !it.equals("undefined",true) && !it.equals("User",true) && !it.endsWith("/default-avatar.png",true) }.orEmpty()
                     val cn=valid(p?.optString("name").orEmpty())
                     val ci=valid(p?.optString("image").orEmpty()).ifBlank { valid(p?.optString("avatar").orEmpty()) }
-                    // Fetch the full profile when gender is missing too; having a cached
-                    // name/avatar must not suppress the gender lookup.
-                    val remote=if(valid(row.name).isBlank()||valid(row.image).isBlank()||valid(row.gender).isBlank()) runCatching {
+                    val cg=valid(p?.optString("gender").orEmpty()).ifBlank { valid(p?.optString("sex").orEmpty()) }
+                    val cc=valid(p?.optString("country").orEmpty()).ifBlank { valid(p?.optString("countryName").orEmpty()) }
+                    // Reuse the persistent profile snapshot before deciding a network
+                    // lookup is needed. Previously the decision checked only the live
+                    // roster row and ignored already-cached name/avatar/gender fields.
+                    val needsProfile = (valid(row.name).isBlank() && cn.isBlank()) ||
+                        (valid(row.image).isBlank() && ci.isBlank()) ||
+                        (valid(row.gender).isBlank() && cg.isBlank()) ||
+                        (row.country.isBlank() && cc.isBlank())
+                    val remote=if(needsProfile) runCatching {
                         ProfilePersistence.load(TargetUser(id=row.accountId,uid=row.accountId,accountId=row.accountId,name=cn,image=ci))
                     }.getOrNull() else null
                     val remoteNested = remote?.optJSONObject("profile") ?: remote?.optJSONObject("userData") ?: remote?.optJSONObject("user")
@@ -157,8 +164,8 @@ fun RoomInfo(
                     val resolved=row.copy(
                         name=valid(row.name).ifBlank { cn }.ifBlank { rv("name","displayName","userName","nickname") },
                         image=valid(row.image).ifBlank { ci }.ifBlank { rv("image","avatar","profileImageUrl","dp","photo","photoURL","avatarUrl") },
-                        country=row.country.ifBlank { p?.optString("country").orEmpty() }.ifBlank { remote?.optString("country").orEmpty() },
-                        gender=valid(row.gender).ifBlank { valid(p?.optString("gender").orEmpty()) }.ifBlank { valid(p?.optString("sex").orEmpty()) }.ifBlank { rv("gender","sex") })
+                        country=valid(row.country).ifBlank { cc }.ifBlank { rv("country","countryName","nationality") },
+                        gender=valid(row.gender).ifBlank { cg }.ifBlank { rv("gender","sex") })
                     if(resolved.name.isNotBlank()||resolved.image.isNotBlank()) {
                         runCatching {
                             val saved=db.loadProfile("room_info_member:${row.accountId}")?:org.json.JSONObject()

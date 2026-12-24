@@ -1,6 +1,12 @@
 package com.hurry.voicechat
 
 import android.content.Context
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
@@ -30,6 +36,8 @@ internal object ZyoraDataCache {
             size > MAX_MEMORY_ENTRIES
     }
     private val locks = ConcurrentHashMap<String, Mutex>()
+    private val refreshScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val refreshJobs = ConcurrentHashMap<String, Job>()
     private val generations = ConcurrentHashMap<String, AtomicLong>()
 
     suspend fun getJson(
@@ -37,6 +45,7 @@ internal object ZyoraDataCache {
         key: String,
         maxAgeMs: Long,
         forceRefresh: Boolean = false,
+        staleWhileRevalidate: Boolean = false,
         fetch: suspend () -> JSONObject?
     ): JSONObject? {
         if (key.isBlank()) return null
@@ -60,6 +69,30 @@ internal object ZyoraDataCache {
 
         val age = cached?.let { now - it.savedAt } ?: Long.MAX_VALUE
         if (!forceRefresh && cached != null && age in 0..maxAgeMs) {
+            return runCatching { JSONObject(cached!!.payload) }.getOrNull()
+        }
+
+        // Show an existing snapshot immediately even after its freshness window.
+        // Refresh once in the background; never make a screen wait on Render just
+        // because a local snapshot is a few seconds old.
+        if (!forceRefresh && staleWhileRevalidate && cached != null && age > maxAgeMs) {
+            val refreshJob = refreshJobs.computeIfAbsent(key) {
+                refreshScope.launch(start = CoroutineStart.LAZY) {
+                    try {
+                        getJson(
+                            context = context.applicationContext,
+                            key = key,
+                            maxAgeMs = maxAgeMs,
+                            forceRefresh = true,
+                            staleWhileRevalidate = false,
+                            fetch = fetch
+                        )
+                    } finally {
+                        refreshJobs.remove(key)
+                    }
+                }
+            }
+            refreshJob.start()
             return runCatching { JSONObject(cached!!.payload) }.getOrNull()
         }
 
