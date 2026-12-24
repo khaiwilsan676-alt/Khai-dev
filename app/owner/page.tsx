@@ -599,9 +599,8 @@ export default function StaffPanel() {
                 hasWarmUsers = true;
               }
             }
-            // Keep the last successful users snapshot permanently; do not
-            // expire it on a timer or force a full reload on panel reopen.
-            if (hasWarmUsers) return;
+            // Render the warm snapshot immediately, then refresh from the canonical
+            // server in the background so newly-created users and room ownership appear.
           } catch (cacheReadError) {
             console.warn('Owner users session cache could not be restored:', cacheReadError);
           }
