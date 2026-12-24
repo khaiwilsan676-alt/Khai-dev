@@ -276,9 +276,42 @@ export default function ManageRooms({ ownerSessionToken, initialOwnerIds, embedd
             raw: room
           };
         });
-        persistRoomsCache({ rooms: mapped, expiresAt: Date.now() + ROOM_CACHE_TTL });
-        if (active) {
-          setRooms(mapped);
+        const previousRooms = roomsCache?.rooms || [];
+        const incomingById = new Map(mapped.map((room) => [String(room.roomId), room]));
+        const previousById = new Map(previousRooms.map((room) => [String(room.roomId), room]));
+        let roomsChanged = false;
+        const reconciled = previousRooms.map((existing) => {
+          const incoming = incomingById.get(String(existing.roomId));
+          if (!incoming) return existing;
+          if (JSON.stringify(existing) === JSON.stringify(incoming)) return existing;
+          roomsChanged = true;
+          return incoming;
+        });
+        const seenRoomIds = new Set(previousRooms.map((room) => String(room.roomId)));
+        for (const incoming of mapped) {
+          const id = String(incoming.roomId);
+          if (!seenRoomIds.has(id)) {
+            reconciled.push(incoming);
+            seenRoomIds.add(id);
+            roomsChanged = true;
+          }
+        }
+        // Only remove missing rooms when the API supplied a complete,
+        // successful paginated snapshot. A partial response never deletes rows.
+        const snapshotComplete = Number.isFinite(expectedTotal) && rows.length >= expectedTotal;
+        const finalRooms = snapshotComplete
+          ? reconciled.filter((room) => {
+              if (incomingById.has(String(room.roomId))) return true;
+              roomsChanged = true;
+              return false;
+            })
+          : reconciled;
+        const nextCacheRooms = roomsChanged ? finalRooms : previousRooms;
+        if (roomsChanged || !roomsCache) {
+          persistRoomsCache({ rooms: nextCacheRooms, expiresAt: Date.now() + ROOM_CACHE_TTL });
+        }
+        if (active && roomsChanged) {
+          setRooms(nextCacheRooms);
           if (embedded && initialOwnerIds?.length) {
             const wanted = new Set(initialOwnerIds.map(value => String(value).trim()).filter(Boolean));
             const ownedRoom = mapped.find(room => wanted.has(room.ownerId) || [room.raw?.ownerUid, room.raw?.ownerId, room.raw?.ownerAccountId, room.raw?.createdBy, room.raw?.hostId, room.raw?.userId, room.roomId].some(value => value && wanted.has(String(value))));
