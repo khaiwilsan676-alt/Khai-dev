@@ -237,7 +237,7 @@ export default function ManageRooms({ ownerSessionToken, initialOwnerIds, embedd
         }
         let users: any[] = [];
         try {
-          const usersResponse = await fetch(apiUrl('/api/users'), { cache: 'no-store', headers: { Accept: 'application/json' } });
+          const usersResponse = await fetch(apiUrl('/api/owner/users'), { cache: 'no-store', headers: { Accept: 'application/json', Authorization: `Bearer ${ownerSessionToken}` } });
           if (usersResponse.ok) {
             const usersData = await usersResponse.json().catch(() => ({}));
             users = Array.isArray(usersData?.users) ? usersData.users : [];
