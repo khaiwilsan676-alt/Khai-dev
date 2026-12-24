@@ -86,20 +86,34 @@ object SocialFollowApi {
             if (!root.optBoolean("success", false)) error("Follow update was not accepted")
             val confirmed = root.optBoolean("isFollowing", root.optBoolean("following", follow))
             if (confirmed != follow) error("Server did not confirm the requested follow state")
-            val snap=SocialFollowSnapshot(
-                root.optInt("followers"),
-                root.optInt("followingCount"),
-                root.optInt("friends"),
-                root.optBoolean("isFollowing",root.optBoolean("following",follow))
+            val confirmedFollowing = root.optBoolean("isFollowing", root.optBoolean("following", follow))
+            val previousTarget = cachedSnapshot(context, targetId)
+            val targetSnapshot = SocialFollowSnapshot(
+                followers = root.optInt("followers"),
+                followingCount = previousTarget?.followingCount ?: 0,
+                friends = root.optInt("targetFriends", previousTarget?.friends ?: 0),
+                isFollowing = confirmedFollowing
             )
-            saveSnapshot(context,targetId,snap)
-            // A successful follow changes two independent lists. Expire both
-            // immediately so returning to Me/Fans/Following cannot show stale rows.
-            invalidateList(context, userId, "following")
-            invalidateList(context, targetId, "fans")
-            invalidateList(context, userId, "friends")
-            invalidateList(context, targetId, "friends")
-            snap
+            saveSnapshot(context, targetId, targetSnapshot)
+            val previousViewer = cachedSnapshot(context, userId)
+            cacheSnapshot(context, userId, SocialFollowSnapshot(
+                followers = previousViewer?.followers ?: 0,
+                followingCount = root.optInt("followingCount"),
+                friends = root.optInt("friends"),
+                isFollowing = previousViewer?.isFollowing ?: false
+            ))
+            // Apply the committed relationship to all affected local lists now.
+            // Socket events update other devices; the HTTP response updates this one.
+            applyFollowEvent(context, userId, "following", root)
+            applyFollowEvent(context, targetId, "fans", root)
+            applyFollowEvent(context, userId, "friends", root)
+            applyFollowEvent(context, targetId, "friends", root)
+            SocialFollowSnapshot(
+                followers = targetSnapshot.followers,
+                followingCount = root.optInt("followingCount"),
+                friends = root.optInt("friends"),
+                isFollowing = confirmedFollowing
+            )
         }.getOrNull()
     }
     fun applyFollowEvent(context:Context, userId:String, type:String, event:JSONObject):List<SocialFollowUser>? {
