@@ -1653,32 +1653,6 @@ fun RoomPage(
                 }
             }
         }
-        val walletBalanceListener = Emitter.Listener { args ->
-            val payload = args.firstOrNull() as? JSONObject ?: return@Listener
-            val eventUserId = payload.optString("userId")
-            val ownWalletIds = setOf(canonicalWalletUserId, accountId, currentUser.uid, currentUser.id)
-                .filter { it.isNotBlank() }.toSet()
-            // Gift transfers may identify the sender by permanent account ID,
-            // while the initial wallet read uses Firebase UID. Accept both aliases.
-            if (eventUserId in ownWalletIds) {
-                val updated = payload.optLong("balance", -1L)
-                val eventAt = payload.optLong("updatedAt", System.currentTimeMillis())
-                val transactionId = payload.optString("transactionId")
-                if (transactionId.isNotBlank()) NativeWalletPending.acknowledge(appContext, canonicalWalletUserId, transactionId)
-                val visibleBalance = (updated + NativeWalletPending.delta(appContext, canonicalWalletUserId)).coerceAtLeast(0L)
-                if (updated >= 0L && eventAt >= roomWalletEventAt) {
-                    roomWalletEventGeneration.incrementAndGet()
-                    mainHandler.post {
-                        if (eventAt >= roomWalletEventAt) {
-                            roomWalletEventAt = eventAt
-                            roomWalletBalance = visibleBalance
-                            appContext.getSharedPreferences("zyora_wallet_cache", android.content.Context.MODE_PRIVATE).edit()
-                                .putLong("balance_$canonicalWalletUserId", visibleBalance).apply()
-                        }
-                    }
-                }
-            }
-        }
         val luckyBagTransactionListener = Emitter.Listener { args ->
             val payload = args.firstOrNull() as? JSONObject ?: return@Listener
             val transactionUserId = payload.optString("userId")
@@ -2308,7 +2282,6 @@ fun RoomPage(
         roomSocket.on("lucky_bag_banner",luckyBagBannerListener)
         roomSocket.on("lucky_bag_transaction",luckyBagTransactionListener)
         roomSocket.on("lucky_bag_claim_reserved", luckyBagClaimReservedListener)
-        roomSocket.on("wallet_balance_updated",walletBalanceListener)
         roomSocket.on(Socket.EVENT_CONNECT,connectListener)
         if (roomSocket.connected()) {
             // The retained socket is already a room member. Only refresh snapshots;
@@ -2365,7 +2338,6 @@ fun RoomPage(
             roomSocket.off("lucky_bag_banner",luckyBagBannerListener)
             roomSocket.off("lucky_bag_transaction",luckyBagTransactionListener)
             roomSocket.off("lucky_bag_claim_reserved", luckyBagClaimReservedListener)
-            roomSocket.off("wallet_balance_updated",walletBalanceListener)
             roomSocket.off(Socket.EVENT_CONNECT,connectListener)
             roomSocket.disconnect()
             roomSocket.close()
