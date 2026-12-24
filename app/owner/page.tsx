@@ -1054,8 +1054,16 @@ export default function StaffPanel() {
       const name = String(userData.name || userData.displayName || 'User').toLowerCase();
       const username = String(userData.username || userData.userName || '').toLowerCase();
       const email = String(userData.email || userData.gmail || userData.emailAddress || '').toLowerCase();
-      const publicId = String(userData.hurryId || userData.accountId || userData.accountNumber || userData.displayUserNumber || userData.id || '').toLowerCase();
-      const matchesSearch = !q || name.includes(q) || username.includes(q) || email.includes(q) || publicId.includes(q);
+      // Search every stable identity, not only the displayed public ID.
+      // Firebase UID / appLongId searches previously returned a false empty list.
+      const searchableIds = [
+        userData.hurryId, userData.accountId, userData.accountNumber,
+        userData.displayAccountNumber, userData.displayUserNumber,
+        userData.publicUserId, userData.zyoraId, userData.id, userData._id,
+        userData.uid, userData.firebaseUid, userData.firebaseUID,
+        userData.appLongId, userData.longId, userData.longID
+      ].filter(Boolean).join(' ').toLowerCase();
+      const matchesSearch = !q || name.includes(q) || username.includes(q) || email.includes(q) || searchableIds.includes(q);
       const role = String(userData.role || 'NORMAL').toUpperCase();
       const matchesRole = selectedRoleFilter === 'All Roles' || role === selectedRoleFilter.toUpperCase();
       const isBanned = Boolean(
