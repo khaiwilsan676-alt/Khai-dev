@@ -439,7 +439,7 @@ fun MeScreen(onOpen: (String) -> Unit = {}, onPublicProfile: (RoomProfileUser) -
         add(MeMenu("Medal", "IMG_20260915_225426.png"))
         add(MeMenu("Level", "IMG_20260915_225404.png"))
         add(MeMenu("Family", "IMG_20260915_225349.png"))
-        add(MeMenu("Store", "IMG_20260915_225536.png"))
+        add(MeMenu("Store", "IMG_20260915_225447.png"))
         add(MeMenu("Bag", "IMG_20260915_225506.png"))
         // Seller Center is shown only when the Owner Panel activates this account.
         if (sellerCenterActive) add(MeMenu("Seller Center", "IMG_20260915_225536.png"))
