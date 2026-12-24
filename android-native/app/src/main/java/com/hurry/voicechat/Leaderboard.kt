@@ -872,23 +872,20 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
     }
 
     LaunchedEffect(tab, period, liveRefreshSignal) {
-        // Fetch once on entry/selection, then refresh only when the backend
-        // broadcasts a confirmed leaderboard change over Socket.IO.
+        // Use the canonical MongoDB/Redis-backed leaderboard API for all tabs.
+        // The Charm tab needs received-gift rows that may be absent from XML.
         val requestedKey = "$tab|$period"
         val latest = runCatching {
+            loadZyoraLeaderboard(tab, period)
+        }.recoverCatching {
             loadZyoraLeaderboardFromXml(tab, period)
+                ?: throw java.io.IOException("Leaderboard snapshot unavailable", it)
         }.getOrNull()
         if (latest != null) {
-            // Snapshot refreshes are additive/reconciliatory, not a reason to
-            // rebuild the leaderboard UI. Keep the existing rows and image cells
-            // alive unless the authoritative rows or period end actually changed.
             val previous = leaderboardCache[requestedKey]
             if (previous != latest) {
                 leaderboardCache = leaderboardCache + (requestedKey to latest)
             }
-        } else if (requestedKey !in leaderboardCache) {
-            // Do not publish a fake empty snapshot on a transient mirror failure.
-            // Keep the loading state only for the first successful snapshot.
         }
     }
     // The XML snapshot arrives over raw WebSocket and refreshes from Redis
