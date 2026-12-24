@@ -388,7 +388,7 @@ private fun WalletNativePage(onBack: () -> Unit, initialTab: Int, onChat: (Strin
     var diamonds by remember(walletUserId) {
         mutableStateOf(walletCachePrefs.getLong("diamonds_$walletUserId", walletCachePrefs.getLong("diamonds_$walletAccountId", 0L)).coerceAtLeast(0L))
     }
-    // In-flight HTTP snapshots must never replace a newer Socket.IO wallet event.
+    // In-flight HTTP snapshots must never replace a newer local cache update.
     var walletEventGeneration by remember(walletUserId) { mutableIntStateOf(0) }
     // Cross-screen in-process sync: games/room write this shared cache directly;
     // observe it here without opening a wallet socket or making another HTTP call.
