@@ -478,7 +478,7 @@ private suspend fun loadZyoraOwnRoomFromXml(userIds: Set<String>, userName: Stri
 }
 
 private suspend fun loadZyoraLeaderboardFromXml(tab: String, period: String): ZyoraLeaderboardData? {
-    val root = ZyoraXmlMirror.fetch() ?: return null
+    val root = ZyoraXmlMirror.fetchLive() ?: return null
     val board = root.optJSONObject("leaderboard") ?: return null
     val roomRows = board.optJSONObject("roomGiftContributions")?.optJSONArray("records") ?: JSONArray()
     val chatRows = board.optJSONObject("chatGiftContributions")?.optJSONArray("records") ?: JSONArray()
