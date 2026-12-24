@@ -4,7 +4,6 @@ import React, { useState, useEffect } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { auth } from '@/src/lib/firebase';
 import { onAuthStateChanged } from 'firebase/auth';
-import { socket } from '@/src/lib/socket';
 import {
   ROOM_API_BASE,
   ownerUserImageValue,
@@ -734,77 +733,25 @@ export default function StaffPanel() {
   useEffect(() => {
     if (!isLoggedIn || !ownerSessionToken) return;
     let isMounted = true;
-    const logoutExpiredOwner = () => {
-      localStorage.removeItem('zyora_owner_panel_session_v2');
-      setOwnerSessionToken('');
-      setIsLoggedIn(false);
-    };
-    const mergePrivateMessages = (incoming: any[]) => {
-      if (!isMounted || !Array.isArray(incoming) || !incoming.length) return;
-      setPrivateMessages((current) => {
-        const byId = new Map<string, any>();
-        [...current, ...incoming].forEach((message) => {
-          if (!message) return;
-          const id = String(message.id || `${message.senderId || ''}_${message.timestamp || 0}`);
-          byId.set(id, { ...message, id });
-        });
-        return Array.from(byId.values()).sort((a, b) => Number(a.timestamp || 0) - Number(b.timestamp || 0));
-      });
-      void saveOwnerPrivateMessagesToIndexedDB(incoming).catch((error) =>
-        console.error('Owner private chat IndexedDB save failed:', error)
-      );
-    };
     const loadPrivateMessages = async () => {
       try {
-        setLoadingPrivateMessages(true);
-        const saved = await loadOwnerPrivateMessagesFromIndexedDB();
-        if (isMounted && saved.length) {
-          setPrivateMessages(saved.sort((a, b) => Number(a.timestamp || 0) - Number(b.timestamp || 0)));
-        }
+        const cached = await loadOwnerPrivateMessagesFromIndexedDB();
+        if (!isMounted || !Array.isArray(cached)) return;
+        setPrivateMessages((current) => {
+          const byId = new Map<string, any>();
+          [...current, ...cached].forEach((message) => {
+            if (!message) return;
+            const id = String(message.id || `${message.senderId || ''}_${message.timestamp || 0}`);
+            byId.set(id, { ...message, id });
+          });
+          return Array.from(byId.values()).sort((a, b) => Number(a.timestamp || 0) - Number(b.timestamp || 0));
+        });
       } catch (error) {
-        console.error('Owner private chat IndexedDB load failed:', error);
-      } finally {
-        if (isMounted) setLoadingPrivateMessages(false);
+        console.error('Owner private-message cache load failed:', error);
       }
     };
-    const handlePrivateMessage = (message: any) => {
-      if (!isMounted || !message) return;
-      mergePrivateMessages([message]);
-    };
-    const handlePrivateMessageHistory = (data: any) => {
-      if (!isMounted) return;
-      if (data?.error === 'owner_access_required') {
-        logoutExpiredOwner();
-        return;
-      }
-      if (Array.isArray(data?.messages)) mergePrivateMessages(data.messages);
-    };
-    const requestPrivateMessageHistory = () => {
-      socket.emit('owner_panel_authenticate', { token: ownerSessionToken }, (result: any) => {
-        if (!isMounted) return;
-        if (!result?.ok) {
-          logoutExpiredOwner();
-          return;
-        }
-        // Private-message history is restored from the shared snapshot;
-        // this event only replayed a volatile server-memory buffer.
-      });
-    };
-    const handleSocketConnect = () => requestPrivateMessageHistory();
-
-    socket.on('private_message_monitor', handlePrivateMessage);
-    socket.on('owner_private_message_history_response', handlePrivateMessageHistory);
-    socket.on('connect', handleSocketConnect);
     void loadPrivateMessages();
-    if (socket.connected) requestPrivateMessageHistory();
-    if (!socket.connected) socket.connect();
-
-    return () => {
-      isMounted = false;
-      socket.off('private_message_monitor', handlePrivateMessage);
-      socket.off('owner_private_message_history_response', handlePrivateMessageHistory);
-      socket.off('connect', handleSocketConnect);
-    };
+    return () => { isMounted = false; };
   }, [isLoggedIn, ownerSessionToken]);
 
   useEffect(() => {
@@ -1242,15 +1189,7 @@ export default function StaffPanel() {
 
     loadRealUsers();
 
-    const handleOwnerUsersChanged = () => {
-      if (isMounted) void loadRealUsers();
-    };
-    // Gift transfers publish this event after MongoDB commits; refresh owner gift/profile totals immediately.
-    const handleProfileGiftsUpdated = () => {
-      if (isMounted) void loadRealUsers();
-    };
-    socket.on('owner_users_changed', handleOwnerUsersChanged);
-    socket.on('profile_gifts_updated', handleProfileGiftsUpdated);
+    // Owner users are read from the MongoDB REST endpoint; no Socket.IO subscription.
 
     const unsubscribe = onAuthStateChanged(auth, (authUser) => {
       if (authUser?.email) {
@@ -1267,8 +1206,6 @@ export default function StaffPanel() {
 
     return () => {
       isMounted = false;
-      socket.off('owner_users_changed', handleOwnerUsersChanged);
-      socket.off('profile_gifts_updated', handleProfileGiftsUpdated);
       unsubscribe();
     };
   }, [ownerSessionToken]);
