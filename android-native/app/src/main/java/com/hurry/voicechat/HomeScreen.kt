@@ -769,7 +769,6 @@ fun HomeScreen(
     LaunchedEffect(rooms, selectedCountry, NativeRoomMemoryCache.liveRoomCounts) {
         filteredRoomsPrepared = false
         val sourceRooms = rooms.orEmpty()
-        val liveCounts = NativeRoomMemoryCache.liveRoomCounts
         val country = selectedCountry
         val preparedRooms = withContext(Dispatchers.Default) {
             // The catalogue contains every durable room, whether currently active or inactive.
