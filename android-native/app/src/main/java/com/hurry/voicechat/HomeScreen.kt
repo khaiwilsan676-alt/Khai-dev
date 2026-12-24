@@ -691,7 +691,8 @@ fun HomeScreen(
                             val response = ZyoraDataCache.getJson(
                                 context = context,
                                 key = "home-leaderboard:$category:daily",
-                                maxAgeMs = 0L
+                                // Keep the persisted snapshot across app restarts; refresh at most once per minute.
+                                maxAgeMs = 60_000L
                             ) {
                                 val connection = (java.net.URL("https://zyora-group-voice-chat.onrender.com/api/leaderboard?tab=$category&period=daily").openConnection() as java.net.HttpURLConnection).apply {
                                     connectTimeout = 8_000

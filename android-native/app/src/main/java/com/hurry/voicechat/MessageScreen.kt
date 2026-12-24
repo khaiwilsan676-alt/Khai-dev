@@ -696,6 +696,17 @@ fun MessageScreen(onChat: (String, String, String) -> Unit, embeddedSheet: Boole
             reconnectionAttempts = Int.MAX_VALUE
         })
         inboxPresenceSocket = presenceSocket
+        // Prevent the initial connect callback and conversation hydration from
+        // requesting the same peer twice on this socket.
+        val requestedPresencePeers = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+        fun requestPeerStatus(peerId: String) {
+            if (peerId.isBlank() || peerId.startsWith("hurry_") || !requestedPresencePeers.add(peerId)) return
+            presenceSocket.emit("check_presence", peerId)
+            presenceSocket.emit(
+                "user_room_status_request",
+                JSONObject().put("userId", peerId).put("accountId", peerId)
+            )
+        }
         val mainHandler = Handler(Looper.getMainLooper())
         fun applyRoomStatus(payload: JSONObject?) {
             if (payload == null) return
@@ -748,10 +759,8 @@ fun MessageScreen(onChat: (String, String, String) -> Unit, embeddedSheet: Boole
         presenceSocket.on("user_online", onlineListener)
         presenceSocket.on("user_offline", offlineListener)
         presenceSocket.on(Socket.EVENT_CONNECT) {
-            chats.filter { it.uid.isNotBlank() && !it.uid.startsWith("hurry_") }.forEach { chat ->
-                presenceSocket.emit("check_presence", chat.uid)
-                presenceSocket.emit("user_room_status_request", JSONObject().put("userId", chat.uid).put("accountId", chat.uid))
-            }
+            requestedPresencePeers.clear()
+            chats.asSequence().map { it.uid }.distinct().forEach(::requestPeerStatus)
         }
         presenceSocket.connect()
         onDispose {
@@ -771,17 +780,7 @@ fun MessageScreen(onChat: (String, String, String) -> Unit, embeddedSheet: Boole
     LaunchedEffect(chats.map { it.uid }) {
         val activeSocket = inboxPresenceSocket
         if (activeSocket?.connected() == true) {
-            chats.asSequence()
-                .map { it.uid }
-                .filter { it.isNotBlank() && !it.startsWith("hurry_") }
-                .distinct()
-                .forEach { peerId ->
-                    activeSocket.emit("check_presence", peerId)
-                    activeSocket.emit(
-                        "user_room_status_request",
-                        JSONObject().put("userId", peerId).put("accountId", peerId)
-                    )
-                }
+            chats.asSequence().map { it.uid }.distinct().forEach(::requestPeerStatus)
         }
     }
 
@@ -845,47 +844,8 @@ fun MessageScreen(onChat: (String, String, String) -> Unit, embeddedSheet: Boole
         }
     }
 
-    DisposableEffect(currentUserId) {
-        if (currentUserId.isBlank()) return@DisposableEffect onDispose { }
-        val inboxSocket = IO.socket(SocketIOConfig.BASE_URL, IO.Options().apply {
-            transports = arrayOf("websocket")
-            reconnection = true
-            reconnectionAttempts = Int.MAX_VALUE
-        })
-        val incomingPreview = Emitter.Listener { args ->
-            val payload = args.firstOrNull() as? JSONObject ?: return@Listener
-            val ids = setOf(currentUserId, currentAuthUid)
-            if (payload.optString("receiverId") !in ids && payload.optString("receiverAccountId") !in ids) return@Listener
-            val peerId = payload.optString("senderAccountId").ifBlank { payload.optString("senderId") }
-            if (peerId.isBlank()) return@Listener
-            val preview = when (payload.optString("type")) {
-                "voice" -> "🎤 Voice message"
-                "image" -> "📷 Image"
-                "room_invitation" -> "Room invitation"
-                "family_invite" -> "Family invitation"
-                else -> payload.optString("text")
-            }
-            android.os.Handler(Looper.getMainLooper()).post {
-                updateConversationPreview(
-                    peerId,
-                    payload.optString("senderName", "User"),
-                    payload.optString("senderPhoto", ""),
-                    preview,
-                    payload.optLong("timestamp", System.currentTimeMillis())
-                )
-            }
-        }
-        inboxSocket.on("private_message", incomingPreview)
-        inboxSocket.on(Socket.EVENT_CONNECT) {
-            inboxSocket.emit("register", JSONObject().put("userId", currentAuthUid).put("accountId", currentUserId).put("deviceName", "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}").put("deviceId", context.getSharedPreferences("hurry_auth", android.content.Context.MODE_PRIVATE).getString("deviceId", "").orEmpty()))
-        }
-        inboxSocket.connect()
-        onDispose {
-            inboxSocket.off("private_message", incomingPreview)
-            inboxSocket.disconnect()
-            inboxSocket.close()
-        }
-    }
+    // PrivateMessageInboxSync already persists messages and publishes inbox updates.
+
 
     Column(Modifier.fillMaxSize().background(Color(0xFFF1F1F1))) {
         if (embeddedSheet) {

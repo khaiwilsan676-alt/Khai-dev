@@ -39,9 +39,9 @@ class ZyoraApplication : Application(), SingletonImageLoader.Factory {
         val lowRamDevice = activityManager?.isLowRamDevice == true
         val memoryCacheFraction = if (lowRamDevice) 0.10 else 0.16
         val diskCacheBytes = if (lowRamDevice) {
-            96L * 1024L * 1024L
+            128L * 1024L * 1024L
         } else {
-            192L * 1024L * 1024L
+            384L * 1024L * 1024L
         }
 
         return ImageLoader.Builder(context)
@@ -68,7 +68,7 @@ class ZyoraApplication : Application(), SingletonImageLoader.Factory {
             }
             .diskCache {
                 DiskCache.Builder()
-                    .directory(cacheDir.resolve("zyora_image_cache").absolutePath.toPath())
+                    .directory(filesDir.resolve("zyora_image_cache").absolutePath.toPath())
                     .maxSizeBytes(diskCacheBytes)
                     .build()
             }
