@@ -363,7 +363,6 @@ fun Fourgride(
     }
     
     topTools.add(TopToolType.SPEAKER)
-    topTools.add(TopToolType.STORE)
     topTools.add(TopToolType.MY_ITEM)
 
     // Logic for Play Tools arrangement strictly in 4-column layout
@@ -420,7 +419,6 @@ fun Fourgride(
                                         }
                                     }
                                 }
-                                TopToolType.STORE -> ToolCell(cellModifier, "Store", base + "IMG_20261028_234208.png", onClick = { onOpenStore?.invoke("store") })
                                 TopToolType.MY_ITEM -> ToolCell(cellModifier, "My-Iteam", base + "IMG_20261028_182358.png", onClick = { onOpenStore?.invoke("bag") })
                             }
                         }
