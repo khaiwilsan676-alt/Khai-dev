@@ -322,7 +322,7 @@ fun HomeScreen(
     // Live active-room counts are Room presence data. Receive them on the
     // existing Room Socket.IO event channel; do not keep an HTTP/SSE stream open.
     DisposableEffect(mine, checkInUserId, selectedTab) {
-        if (mine || checkInUserId.isBlank() || selectedTab != HurryTab.HOME) {
+        if (checkInUserId.isBlank() || selectedTab != HurryTab.HOME) {
             onDispose { }
         } else {
             val options = IO.Options().apply {
