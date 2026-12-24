@@ -3,6 +3,7 @@
 import { Search } from 'lucide-react';
 
 type ManageUsersProps = {
+  ownerSessionToken: string;
   users: any[];
   selectedManageUser: any | null;
   setSelectedManageUser: (user: any | null) => void;
@@ -23,7 +24,7 @@ type ManageUsersProps = {
 };
 
 export default function ManageUsers({
-  users, selectedManageUser, setSelectedManageUser, loadingUsers,
+  ownerSessionToken, users, selectedManageUser, setSelectedManageUser, loadingUsers,
   searchQuery, handleSearchQueryChange, selectedUserStatusFilter,
   setSelectedUserStatusFilter, selectedRoleFilter, setSelectedRoleFilter,
   setUsersPage, usersPage, usersPageSize, usersPageCount,
@@ -241,12 +242,35 @@ export default function ManageUsers({
                 </div>
               </section>
 
-              {(["VIP History", "Wallet Activity", "Gift Activity"] as const).map((heading) => (
+              {(["VIP History", "Wallet Activity"] as const).map((heading) => (
                 <section key={heading} className="rounded-md border border-slate-200 bg-white p-4 shadow-sm">
                   <h3 className="mb-3 text-sm font-semibold text-slate-800">{heading}</h3>
                   <p className="py-2 text-[11px] text-slate-400">No records loaded.</p>
                 </section>
               ))}
+              <section className="rounded-md border border-slate-200 bg-white p-4 shadow-sm">
+                <h3 className="mb-3 text-sm font-semibold text-slate-800">Gift Collection History</h3>
+                {giftHistoryLoading && giftHistory.length === 0 ? (
+                  <p className="py-2 text-[11px] text-slate-400">Loading saved gift history…</p>
+                ) : giftHistory.length ? (
+                  <div className="overflow-x-auto">
+                    <table className="w-full min-w-[620px] text-left text-xs">
+                      <thead><tr className="border-b text-slate-400"><th className="py-2 pr-3">Gift</th><th className="py-2 pr-3">Count</th><th className="py-2 pr-3">Diamonds</th><th className="py-2 pr-3">Room</th><th className="py-2">Updated</th></tr></thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {giftHistory.map((item: any, index: number) => (
+                          <tr key={String(item.id || item._id || index)}>
+                            <td className="py-2 pr-3 font-medium text-slate-700">{item.giftName || item.name || 'Gift'}{item.giftImage ? <img src={item.giftImage} alt="" className="ml-2 inline-block h-7 w-7 rounded object-contain" /> : null}</td>
+                            <td className="py-2 pr-3 text-slate-600">{Number(item.count || 0).toLocaleString('en-IN')}</td>
+                            <td className="py-2 pr-3 text-slate-600">{Number(item.diamondAmount || item.amount || 0).toLocaleString('en-IN')}</td>
+                            <td className="py-2 pr-3 text-slate-600">{item.roomId || '—'}</td>
+                            <td className="py-2 text-slate-500">{item.updatedAt || item.timestamp ? new Date(Number(item.updatedAt || item.timestamp)).toLocaleString() : '—'}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : <p className="py-2 text-[11px] text-slate-400">No saved gift collection records.</p>}
+              </section>
             </div>
           </div>
         )}
