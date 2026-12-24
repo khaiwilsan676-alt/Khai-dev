@@ -190,8 +190,8 @@ private val hotGifts = listOf(
         video = "${GITHUB_PUBLIC_BASE_URL}alioss_29_2026031617445981861~2.mp4", videoStyle = "fade", sideFade = true),
     GiftPickerGift(2016, "Dragon Flame", 520000, "${GITHUB_PUBLIC_BASE_URL}IMG_20261126_131057.png",
         video = "${GITHUB_PUBLIC_BASE_URL}alioss_19_2026031609505116054~2.mp4", videoStyle = "fade", sideFade = true),
-    GiftPickerGift(2023, "Pizza", 1999, "https://raw.githubusercontent.com/khaiwilsan676-alt/khai_dev2/main/public/IMG_20261221_182526.png", avatarAnimation = true),
-    GiftPickerGift(2024, "ChocolateBar", 5000, "https://raw.githubusercontent.com/khaiwilsan676-alt/khai_dev2/main/public/IMG_20261221_182845.png", avatarAnimation = true),
+    GiftPickerGift(2023, "Pizza", 1999, "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/IMG_20261221_182526.png", avatarAnimation = true),
+    GiftPickerGift(2024, "ChocolateBar", 5000, "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/IMG_20261221_182845.png", avatarAnimation = true),
 )
 
 private val luxuryGifts = listOf(
@@ -206,9 +206,9 @@ private val luxuryGifts = listOf(
 )
 
 private val standardGifts = listOf(
-    GiftPickerGift(2116, "Donut", 299, "https://raw.githubusercontent.com/khaiwilsan676-alt/khai_dev2/main/public/IMG_20261221_182921.png", noMask = true),
-    GiftPickerGift(2117, "Candy", 100, "https://raw.githubusercontent.com/khaiwilsan676-alt/khai_dev2/main/public/IMG_20261221_182650.png", noMask = true),
-    GiftPickerGift(2118, "Chai", 499, "https://raw.githubusercontent.com/khaiwilsan676-alt/khai_dev2/main/public/IMG_20261221_182620.png", noMask = true),
+    GiftPickerGift(2116, "Donut", 299, "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/IMG_20261221_182921.png", noMask = true),
+    GiftPickerGift(2117, "Candy", 100, "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/IMG_20261221_182650.png", noMask = true),
+    GiftPickerGift(2118, "Chai", 499, "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/IMG_20261221_182620.png", noMask = true),
     GiftPickerGift(2104, "Banana", 1599, "${GITHUB_PUBLIC_BASE_URL}IMG_20261124_162922.png", noMask = true),
     GiftPickerGift(2101, "Apple", 999, "${GITHUB_PUBLIC_BASE_URL}IMG_20261124_162823.png", noMask = true),
     GiftPickerGift(2102, "Cherry", 1299, "${GITHUB_PUBLIC_BASE_URL}IMG_20261124_162846.png", noMask = true),
