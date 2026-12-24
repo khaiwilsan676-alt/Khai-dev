@@ -420,15 +420,19 @@ private fun LeaderboardRealAvatar(
     val source = model?.toString()?.trim().orEmpty()
     val valid = source.isNotBlank() && !source.equals("null", true) && !source.equals("undefined", true)
     if (!valid) {
-        LeaderboardAvatarLoading(modifier)
+        DefaultUserAvatarIcon(modifier)
         return
     }
     val painter = rememberAsyncImagePainter(model = model)
     val state by painter.state.collectAsState()
     if (state is AsyncImagePainter.State.Success) {
         Image(painter = painter, contentDescription = contentDescription, modifier = modifier, contentScale = contentScale)
+    } else if (state is AsyncImagePainter.State.Loading || state is AsyncImagePainter.State.Empty) {
+        Box(modifier, contentAlignment = Alignment.Center) {
+            Text("•••", color = Color(0xFF2196F3), fontSize = 18.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+        }
     } else {
-        LeaderboardAvatarLoading(modifier)
+        DefaultUserAvatarIcon(modifier)
     }
 }
 
@@ -1010,7 +1014,11 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
         // broadcasts a confirmed leaderboard change over Socket.IO.
         val requestedKey = "$tab|$period"
         val latest = runCatching {
-            loadZyoraLeaderboardFromXml(tab, period)
+            // Charm must use the canonical leaderboard endpoint because it
+            // includes legacy received_gifts rows as well as current room/chat
+            // ledgers. Those legacy receipts are not part of the XML mirror.
+            if (tab == "charm") loadZyoraLeaderboard(tab, period)
+            else loadZyoraLeaderboardFromXml(tab, period)
         }.getOrNull()
         if (latest != null) {
             // Snapshot refreshes are additive/reconciliatory, not a reason to
