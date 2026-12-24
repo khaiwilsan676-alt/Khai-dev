@@ -41,7 +41,7 @@ let rechargeRecordsCache: RechargeRow[] = [];
 function readRechargeCache(): RechargeRow[] {
   if (rechargeRecordsCache.length) return rechargeRecordsCache;
   try {
-    const raw = typeof window !== 'undefined' ? sessionStorage.getItem(RECHARGE_CACHE_KEY) : null;
+    const raw = typeof window !== 'undefined' ? localStorage.getItem(RECHARGE_CACHE_KEY) : null;
     const parsed = raw ? JSON.parse(raw) : [];
     if (Array.isArray(parsed)) rechargeRecordsCache = parsed;
   } catch { /* keep the in-memory snapshot */ }
@@ -51,7 +51,7 @@ function readRechargeCache(): RechargeRow[] {
 function saveRechargeCache(rows: RechargeRow[]) {
   rechargeRecordsCache = rows;
   try {
-    if (typeof window !== 'undefined') sessionStorage.setItem(RECHARGE_CACHE_KEY, JSON.stringify(rows));
+    if (typeof window !== 'undefined') localStorage.setItem(RECHARGE_CACHE_KEY, JSON.stringify(rows));
   } catch { /* storage can be unavailable or full; in-memory cache remains */ }
 }
 
