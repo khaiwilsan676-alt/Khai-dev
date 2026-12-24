@@ -137,7 +137,7 @@ private fun giftAssetUrl(path: String): String {
     if (value.startsWith("file:", true) || value.startsWith("content:", true)) return value
     val uri = runCatching { Uri.parse(value) }.getOrNull()
     val host = uri?.host.orEmpty().lowercase()
-    if (host == "raw.githubusercontent.com" && uri?.path.orEmpty().contains("/Khai-dev/main/public/")) return value
+    if (host == "raw.githubusercontent.com" && (uri?.path.orEmpty().contains("/Khai-dev/main/public/") || uri?.path.orEmpty().contains("/khai_dev2/main/public/"))) return value
     val assetPath = if (uri?.scheme == "http" || uri?.scheme == "https") uri.lastPathSegment.orEmpty() else value.trimStart('/')
     val filename = Uri.decode(assetPath).trim()
     if (filename.isBlank() || filename.contains('?') || filename.contains('#')) return ""
