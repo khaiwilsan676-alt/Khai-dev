@@ -1,6 +1,5 @@
 "use client";
 import React, { useEffect, useState } from "react";
-import { socket } from "@/src/lib/socket";
 import { API_URL } from "@/src/lib/api";
 
 export const ROOM_API_BASE = API_URL;
@@ -406,11 +405,18 @@ export const writeOwnerSharedStore = async (config: typeof OWNER_SHARED_DB_STORE
 };
 
 export const publishOwnerSharedRecord = (store: string, record: any) => {
-  if (!record || !socket.connected) return;
+  if (!record || typeof window === "undefined") return;
+  const token = window.localStorage.getItem("zyora_owner_panel_session_v2") || "";
+  if (!token) return;
   const updatedAt = Date.now();
-  socket.emit("owner_shared_records_upsert", {
-    records: [{ store, record: { ...record, updatedAt }, updatedAt }]
-  });
+  void fetch(`${ROOM_API_BASE}/api/owner/shared-records`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ records: [{ store, record: { ...record, updatedAt }, updatedAt }] }),
+    keepalive: true
+  }).then(response => {
+    if (!response.ok) console.error("Owner shared MongoDB save failed:", response.status);
+  }).catch(error => console.error("Owner shared MongoDB save failed:", error));
 };
 
 // TYPES & DATA
