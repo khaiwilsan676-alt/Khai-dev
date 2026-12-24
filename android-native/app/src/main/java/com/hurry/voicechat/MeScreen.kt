@@ -339,7 +339,7 @@ fun MeScreen(onOpen: (String) -> Unit = {}, onPublicProfile: (RoomProfileUser) -
                     val remoteRows = runCatching {
                         val url = URL("https://zyora-group-voice-chat.onrender.com/api/profile-visitors?userId=" +
                             java.net.URLEncoder.encode(visitorUserId, "UTF-8") + "&type=" + type)
-                        val connection = (url.openConnection() as HttpURLConnection).apply {
+                        val connection = (ZyoraHttpGateway.openConnection(url) as HttpURLConnection).apply {
                             connectTimeout = 7000; readTimeout = 8000; requestMethod = "GET"
                             setRequestProperty("Cache-Control", "no-cache")
                         }
