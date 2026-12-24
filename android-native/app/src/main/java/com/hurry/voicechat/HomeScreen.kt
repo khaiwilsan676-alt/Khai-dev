@@ -292,10 +292,11 @@ fun HomeScreen(
     // confirmed snapshot visible on transient failures; never clear it on timeout.
     LaunchedEffect(mine, checkInUserId, selectedTab) {
         if (mine || checkInUserId.isBlank() || selectedTab != HurryTab.HOME) return@LaunchedEffect
+        var lastPresenceVersion = ""
         while (kotlinx.coroutines.currentCoroutineContext().isActive) {
             val freshCounts = withContext(Dispatchers.IO) {
                 runCatching {
-                    val connection = (java.net.URL("${SocketIOConfig.BASE_URL}/api/rooms/active").openConnection() as java.net.HttpURLConnection).apply {
+                    val connection = (java.net.URL("${SocketIOConfig.BASE_URL}/api/rooms/active?version=$lastPresenceVersion").openConnection() as java.net.HttpURLConnection).apply {
                         requestMethod = "GET"
                         connectTimeout = 5_000
                         readTimeout = 7_000
@@ -306,6 +307,8 @@ fun HomeScreen(
                     try {
                         if (connection.responseCode !in 200..299) throw java.io.IOException("Active room presence request failed")
                         val payload = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+                        lastPresenceVersion = payload.optString("version", lastPresenceVersion)
+                        if (!payload.optBoolean("changed", true)) return@runCatching null
                         val rows = payload.optJSONArray("rooms") ?: org.json.JSONArray()
                         buildMap {
                             for (index in 0 until rows.length()) {
