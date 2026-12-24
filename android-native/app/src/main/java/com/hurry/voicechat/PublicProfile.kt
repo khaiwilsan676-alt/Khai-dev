@@ -1225,15 +1225,14 @@ fun PublicProfileScreen(
         }
     }
 
-    // Fetch gifts once on first composition, then only on a matching gift event.
-    // Query all stable Mongo user aliases: accountId-only lookup can miss older
-    // gift-history rows that were recorded against Firebase uid/id.
-    // Load the full gift snapshot only when this profile has no local snapshot.
-    // Reopens paint cached images/counts immediately; realtime gift events patch deltas.
+    // Paint the saved gift snapshot immediately, then revalidate from MongoDB
+    // whenever this profile is opened. A transient/alias-mismatched empty response
+    // must never erase already-confirmed gifts; only a non-empty authoritative
+    // snapshot replaces the cached list. Explicit socket deltas update counts live.
     LaunchedEffect(targetPresenceIds) {
-        if (publicProfileGiftPrefs.contains("gifts:$giftCacheKey")) return@LaunchedEffect
+        if (targetPresenceIds.isEmpty()) return@LaunchedEffect
         val latestGifts = loadAuthoritativePublicProfileGifts(profileRequestTarget, SocketIOConfig.BASE_URL)
-        if (latestGifts != null && latestGifts != receivedGifts) {
+        if (!latestGifts.isNullOrEmpty() && latestGifts != receivedGifts) {
             receivedGifts = latestGifts
             persistPublicProfileGifts(latestGifts)
         }
