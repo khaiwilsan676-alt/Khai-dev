@@ -337,17 +337,47 @@ export default function ManageRooms({ ownerSessionToken, initialOwnerIds, embedd
       return roomsLoadPromise;
     };
     if (!roomsSnapshotLoaded && !roomsCache) void loadRooms();
-    const refreshRoomsOnChange = () => {
-      roomsSnapshotLoaded = false;
-      void loadRooms();
+    const upsertRoomFromEvent = (payload: any) => {
+      const source = payload?.room;
+      if (!source || typeof source !== 'object') return;
+      const roomId = textValue(source.roomId, source.accountId, source.id);
+      if (!roomId) return;
+      const previous = roomsCache?.rooms || [];
+      const existing = previous.find((room) => [room.roomId, room.id].some((id) => String(id) === roomId));
+      const incoming: RoomRecord = {
+        id: textValue(source._id, source.id, source.accountId, roomId),
+        name: textValue(source.name, source.roomName, source['Room Name'], existing?.name) || 'Room',
+        dp: textValue(source.dp, source.image, source.roomDp, source['Room dp'], existing?.dp),
+        roomId,
+        ownerId: textValue(source.ownerUid, source.ownerId, source.ownerAccountId, existing?.ownerId) || '—',
+        ownerName: textValue(source.ownerName, source.roomOwnerName, source.owner?.name, existing?.ownerName) || '—',
+        ownerImage: textValue(source.ownerImage, source.owner?.image, source.owner?.avatar, existing?.ownerImage),
+        raw: { ...(existing?.raw || {}), ...source }
+      };
+      const next = existing
+        ? previous.map((room) => room.roomId === existing.roomId ? incoming : room)
+        : [...previous, incoming];
+      if (existing && JSON.stringify(existing) === JSON.stringify(incoming)) return;
+      persistRoomsCache({ rooms: next, expiresAt: Date.now() + ROOM_CACHE_TTL });
+      if (active) setRooms(next);
     };
-    socket.on('owner_rooms_changed', refreshRoomsOnChange);
-    socket.on('owner_users_changed', refreshRoomsOnChange);
+    const deleteRoomFromEvent = (payload: any) => {
+      const ids = new Set([payload?.roomId, ...(Array.isArray(payload?.aliases) ? payload.aliases : [])]
+        .filter(Boolean).map((value: any) => String(value)));
+      if (!ids.size) return;
+      const previous = roomsCache?.rooms || [];
+      const next = previous.filter((room) => !ids.has(String(room.roomId)) && !ids.has(String(room.id)));
+      if (next.length === previous.length) return;
+      persistRoomsCache({ rooms: next, expiresAt: Date.now() + ROOM_CACHE_TTL });
+      if (active) setRooms(next);
+    };
+    socket.on('room_catalogue_upsert', upsertRoomFromEvent);
+    socket.on('room_catalogue_delete', deleteRoomFromEvent);
     if (!socket.connected) socket.connect();
     return () => {
       active = false;
-      socket.off('owner_rooms_changed', refreshRoomsOnChange);
-      socket.off('owner_users_changed', refreshRoomsOnChange);
+      socket.off('room_catalogue_upsert', upsertRoomFromEvent);
+      socket.off('room_catalogue_delete', deleteRoomFromEvent);
     };
   }, [embedded, initialOwnerIds?.join('|'), ownerSessionToken]);
 
