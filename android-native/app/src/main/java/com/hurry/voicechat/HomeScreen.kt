@@ -65,6 +65,10 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import org.json.JSONObject
+import org.json.JSONArray
+import io.socket.client.IO
+import io.socket.client.Socket
+import io.socket.emitter.Emitter
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.awaitCancellation
 import androidx.room.*
@@ -288,56 +292,49 @@ fun HomeScreen(
         authPrefs.getString("accountId", null)?.takeIf { it.isNotBlank() }
             ?: authPrefs.getString("uid", "").orEmpty()
     }
-    // Push homepage active-room counts through SSE; no five-second polling requests.
-    LaunchedEffect(mine, checkInUserId, selectedTab) {
-        if (mine || checkInUserId.isBlank() || selectedTab != HurryTab.HOME) return@LaunchedEffect
-        while (kotlinx.coroutines.currentCoroutineContext().isActive) {
-            var connection: java.net.HttpURLConnection? = null
-            try {
-                withContext(Dispatchers.IO) {
-                    connection = (java.net.URL("${SocketIOConfig.BASE_URL}/api/rooms/active/stream").openConnection() as java.net.HttpURLConnection).apply {
-                        requestMethod = "GET"
-                        connectTimeout = 10_000
-                        readTimeout = 45_000
-                        useCaches = false
-                        setRequestProperty("Accept", "text/event-stream")
-                        setRequestProperty("Cache-Control", "no-cache")
-                    }
-                    val activeConnection = connection!!
-                    if (activeConnection.responseCode !in 200..299) throw java.io.IOException("Active room presence stream failed")
-                    activeConnection.inputStream.bufferedReader().use { reader ->
-                        var eventData = StringBuilder()
-                        while (kotlinx.coroutines.currentCoroutineContext().isActive) {
-                            val line = reader.readLine() ?: break
-                            if (line.startsWith("data:")) {
-                                eventData.append(line.removePrefix("data:").trim())
-                            } else if (line.isBlank() && eventData.isNotEmpty()) {
-                                runCatching {
-                                    val payload = JSONObject(eventData.toString())
-                                    val rows = payload.optJSONArray("rooms") ?: org.json.JSONArray()
-                                    val counts = buildMap<String, Int> {
-                                        for (index in 0 until rows.length()) {
-                                            val item = rows.optJSONObject(index) ?: continue
-                                            val id = item.optString("roomId").trim()
-                                            val count = item.optInt("activeUserCount", 0).coerceAtLeast(0)
-                                            if (id.isNotBlank() && count > 0) put(id, count)
-                                        }
-                                    }
-                                    NativeRoomMemoryCache.liveRoomCounts = counts
-                                }
-                                eventData = StringBuilder()
-                            }
+    // Live active-room counts are Room presence data. Receive them on the
+    // existing Room Socket.IO event channel; do not keep an HTTP/SSE stream open.
+    DisposableEffect(mine, checkInUserId, selectedTab) {
+        if (mine || checkInUserId.isBlank() || selectedTab != HurryTab.HOME) {
+            onDispose { }
+        } else {
+            val options = IO.Options().apply {
+                transports = arrayOf("websocket")
+                reconnection = true
+                reconnectionAttempts = Int.MAX_VALUE
+                reconnectionDelay = 1_000
+                reconnectionDelayMax = 5_000
+            }
+            val socket = runCatching { IO.socket(SocketIOConfig.BASE_URL, options) }.getOrNull()
+            if (socket == null) {
+                onDispose { }
+            } else {
+                val presenceListener = Emitter.Listener { args ->
+                    val payload = args.firstOrNull() as? JSONObject ?: return@Listener
+                    val rows = payload.optJSONArray("rooms") ?: JSONArray()
+                    val counts = buildMap<String, Int> {
+                        for (index in 0 until rows.length()) {
+                            val item = rows.optJSONObject(index) ?: continue
+                            val id = item.optString("roomId").trim()
+                            val count = item.optInt("activeUserCount", 0).coerceAtLeast(0)
+                            if (id.isNotBlank() && count > 0) put(id, count)
                         }
                     }
+                    NativeRoomMemoryCache.liveRoomCounts = counts
                 }
-            } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                // Reconnect only after a broken connection; never poll on a timer.
-            } finally {
-                connection?.disconnect()
+                val connectListener = Emitter.Listener {
+                    socket.emit("global_room_presence_request")
+                }
+                socket.on("global_room_presence", presenceListener)
+                socket.on(Socket.EVENT_CONNECT, connectListener)
+                socket.connect()
+                onDispose {
+                    socket.off("global_room_presence", presenceListener)
+                    socket.off(Socket.EVENT_CONNECT, connectListener)
+                    socket.disconnect()
+                    socket.close()
+                }
             }
-            kotlinx.coroutines.delay(3000L)
         }
     }
     var followingRooms by remember { mutableStateOf<List<HurryRoom>>(emptyList()) }
