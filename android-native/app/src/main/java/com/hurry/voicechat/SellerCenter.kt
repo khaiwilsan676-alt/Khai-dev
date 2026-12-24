@@ -152,45 +152,6 @@ fun SellerCenter(
     var detailsLoading by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
-    val walletSocket = remember(userId, accountId) {
-        runCatching {
-            IO.socket(SocketIOConfig.BASE_URL, IO.Options().apply {
-                transports = arrayOf("websocket"); reconnection = true
-                reconnectionAttempts = Int.MAX_VALUE; reconnectionDelay = 1000; reconnectionDelayMax = 5000
-            })
-        }.getOrNull()
-    }
-    DisposableEffect(walletSocket, userId, accountId) {
-        val registerWallet = {
-            if (userId.isNotBlank()) walletSocket?.emit(
-                "register", JSONObject().put("userId", userId).put("accountId", walletAccountKey)
-            )
-        }
-        val onConnect = Emitter.Listener { registerWallet() }
-        val onBalanceUpdated = Emitter.Listener { args ->
-            val payload = args.firstOrNull() as? JSONObject ?: return@Listener
-            val eventUserId = payload.optString("userId")
-            val updated = payload.optLong("balance", -1L)
-            if (eventUserId in setOf(userId, accountId) && updated >= 0L) {
-                scope.launch {
-                    balance = updated
-                    walletCachePrefs.edit().putLong("balance_$userId", updated)
-                        .putLong("last_sync_$userId", System.currentTimeMillis()).apply()
-                }
-            }
-        }
-        walletSocket?.on(Socket.EVENT_CONNECT, onConnect)
-        walletSocket?.on("seller_wallet_balance_updated", onBalanceUpdated)
-        walletSocket?.on("wallet_balance_updated", onBalanceUpdated)
-        if (walletSocket?.connected() == true) registerWallet() else walletSocket?.connect()
-        onDispose {
-            walletSocket?.off(Socket.EVENT_CONNECT, onConnect)
-            walletSocket?.off("seller_wallet_balance_updated", onBalanceUpdated)
-            walletSocket?.off("wallet_balance_updated", onBalanceUpdated)
-            walletSocket?.disconnect(); walletSocket?.close()
-        }
-    }
-
     LaunchedEffect(userId) {
         if (userId.isBlank()) return@LaunchedEffect
         runCatching {
