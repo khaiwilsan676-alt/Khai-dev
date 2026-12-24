@@ -550,8 +550,17 @@ private fun WalletNativePage(onBack: () -> Unit, initialTab: Int, onChat: (Strin
                 .apply()
         }
 
-        // Always refresh from the server-owned wallet whenever this page opens.
-        // A short cache throttle could keep a stale local zero visible after a credit.
+        // Reuse a recently synchronized snapshot on app/page reopen.
+        // Socket wallet events still update the cache immediately; pull-down refresh
+        // bypasses this short freshness window and asks the canonical server explicitly.
+        val lastSyncedAt = walletCachePrefs.getLong(
+            syncKey,
+            walletCachePrefs.getLong("last_sync_$walletAccountId", 0L)
+        )
+        val cacheFresh = lastSyncedAt > 0L &&
+            System.currentTimeMillis() - lastSyncedAt in 0..60_000L
+        if (manualRefreshGeneration == 0 && cacheFresh) return@LaunchedEffect
+
         // If a newer live wallet event arrives while this request is in flight,
         // discard this older snapshot instead of overwriting the confirmed balance.
         val refreshGeneration = walletEventGeneration
