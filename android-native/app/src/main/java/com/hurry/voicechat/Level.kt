@@ -595,10 +595,9 @@ fun Level(onBack: () -> Unit = {}) {
     LaunchedEffect(profileLookupId) {
         if (profileLookupId.isNotBlank()) {
             while (true) {
-                // Gift/level Socket.IO events refresh immediately. Keep this
-                // safety poll at 60s so an open Level page cannot create a
-                // continuous REST retry loop on a weak mobile connection.
-                delay(60_000L)
+                // Gift/level Socket.IO events refresh immediately. This is only
+                // a recovery check for a missed event, not the primary refresh path.
+                delay(300_000L)
                 levelRefreshSignal++
             }
         }
