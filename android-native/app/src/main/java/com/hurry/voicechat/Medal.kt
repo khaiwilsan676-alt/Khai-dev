@@ -262,33 +262,24 @@ fun MedalScreen(onBack: () -> Unit) {
         latest.onSuccess { serverMedalInventory = it }
         medalInventoryLoading = false
     }
-    // Keep the Medal page aligned with server-side removals and expiry while it stays open.
-    LaunchedEffect(medalUserId) {
-        if (medalUserId.isBlank()) return@LaunchedEffect
-        while (true) {
-            delay(30_000L)
-            val refreshed = withContext(Dispatchers.IO) {
-                runCatching {
-                    val encoded = URLEncoder.encode(medalUserId, "UTF-8")
-                    val connection = (URL("https://zyora-group-voice-chat.onrender.com/api/store/inventory/$encoded").openConnection() as HttpURLConnection).apply {
-                        connectTimeout = 10000
-                        readTimeout = 12000
-                        useCaches = false
-                        setRequestProperty("Cache-Control", "no-cache, no-store")
-                        setRequestProperty("Pragma", "no-cache")
-                    }
-                    try {
-                        val code = connection.responseCode
-                        val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-                        val response = JSONObject(stream.bufferedReader().use { it.readText() })
-                        check(code in 200..299) { response.optString("error", "Medal inventory unavailable") }
-                        response.optJSONArray("items") ?: JSONArray()
-                    } finally {
-                        connection.disconnect()
-                    }
-                }
-            }
-            refreshed.onSuccess { serverMedalInventory = it }
+    // Inventory changes arrive through the server's targeted Socket.IO event.
+    DisposableEffect(medalUserId) {
+        if (medalUserId.isBlank()) return@DisposableEffect onDispose { }
+        val socket = IO.socket("https://zyora-group-voice-chat.onrender.com")
+        val listener = Emitter.Listener { args ->
+            val payload = args.firstOrNull() as? JSONObject ?: return@Listener
+            val eventUserId = payload.optString("userId").trim()
+            if (eventUserId != medalUserId) return@Listener
+            // The event is an invalidation only; keep the visible snapshot until
+            // the Medal screen is reopened rather than issuing a polling GET.
+        }
+        socket.on("store_inventory_updated", listener)
+        socket.on("connect") { socket.emit("watch_store_inventory", JSONObject().put("userId", medalUserId)) }
+        socket.connect()
+        onDispose {
+            socket.off("store_inventory_updated", listener)
+            socket.disconnect()
+            socket.close()
         }
     }
     var activeTab by remember { mutableStateOf("event") }
