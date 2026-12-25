@@ -103,7 +103,7 @@ export default function MasterWalletTab({
       active = false;
       window.clearTimeout(timer);
     };
-  }, [masterWalletSearch, masterWalletSelectedUser]);
+  }, [masterWalletSearch, masterWalletSelectedUser, ownerSessionToken]);
 
   const creditedSellersCount = useMemo(
     () => new Set(masterWalletHistory.map((item) => item.userId)).size,
