@@ -353,23 +353,6 @@ private suspend fun recordTransaction(context: Context, userId: String, title: S
     NativeIndexDatabase(context).saveWalletTransaction(transactionId, userId, title, amount, dateStr, timestamp, type)
 }
 
-private suspend fun fetchCanonicalWallet(userId: String): JSONObject? = withContext(Dispatchers.IO) {
-    runCatching {
-        val idToken = SocketIOConfig.getFirebaseIdToken() ?: return@runCatching null
-        val encoded = URLEncoder.encode(userId, "UTF-8")
-        val connection = (ZyoraHttpGateway.openConnection("https://zyora-group-voice-chat.onrender.com/api/lucky-bag/wallet/$encoded") as HttpURLConnection).apply {
-            connectTimeout = 12000
-            readTimeout = 12000
-            setRequestProperty("Cache-Control", "no-cache, no-store")
-            setRequestProperty("Pragma", "no-cache")
-            setRequestProperty("Authorization", "Bearer $idToken")
-        }
-        try {
-            if (connection.responseCode !in 200..299) return@runCatching null
-            JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
-        } finally { connection.disconnect() }
-    }.getOrNull()
-}
 
 private suspend fun rechargeCanonicalWallet(userId: String, price: Int): JSONObject? = withContext(Dispatchers.IO) {
     runCatching {
