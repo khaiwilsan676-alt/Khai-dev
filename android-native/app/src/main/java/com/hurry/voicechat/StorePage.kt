@@ -1886,16 +1886,11 @@ fun StorePage(onBack: () -> Unit = {}, initialView: String = "store", userId: St
         if (sendItem != null && query.length >= 2) {
             delay(350)
             val found = withContext(Dispatchers.IO) { runCatching {
-                val encoded = java.net.URLEncoder.encode(query, "UTF-8")
-                val connection = (URL("https://zyora-group-voice-chat.onrender.com/api/users?search=" + encoded).openConnection() as HttpURLConnection).apply {
-                    requestMethod = "GET"; connectTimeout = 10000; readTimeout = 10000
-                    setRequestProperty("Cache-Control", "no-cache")
-                }
-                val code = connection.responseCode
-                val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-                val response = JSONObject(stream.bufferedReader().use { it.readText() })
-                connection.disconnect()
-                if (code !in 200..299) emptyList() else {
+                val response = SocketIOConfig.requestDefaultSocket(
+                    "search_users",
+                    JSONObject().put("query", query)
+                )
+                if (!response.optBoolean("ok", true) || response.has("error")) emptyList() else {
                     val array = response.optJSONArray("users") ?: org.json.JSONArray()
                     (0 until array.length()).mapNotNull { index ->
                         array.optJSONObject(index)?.takeIf {
