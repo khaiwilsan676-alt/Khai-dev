@@ -95,7 +95,7 @@ fun SearchPage(onBack:()->Unit={},onOpenProfile:(RoomProfileUser)->Unit={},onOpe
 
     suspend fun performSearch(qInput:String, requestToken:Int) {
         val q=qInput.trim()
-        if(q.length != 4 && q.length != 8) { results=emptyList(); hasSearched=false; searching=false; return }
+        if(q.length < 4 || q.length > 12) { results=emptyList(); hasSearched=false; searching=false; return }
 
         val cacheKey = "$tab:$q"
         val cached = searchResultCache[cacheKey]
@@ -203,10 +203,10 @@ fun SearchPage(onBack:()->Unit={},onOpenProfile:(RoomProfileUser)->Unit={},onOpe
     LaunchedEffect(query,tab) {
         val token = ++requestId
         val q = query.trim()
-        if (q.length != 4 && q.length != 8) { results=emptyList(); hasSearched=false; searching=false; return@LaunchedEffect }
+        if (q.length < 4 || q.length > 12) { results=emptyList(); hasSearched=false; searching=false; return@LaunchedEffect }
+        // Small debounce lets rapid typing settle; a newer query cancels this effect.
+        delay(40L)
         if (token != requestId) return@LaunchedEffect
-        // Exact-ID lookup fires as soon as the complete ID is entered.
-        // LaunchedEffect cancellation prevents an older query publishing over a newer one.
         performSearch(q, token)
     }
 
