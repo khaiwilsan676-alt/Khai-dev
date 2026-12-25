@@ -768,9 +768,6 @@ fun LuckyBagOpenConfirmCards(
                                     onShowLuckyBagClaimedCardChange(false)
                                     onShowFloatingLuckyBagChange(true)
                                     onLuckyBagClaimErrorChange(null)
-
-                                    // Claim and wallet credit were committed by the Socket.IO Open command.
-                                    }
                                 }
                             },
                         contentAlignment = Alignment.Center
