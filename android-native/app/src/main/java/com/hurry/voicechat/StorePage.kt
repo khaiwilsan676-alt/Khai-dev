@@ -1340,22 +1340,17 @@ fun NativeAvatarFrameOverlay(
     }
     val refreshVersion = lookupIds.maxOfOrNull { nativeAvatarFrameRefreshVersions[it] ?: 0L } ?: 0L
     LaunchedEffect(lookupIds, refreshVersion) {
-        frame = lookupIds.firstNotNullOfOrNull { lookupId ->
+        // Socket.IO inventory events invalidate the local snapshot. Read that
+        // snapshot only; never issue an HTTP inventory fetch from an avatar.
+        // Keep the currently rendered frame until a replacement is present so
+        // a transient/partial cache write cannot make the overlay disappear.
+        val cachedFrame = lookupIds.firstNotNullOfOrNull { lookupId ->
             val cached = readNativeStoreInventoryCache(appContext, lookupId)
             (0 until cached.length()).mapNotNull { cached.optJSONObject(it) }
                 .firstOrNull { it.optString("tab") == "Avatar Frame" && it.optBoolean("equipped") && it.optLong("expiresAt") > System.currentTimeMillis() }
         }
-        if (lookupIds.isNotEmpty()) {
-            val equippedFrame = withContext(Dispatchers.IO) {
-                lookupIds.firstNotNullOfOrNull { lookupId ->
-                    runCatching {
-                        val items = loadNativeStoreInventorySnapshot(appContext, lookupId) ?: return@runCatching null
-                        (0 until items.length()).map { items.getJSONObject(it) }
-                            .firstOrNull { it.optString("tab") == "Avatar Frame" && it.optBoolean("equipped") && it.optLong("expiresAt") > System.currentTimeMillis() }
-                    }.getOrNull()
-                }
-            }
-            frame = equippedFrame
+        if (cachedFrame != null) {
+            frame = cachedFrame
         }
     }
     LaunchedEffect(frame) {
@@ -2868,7 +2863,10 @@ fun StoreVideoPreview(
             }
         }
     }
-    var isVideoReady by remember(url) { mutableStateOf(false) }
+    // Keep the surface visible across harmless recompositions and URL-key
+    // changes. Hiding the whole overlay until the decoder reports its first
+    // frame caused the visible one-second blink on profile refreshes.
+    var isVideoReady by remember { mutableStateOf(false) }
     var videoRatio by remember { mutableStateOf<Float?>(null) }
 
     val chromaMatrix = remember {
@@ -2926,7 +2924,7 @@ fun StoreVideoPreview(
         modifier = modifier
             .then(fadeModifier)
             .then(ratioModifier)
-            .alpha(if (isVideoReady) 1f else 0f)
+            .alpha(1f)
             .graphicsLayer {
                 if (removeGreenScreen || removeBlackBackground) {
                     compositingStrategy = CompositingStrategy.Offscreen
