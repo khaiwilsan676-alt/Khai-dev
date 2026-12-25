@@ -587,7 +587,8 @@ fun PublicProfileScreen(
             if (changedIds.any { it in targetPresenceIds }) {
                 val tab = payload.optString("tab").trim()
                 mainHandler.post {
-                    profileSectionRefreshTick++
+                    // Inventory events update only the affected inventory sections.
+                    // Do not reload the entire public-profile bundle over HTTP.
                     if (tab.isBlank() || tab.equals("Vehicle", true)) targetPresenceIds.forEach { id -> nativeVehicleRefreshVersions[id] = (nativeVehicleRefreshVersions[id] ?: 0L) + 1L }
                     if (tab.isBlank() || tab.equals("Medal", true)) targetPresenceIds.forEach { id -> nativeMedalRefreshVersions[id] = (nativeMedalRefreshVersions[id] ?: 0L) + 1L }
                     if (tab.equals("Avatar Frame", true)) targetPresenceIds.forEach { id -> nativeAvatarFrameRefreshVersions[id] = (nativeAvatarFrameRefreshVersions[id] ?: 0L) + 1L }
@@ -604,9 +605,8 @@ fun PublicProfileScreen(
         presenceSocket.on("follow_updated", followListener)
         presenceSocket.on("profile_follow_updated", followListener)
         presenceSocket.on(Socket.EVENT_CONNECT) {
-            // Revalidate one combined profile snapshot after reconnect; missed socket
-            // events do not require periodic per-section polling.
-            mainHandler.post { profileSectionRefreshTick++ }
+            // Re-subscribe to live channels only. Do not turn reconnect into an HTTP
+            // profile refresh; Redis-backed live state remains the update source.
             presenceSocket.emit("user_room_status_request", JSONObject().put("userId", targetPresenceId).put("accountId", targetPresenceId))
             targetPresenceIds.forEach { id ->
                 presenceSocket.emit("watch_avatar_frame", JSONObject().put("userId", id))
