@@ -472,22 +472,8 @@ fun LuckyBagOpenConfirmCards(
                                             val payload = JSONObject().put("bagId", luckyBagId).put("userId", canonicalWalletUserId)
                                                 .put("accountId", claimantAccountId)
                                                 .put("userName", claimantName).put("userImage", claimantImage)
-                                            val idToken = SocketIOConfig.getFirebaseIdToken() ?: error("Please sign in again.")
-                                            val connection = (java.net.URL("https://zyora-group-voice-chat.onrender.com/api/lucky-bag/claim").openConnection() as java.net.HttpURLConnection).apply { setRequestProperty("Authorization", "Bearer $idToken");
-                                                requestMethod = "POST"
-                                                connectTimeout = 12000
-                                                readTimeout = 15000
-                                                doOutput = true
-                                                setRequestProperty("Content-Type", "application/json")
-                                            }
-                                            connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
-                                            val status = connection.responseCode
-                                            val stream = if (status in 200..299) connection.inputStream else connection.errorStream
-                                            val body = stream.bufferedReader().use { it.readText() }
-                                            connection.disconnect()
-                                            val json = JSONObject(body)
-                                            if (status !in 200..299 || !json.optBoolean("success")) throw IllegalStateException(json.optString("error", "Claim failed"))
-                                            json
+                                            SocketIOConfig.requestAuthenticatedCommand("lucky_bag_claim", payload)
+
                                         }
                                         withContext(Dispatchers.Main) {
                                             onLuckyBagClaimingChange(false)
