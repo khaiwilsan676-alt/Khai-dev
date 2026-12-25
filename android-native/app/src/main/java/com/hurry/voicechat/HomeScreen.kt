@@ -361,6 +361,16 @@ fun HomeScreen(
             ?: authPrefs.getString("uid", "").orEmpty()
     }
     var remoteBanners by remember { mutableStateOf<List<HomeBanner>>(emptyList()) }
+    var followingRooms by remember { mutableStateOf<List<HurryRoom>>(emptyList()) }
+    val checkInPrefs = remember { context.getSharedPreferences("daily_checkin_cache", Context.MODE_PRIVATE) }
+    val checkInToday = remember {
+        java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).apply {
+            timeZone = java.util.TimeZone.getTimeZone("Asia/Kolkata")
+        }.format(java.util.Date())
+    }
+    var checkInDay by remember(checkInUserId) { mutableIntStateOf(checkInPrefs.getInt("day:$checkInUserId", 1).coerceIn(1, 7)) }
+    var claimedToday by remember(checkInUserId) { mutableStateOf(checkInPrefs.getString("date:$checkInUserId", "") == checkInToday) }
+    var checkInSubmitting by remember { mutableStateOf(false) }
     // Live active-room counts are Room presence data. Receive them on the
     // existing Room Socket.IO event channel; do not keep an HTTP/SSE stream open.
     DisposableEffect(mine, checkInUserId, selectedTab) {
@@ -557,7 +567,65 @@ fun HomeScreen(
                 val leaderboardResetListener = Emitter.Listener {
                     requestHomeLeaderboardSnapshots()
                 }
+                fun applyHomeAccountSnapshot(payload: JSONObject) {
+                    val rows = payload.optJSONArray("follows") ?: JSONArray()
+                    val normalized = JSONArray()
+                    val parsed = (0 until rows.length()).mapNotNull { index ->
+                        val item = rows.optJSONObject(index) ?: return@mapNotNull null
+                        val id = item.optString("roomId").trim()
+                        if (id.isBlank()) return@mapNotNull null
+                        val name = item.optString("roomName").ifBlank { "Room" }
+                        val image = item.optString("roomImage")
+                        val country = item.optString("roomCountry")
+                        normalized.put(JSONObject().put("roomId", id).put("roomName", name).put("roomImage", image).put("roomCountry", country))
+                        HurryRoom(id, name, image, country = country, accountId = id)
+                    }.distinctBy { it.id }
+                    followingRooms = parsed
+                    payload.optJSONObject("dailyCheckin")?.let { daily ->
+                        checkInDay = daily.optInt("currentDay", 1).coerceIn(1, 7)
+                        claimedToday = daily.optBoolean("claimedToday", false)
+                        checkInPrefs.edit().putInt("day:$checkInUserId", checkInDay)
+                            .putString("date:$checkInUserId", if (claimedToday) daily.optString("claimedDate", "") else "")
+                            .putLong("sync_at:$checkInUserId", System.currentTimeMillis()).apply()
+                    }
+                    payload.optJSONObject("cdKey")?.let { cd ->
+                        authPrefs.edit().putBoolean("cd_key_apply_used_$checkInUserId", cd.optBoolean("alreadyIssued")).apply()
+                    }
+                    val visitorRows = payload.optJSONArray("visitors") ?: JSONArray()
+                    roomScope.launch(Dispatchers.IO) {
+                        runCatching {
+                            val cache = NativeIndexDatabase(context)
+                            cache.saveProfile("home_following_rooms:$checkInUserId",
+                                JSONObject().put("follows", normalized).put("updatedAt", System.currentTimeMillis()))
+                            cache.saveProfile("visitor_history:$checkInUserId:received",
+                                JSONObject().put("visitors", visitorRows).put("updatedAt", System.currentTimeMillis()))
+                        }
+                    }
+                }
+                fun requestHomeAccountSnapshot() {
+                    roomScope.launch {
+                        val token = SocketIOConfig.getFirebaseIdToken() ?: return@launch
+                        socket.emit("home_account_snapshot_request", JSONObject().put("token", token), Ack { ackArgs ->
+                            val result = ackArgs.firstOrNull() as? JSONObject ?: return@Ack
+                            if (result.optBoolean("ok")) applyHomeAccountSnapshot(result)
+                        })
+                    }
+                }
+                val homeAccountListener = Emitter.Listener { args ->
+                    val payload = args.firstOrNull() as? JSONObject ?: return@Listener
+                    applyHomeAccountSnapshot(payload)
+                }
+                val homeFollowingChangedListener = Emitter.Listener { requestHomeAccountSnapshot() }
+                val dailyCheckinUpdatedListener = Emitter.Listener { args ->
+                    val payload = args.firstOrNull() as? JSONObject ?: return@Listener
+                    checkInDay = payload.optInt("currentDay", checkInDay).coerceIn(1, 7)
+                    claimedToday = payload.optBoolean("claimedToday", true)
+                    checkInPrefs.edit().putInt("day:$checkInUserId", checkInDay)
+                        .putString("date:$checkInUserId", payload.optString("claimedDate", checkInToday))
+                        .putLong("sync_at:$checkInUserId", System.currentTimeMillis()).apply()
+                }
                 val connectListener = Emitter.Listener {
+                    requestHomeAccountSnapshot()
                     socket.emit("home_banners_snapshot_request", JSONObject(), Ack { ackArgs ->
                         val payload = ackArgs.firstOrNull() as? JSONObject ?: return@Ack
                         if (payload.optBoolean("ok")) {
@@ -581,6 +649,9 @@ fun HomeScreen(
                     })
                 }
                 socket.on("home_banners_updated", homeBannersListener)
+                socket.on("home_account_snapshot", homeAccountListener)
+                socket.on("home_following_changed", homeFollowingChangedListener)
+                socket.on("daily_checkin_updated", dailyCheckinUpdatedListener)
                 socket.on("leaderboard_snapshot_updated", leaderboardSnapshotListener)
                 socket.on("leaderboard_updated", leaderboardUpdatedListener)
                 socket.on("leaderboard_daily_reset", leaderboardResetListener)
@@ -591,6 +662,9 @@ fun HomeScreen(
                 socket.connect()
                 onDispose {
                     socket.off("home_banners_updated", homeBannersListener)
+                    socket.off("home_account_snapshot", homeAccountListener)
+                    socket.off("home_following_changed", homeFollowingChangedListener)
+                    socket.off("daily_checkin_updated", dailyCheckinUpdatedListener)
                     socket.off("leaderboard_snapshot_updated", leaderboardSnapshotListener)
                     socket.off("leaderboard_updated", leaderboardUpdatedListener)
                     socket.off("leaderboard_daily_reset", leaderboardResetListener)
@@ -605,122 +679,6 @@ fun HomeScreen(
             }
         }
     }
-    var followingRooms by remember { mutableStateOf<List<HurryRoom>>(emptyList()) }
-    LaunchedEffect(checkInUserId, mine, selectedTab) {
-        if (selectedTab != HurryTab.HOME || !mine || checkInUserId.isBlank()) return@LaunchedEffect
-        val cacheKey = "home_following_rooms:$checkInUserId"
-        val cacheDb = NativeIndexDatabase(context)
-        val cachedPayload = withContext(Dispatchers.IO) {
-            runCatching { cacheDb.loadProfile(cacheKey) }.getOrNull()
-        }
-        val cachedRows = cachedPayload?.optJSONArray("follows")
-        if (cachedRows != null) {
-            followingRooms = (0 until cachedRows.length()).mapNotNull { index ->
-                val item = cachedRows.optJSONObject(index) ?: return@mapNotNull null
-                val id = item.optString("roomId").trim()
-                if (id.isBlank()) return@mapNotNull null
-                HurryRoom(
-                    id, item.optString("roomName", "Room"), item.optString("roomImage"),
-                    country = item.optString("roomCountry"), accountId = id
-                )
-            }.distinctBy { it.id }
-        }
-        val cacheAge = System.currentTimeMillis() - (cachedPayload?.optLong("updatedAt") ?: 0L)
-        if (cachedPayload != null && cacheAge in 0 until 150_000L) return@LaunchedEffect
-
-        // Stale-while-revalidate: show this account's cached list immediately,
-        // then refresh only when the local snapshot is older than 150 seconds.
-        val freshRows = withContext(Dispatchers.IO) {
-            runCatching {
-                val encoded = java.net.URLEncoder.encode(checkInUserId, "UTF-8")
-                val connection = (ZyoraHttpGateway.openConnection("https://zyora-group-voice-chat.onrender.com/api/room-follows?userId=$encoded") as java.net.HttpURLConnection).apply {
-                    connectTimeout = 10000
-                    readTimeout = 10000
-                    setRequestProperty("Accept", "application/json")
-                    useCaches = false
-                }
-                try {
-                    if (connection.responseCode !in 200..299) error("Following rooms unavailable")
-                    val array = org.json.JSONObject(connection.inputStream.bufferedReader().use { it.readText() }).optJSONArray("follows") ?: org.json.JSONArray()
-                    val normalized = org.json.JSONArray()
-                    val parsed = (0 until array.length()).mapNotNull { index ->
-                        val item = array.optJSONObject(index) ?: return@mapNotNull null
-                        val id = item.optString("roomId").trim()
-                        if (id.isBlank()) return@mapNotNull null
-                        val country = sequenceOf("roomCountry", "countryName", "country", "countryCode", "country_code", "flag")
-                            .map { key -> item.optString(key, "").trim() }
-                            .firstOrNull { it.isNotBlank() && it != "null" && it != "undefined" }.orEmpty()
-                        normalized.put(org.json.JSONObject().put("roomId", id)
-                            .put("roomName", item.optString("roomName").ifBlank { "Room" })
-                            .put("roomImage", item.optString("roomImage")).put("roomCountry", country))
-                        HurryRoom(id, item.optString("roomName").ifBlank { "Room" }, item.optString("roomImage"),
-                            country = country, accountId = id)
-                    }.distinctBy { it.id }
-                    cacheDb.saveProfile(cacheKey, org.json.JSONObject()
-                        .put("follows", normalized).put("updatedAt", System.currentTimeMillis()))
-                    parsed
-                } finally { connection.disconnect() }
-            }.getOrNull()
-        }
-        if (freshRows != null) followingRooms = freshRows
-    }
-    val checkInScope = rememberCoroutineScope()
-    val checkInPrefs = remember { context.getSharedPreferences("daily_checkin_cache", Context.MODE_PRIVATE) }
-    val checkInToday = remember {
-        java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).apply {
-            timeZone = java.util.TimeZone.getTimeZone("Asia/Kolkata")
-        }.format(java.util.Date())
-    }
-    var checkInDay by remember(checkInUserId) {
-        mutableIntStateOf(checkInPrefs.getInt("day:$checkInUserId", 1).coerceIn(1, 7))
-    }
-    var claimedToday by remember(checkInUserId) {
-        mutableStateOf(checkInPrefs.getString("date:$checkInUserId", "") == checkInToday)
-    }
-    var checkInSubmitting by remember { mutableStateOf(false) }
-
-    LaunchedEffect(checkInUserId) {
-        if (checkInUserId.isBlank()) return@LaunchedEffect
-        // Persist freshness too, so process restarts do not repeat a just-completed GET.
-        val lastCheckInSync = checkInPrefs.getLong("sync_at:$checkInUserId", 0L)
-        if (lastCheckInSync > 0L && System.currentTimeMillis() - lastCheckInSync in 0 until 150_000L) return@LaunchedEffect
-        if (!NativeDailyCheckInSyncCache.begin(checkInUserId)) return@LaunchedEffect
-        var syncSucceeded = false
-        try {
-            // Let the first homepage frame and initial touch/scroll settle before non-critical check-in I/O.
-            kotlinx.coroutines.delay(2_000L)
-            val data = runCatching {
-                withContext(Dispatchers.IO) {
-                    val encoded = java.net.URLEncoder.encode(checkInUserId, "UTF-8")
-                    val connection = (ZyoraHttpGateway.openConnection("https://zyora-group-voice-chat.onrender.com/api/daily-checkin?userId=$encoded") as java.net.HttpURLConnection).apply {
-                        connectTimeout = 10000
-                        readTimeout = 10000
-                        setRequestProperty("Cache-Control", "no-cache")
-                        useCaches = false
-                    }
-                    try {
-                        if (connection.responseCode !in 200..299) error("Daily check-in unavailable")
-                        org.json.JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
-                    } finally { connection.disconnect() }
-                }
-            }.getOrNull()
-            if (data != null) {
-                checkInDay = data.optInt("currentDay", 1).coerceIn(1, 7)
-                claimedToday = data.optBoolean("claimedToday", false)
-                val serverClaimDate = data.optString("claimedDate", "")
-                checkInPrefs.edit()
-                    .putInt("day:$checkInUserId", checkInDay)
-                    .putString("date:$checkInUserId", if (claimedToday) serverClaimDate else "")
-                    .putLong("sync_at:$checkInUserId", System.currentTimeMillis())
-                    .apply()
-                syncSucceeded = true
-            }
-        } finally {
-            NativeDailyCheckInSyncCache.finish(checkInUserId, syncSucceeded)
-        }
-    }
-
-
     // Room catalogue arrives over the Room Socket.IO connection. Warm the durable
     // on-device snapshot immediately; there is no Home room HTTP polling loop.
     LaunchedEffect(mine, checkInUserId) {
