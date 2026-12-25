@@ -3480,7 +3480,7 @@ if (musicControllerVisible && miniMusicTrack != null && !musicControllerMinimize
         }
 
         val roomFollowers = followedRoomUsers.filter { it.accountId != roomOwner.accountId && it.accountId != roomOwner.id }
-        if (showBag) BagPage(onBack = { showBag = false })
+        if (showBag) StorePage(onBack = { showBag = false }, initialView = "bag", userId = accountId, isActive = true)
         RoomInfo(
             isOpen=showInfo,
             openShareRequest=showRoomShareRequest,
