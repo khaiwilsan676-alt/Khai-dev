@@ -256,7 +256,8 @@ fun RoomSupportContent(bgColor:Color,onShowPopup:(String)->Unit,onBack:()->Unit,
    if(!hasLoaded) onShowPopup(e.message?:"Could not load your room")
   }finally{loading=false}
   while(true){
-   delay(30_000)
+   // Support summaries are not live room state; keep a slower 2-minute safety refresh.
+   delay(120_000)
    try{
     val freshToken=roomSupportToken()
     val freshData=parseRoomSupport(roomSupportRequest("GET",freshToken))
