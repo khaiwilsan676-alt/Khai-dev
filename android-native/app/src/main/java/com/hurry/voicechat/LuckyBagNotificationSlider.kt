@@ -385,21 +385,14 @@ fun LuckyBagOpenConfirmCards(
     LaunchedEffect(luckyBagId, showLuckyBagClaimedCard) {
         if (luckyBagId.isNotBlank() && showLuckyBagClaimedCard) {
             luckyBagClaimsLoading = true
-            val result = withContext(Dispatchers.IO) {
-                runCatching {
-                    val connection = (java.net.URL("https://zyora-group-voice-chat.onrender.com/api/lucky-bag/$luckyBagId").openConnection() as java.net.HttpURLConnection).apply {
-                        connectTimeout = 5000; readTimeout = 6000
-                        setRequestProperty("Cache-Control", "no-cache, no-store")
-                    }
-                    try {
-                        val status = connection.responseCode
-                        val stream = if (status in 200..299) connection.inputStream else connection.errorStream
-                        val json = JSONObject(stream.bufferedReader().use { it.readText() })
-                        if (status !in 200..299) error("Lucky Bag details unavailable")
-                        val array = json.optJSONArray("claims") ?: org.json.JSONArray()
-                        (0 until array.length()).mapNotNull { array.optJSONObject(it) }
-                    } finally { connection.disconnect() }
-                }
+            val result = runCatching {
+                val snapshot = SocketIOConfig.requestAuthenticatedSnapshot(
+                    "lucky_bag_snapshot_request",
+                    JSONObject().put("roomId", "")
+                )
+                val bag = snapshot.optJSONObject("bag") ?: JSONObject()
+                val array = bag.optJSONArray("claims") ?: org.json.JSONArray()
+                (0 until array.length()).mapNotNull { array.optJSONObject(it) }
             }
             result.onSuccess { luckyBagClaims = it }
             luckyBagClaimsLoading = false
@@ -467,26 +460,8 @@ fun LuckyBagOpenConfirmCards(
                                 } else {
                                     onLuckyBagClaimingChange(true)
                                     onLuckyBagClaimErrorChange(null)
-                                    CoroutineScope(Dispatchers.IO).launch {
-                                        val result = runCatching {
-                                            val payload = JSONObject().put("bagId", luckyBagId).put("userId", canonicalWalletUserId)
-                                                .put("accountId", claimantAccountId)
-                                                .put("userName", claimantName).put("userImage", claimantImage)
-                                            SocketIOConfig.requestAuthenticatedCommand("lucky_bag_claim", payload)
-
-                                        }
-                                        withContext(Dispatchers.Main) {
-                                            onLuckyBagClaimingChange(false)
-                                            result.onSuccess { json ->
-                                                onLuckyBagClaimAmountChange(json.optLong("amount"))
-                                                onShowLuckyBagCenterRevealChange(false)
-                                                onShowLuckyBagClaimedCardChange(true)
-                                                onShowFloatingLuckyBagChange(false)
-                                            }.onFailure {
-                                                // A slow network response must not create a blocking timeout popup.
-                                                onLuckyBagClaimErrorChange(null)
-                                            }
-                                        }
+                                    // The authenticated Socket.IO Open command already committed
+                                    // the claim and wallet credit. Confirm only dismisses this receipt.
                                     }
                                 }
                             },
