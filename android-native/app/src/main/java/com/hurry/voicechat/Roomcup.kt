@@ -75,19 +75,16 @@ fun RoomDailyCupTotal(roomId: String, roomSocket: Socket? = null) {
                 totalDayKey = todayKey
                 total = 0L
             }
-            // The backend broadcasts the committed roomId/transferId, not a client-calculated amount.
-            // Re-read the authoritative MongoDB total instead of silently ignoring that event.
-            refresh++
+            // Apply the committed gift delta locally; never issue an HTTP refresh for a live event.
+            val delta = payload.optLong("amount", 0L).coerceAtLeast(0L)
+            if (delta > 0L) total += delta
         }
-        val reconnectListener = Emitter.Listener { refresh++ }
         roomSocket?.on("room_cup_updated", listener)
-        roomSocket?.on("connect", reconnectListener)
         onDispose {
             roomSocket?.off("room_cup_updated", listener)
-            roomSocket?.off("connect", reconnectListener)
         }
     }
-    LaunchedEffect(roomId, refresh) {
+    LaunchedEffect(roomId) {
         val latest = withContext(Dispatchers.IO) {
             runCatching {
                 // Always read the authoritative MongoDB contribution endpoint.
@@ -172,12 +169,9 @@ fun RoomCupSheet(roomId:String,userId:String,userName:String,userImage:String,on
             if (payload.optString("roomId") != roomId) return@Listener
             val senderId = payload.optString("senderId").trim()
             val amount = payload.optLong("amount", 0L).coerceAtLeast(0L)
-            // Current server events are invalidation notices (roomId + transferId).
-            // Refresh from the canonical contribution endpoint when no full row is included.
-            if (senderId.isBlank() || amount <= 0L) {
-                refreshTick++
-                return@Listener
-            }
+            // Ignore incomplete legacy notifications. New contribution events carry
+            // the committed sender delta and update this list directly without HTTP.
+            if (senderId.isBlank() || amount <= 0L) return@Listener
             val aliasesJson = payload.optJSONArray("senderAliases")
             val aliases = buildSet {
                 add(senderId)
@@ -214,12 +208,9 @@ fun RoomCupSheet(roomId:String,userId:String,userName:String,userImage:String,on
                 .take(100).mapIndexed { index, entry -> entry.copy(rank = index + 1) }
             if (userId in aliases || mine?.id?.let { it in aliases } == true) mine = updated
         }
-        val reconnectListener = Emitter.Listener { refreshTick++ }
         roomSocket?.on("room_cup_updated", listener)
-        roomSocket?.on("connect", reconnectListener)
         onDispose {
             roomSocket?.off("room_cup_updated", listener)
-            roomSocket?.off("connect", reconnectListener)
         }
     }
     
