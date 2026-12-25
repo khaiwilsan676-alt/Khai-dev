@@ -262,6 +262,7 @@ fun MedalScreen(onBack: () -> Unit) {
         latest.onSuccess { serverMedalInventory = it }
         medalInventoryLoading = false
     }
+    // No periodic HTTP inventory polling. The page keeps its initial snapshot until it is reopened.
     var activeTab by remember { mutableStateOf("event") }
     var selectedMedal by remember { mutableStateOf<MedalItem?>(null) }
     var activeTier by remember { mutableIntStateOf(0) }
