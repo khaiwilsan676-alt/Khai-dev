@@ -5610,6 +5610,13 @@ io.on("connection", (socket) => {
         respond({ ok: false, error: "room_membership_required" });
         return;
       }
+      // Issue RTC credentials only after two distinct authenticated accounts
+      // are present. Duplicate sockets for one account do not count as two users.
+      const roomMemberCount = getRoomUsers(room).filter(user => String(user?.accountId || "").trim()).length;
+      if (roomMemberCount < 2) {
+        respond({ ok: false, error: "room_needs_two_members", activeUserCount: roomMemberCount });
+        return;
+      }
       if (!appId || !certificate) {
         respond({ ok: false, error: "agora_server_not_configured" });
         return;
