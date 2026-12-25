@@ -255,16 +255,7 @@ fun RoomSupportContent(bgColor:Color,onShowPopup:(String)->Unit,onBack:()->Unit,
   }catch(e:Exception){
    if(!hasLoaded) onShowPopup(e.message?:"Could not load your room")
   }finally{loading=false}
-  while(true){
-   delay(30_000)
-   try{
-    val freshToken=roomSupportToken()
-    val freshData=parseRoomSupport(roomSupportRequest("GET",freshToken))
-    token=freshToken
-    if(freshData!=data) data=freshData
-    hasLoaded=true
-   }catch(_:Exception){ /* Keep the last good snapshot and retry next cycle. */ }
-  }
+  // No background polling: refresh only on first entry or after an explicit user action.
  }
  Box(Modifier.fillMaxSize()) {
  Column(Modifier.fillMaxSize().verticalScroll(scroll)){
