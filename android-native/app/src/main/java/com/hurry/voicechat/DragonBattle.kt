@@ -1714,7 +1714,16 @@ private fun DragonBattleMainOverlay(
     }
     var rulesOpen by remember { mutableStateOf(false) }
     var historyOpen by remember { mutableStateOf(false) }
-    var historyList by remember { mutableStateOf(buildDeterministicDragonHistory(dragonRoundId())) }
+    val dragonHistoryPrefs = remember(context) {
+        context.getSharedPreferences("dragon_battle_round_cache", Context.MODE_PRIVATE)
+    }
+    var historyList by remember {
+        val cached = runCatching {
+            val values = JSONArray(dragonHistoryPrefs.getString("round_history", "[]") ?: "[]")
+            (0 until values.length()).mapNotNull { values.optString(it).takeIf { value -> value in listOf("A", "B", "C") } }.take(20)
+        }.getOrDefault(emptyList())
+        mutableStateOf(cached.ifEmpty { buildDeterministicDragonHistory(dragonRoundId()) })
+    }
 
     var winnerOpen by remember { mutableStateOf(false) }
     var winnerDragon by remember { mutableStateOf("A") }
@@ -1888,6 +1897,7 @@ private fun DragonBattleMainOverlay(
             activeDragonRoundId = sharedRoundId
             globalRoundWinners = emptyList()
             historyList = buildDeterministicDragonHistory(sharedRoundId)
+            dragonHistoryPrefs.edit().putString("round_history", JSONArray(historyList).toString()).apply()
             dragonGameSocket?.emit("dragonbattle_top_winners_request", JSONObject().put("round", sharedRoundId))
 
             val dealt = dealDragonRoundCards(sharedRoundId)
@@ -1990,6 +2000,7 @@ private fun DragonBattleMainOverlay(
             winnerDragon = winner
             highlightedWinnerDragon = winner
             historyList = buildDeterministicDragonHistory(sharedRoundId + 1L)
+            dragonHistoryPrefs.edit().putString("round_history", JSONArray(historyList).toString()).apply()
 
             val totalBet = youA + youB + youC
             val winningBet = when (winner) { "A" -> youA; "B" -> youB; else -> youC }
