@@ -1206,43 +1206,30 @@ fun HomeScreen(
                     checkInScope.launch {
                         val result = runCatching {
                             withContext(Dispatchers.IO) {
-                                val connection = (ZyoraHttpGateway.openConnection("https://zyora-group-voice-chat.onrender.com/api/daily-checkin") as java.net.HttpURLConnection).apply {
-                                    requestMethod = "POST"
-                                    doOutput = true
-                                    connectTimeout = 12000
-                                    readTimeout = 12000
-                                    setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                                val response = SocketIOConfig.requestAuthenticatedSnapshot(
+                                    "daily_checkin_claim",
+                                    org.json.JSONObject().put("userId", checkInUserId)
+                                )
+                                if (!response.optBoolean("success")) {
+                                    error(response.optString("error", "Daily reward could not be claimed"))
                                 }
-                                try {
-                                    val payload = org.json.JSONObject().put("userId", checkInUserId).toString()
-                                    connection.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
-                                    val code = connection.responseCode
-                                    val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-                                    val responseText = stream.bufferedReader().use { it.readText() }
-                                    val response = org.json.JSONObject(responseText)
-                                    if (code !in 200..299 || !response.optBoolean("success")) {
-                                        error(response.optString("error", "Daily reward could not be claimed"))
-                                    }
-
-                                    val balance = response.optLong("balance", -1L)
-                                    if (balance >= 0L) runCatching {
-                                        val walletDao = WalletDatabase.get(context).walletDao()
-                                        val old = walletDao.getUserData() ?: UserDataEntity()
-                                        walletDao.saveUserData(old.copy(balance = balance))
-                                        val coins = response.optLong("coinsAwarded", 0L)
-                                        if (coins > 0L) walletDao.insertTransaction(
-                                            TransactionEntity(
-                                                title = "Daily Check-in",
-                                                amount = coins,
-                                                date = java.text.SimpleDateFormat("yyyy.MM.dd HH:mm", java.util.Locale.getDefault()).format(java.util.Date()),
-                                                timestamp = System.currentTimeMillis(),
-                                                type = "daily_checkin"
-                                            )
+                                val balance = response.optLong("balance", -1L)
+                                if (balance >= 0L) runCatching {
+                                    val walletDao = WalletDatabase.get(context).walletDao()
+                                    val old = walletDao.getUserData() ?: UserDataEntity()
+                                    walletDao.saveUserData(old.copy(balance = balance))
+                                    val coins = response.optLong("coinsAwarded", 0L)
+                                    if (coins > 0L) walletDao.insertTransaction(
+                                        TransactionEntity(
+                                            title = "Daily Check-in",
+                                            amount = coins,
+                                            date = java.text.SimpleDateFormat("yyyy.MM.dd HH:mm", java.util.Locale.getDefault()).format(java.util.Date()),
+                                            timestamp = System.currentTimeMillis(),
+                                            type = "daily_checkin"
                                         )
-                                    }
-
-                                    response
-                                } finally { connection.disconnect() }
+                                    )
+                                }
+                                response
                             }
                         }
                         result.onSuccess { response ->
