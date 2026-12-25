@@ -416,9 +416,8 @@ fun PublicProfileScreen(
             val changedUserId = payload.optString("userId").trim()
             if (changedUserId.isNotBlank() && changedUserId in targetPresenceIds) {
                 mainHandler.post {
-                    targetPresenceIds.forEach { id ->
-                        nativeAvatarFrameRefreshVersions[id] = (nativeAvatarFrameRefreshVersions[id] ?: 0L) + 1L
-                    }
+                    ProfilePersistence.invalidatePublicProfileBundle(profileRequestTarget, context)
+                    periodicProfileRefreshTick++
                 }
             }
         }
@@ -492,6 +491,7 @@ fun PublicProfileScreen(
                     receivedGifts = current
                     persistPublicProfileGifts(current)
                 }
+                ProfilePersistence.invalidatePublicProfileBundle(profileRequestTarget, context)
                 periodicProfileRefreshTick++
             }
         }
@@ -501,7 +501,10 @@ fun PublicProfileScreen(
             val payload = args.firstOrNull() as? JSONObject ?: return@Listener
             val changedIds = listOf(payload.optString("uid"), payload.optString("accountId"), payload.optString("userId"), payload.optString("id"))
                 .map { it.trim() }.filter { it.isNotBlank() }
-            if (changedIds.any { it in targetPresenceIds }) mainHandler.post { periodicProfileRefreshTick++ }
+            if (changedIds.any { it in targetPresenceIds }) mainHandler.post {
+                ProfilePersistence.invalidatePublicProfileBundle(profileRequestTarget, context)
+                periodicProfileRefreshTick++
+            }
         }
         val familyUpdatedListener = Emitter.Listener { args ->
             val payload = args.firstOrNull() as? JSONObject ?: return@Listener
@@ -512,7 +515,10 @@ fun PublicProfileScreen(
             val payload = args.firstOrNull() as? JSONObject ?: return@Listener
             val changedIds = listOf(payload.optString("userId"), payload.optString("accountId"), payload.optString("uid")).map { it.trim() }.filter { it.isNotBlank() }
             if (changedIds.any { it in targetPresenceIds }) {
-                mainHandler.post { periodicProfileRefreshTick++ }
+                mainHandler.post {
+                    ProfilePersistence.invalidatePublicProfileBundle(profileRequestTarget, context)
+                    periodicProfileRefreshTick++
+                }
             }
         }
         presenceSocket.on("user_room_status", statusListener)
