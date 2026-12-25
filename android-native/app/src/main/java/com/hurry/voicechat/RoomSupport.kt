@@ -56,6 +56,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.launch
 import org.json.JSONObject
+import io.socket.client.Socket
+import io.socket.emitter.Emitter
 import java.net.HttpURLConnection
 import java.net.URL
 import kotlin.coroutines.resume
@@ -157,13 +159,16 @@ private suspend fun roomSupportToken():String {
  }
 }
 private suspend fun roomSupportRequest(method:String,token:String,body:JSONObject?=null):JSONObject {
-  val event = if (method == "GET") "room_support_snapshot_request" else "room_support_add_partner_request"
+  val event = if (method == "GET") "room_support_snapshot_request" else "room_support_partner_add"
   val payload = JSONObject().put("token", token)
   if (body != null) {
     val accountId = body.optString("accountId", body.optString("userId", ""))
     payload.put("accountId", accountId)
   }
-  val snapshot = SocketIOConfig.requestAuthenticatedSnapshot(event, payload)
+  val snapshot = if (method == "GET")
+    SocketIOConfig.requestAuthenticatedSnapshot(event, payload)
+  else
+    SocketIOConfig.requestAuthenticatedCommand(event, payload)
   if (!snapshot.optBoolean("success", snapshot.optBoolean("ok", false))) {
     throw IllegalStateException(snapshot.optString("error").ifBlank { "Room Support request failed" })
   }
@@ -252,18 +257,51 @@ fun RoomSupportContent(bgColor:Color,onShowPopup:(String)->Unit,onBack:()->Unit,
  LaunchedEffect(isVisible){
   if(!isVisible) return@LaunchedEffect
   if(!hasLoaded) loading=true
+  var liveSocket: Socket? = null
+  val updateListener = Emitter.Listener { args ->
+   val event = args.firstOrNull() as? JSONObject ?: return@Listener
+   val partners = event.optJSONArray("partners") ?: return@Listener
+   val merged = JSONObject()
+     .put("room", JSONObject().put("id", data.roomId).put("name", data.roomName))
+     .put("current", JSONObject().put("visitors", data.visitors).put("roomCoins", data.roomCoins))
+     .put("last", JSONObject().put("visitors", data.lastVisitors).put("roomCoins", data.lastRoomCoins))
+     .put("level", data.level).put("reward", data.reward)
+     .put("lastLevel", data.lastLevel).put("lastReward", data.lastReward)
+     .put("partners", partners)
+   data = parseRoomSupport(merged)
+  }
   try{
-   // Keep the last good snapshot while the page is hidden. Only the first
-   // entry shows loading; returning from Back does not blank the content.
    val freshToken=roomSupportToken()
    val freshData=parseRoomSupport(roomSupportRequest("GET",freshToken))
    token=freshToken
    if(freshData!=data) data=freshData
    hasLoaded=true
+   liveSocket = SocketIOConfig.createAuthenticatedSocket()
+   liveSocket?.on("room_support_updated", updateListener)
+   val contributionListener = Emitter.Listener { args ->
+    val event = args.firstOrNull() as? JSONObject
+    val eventRoomId = event?.optString("roomId").orEmpty()
+    if (eventRoomId.isBlank() || eventRoomId == freshData.roomId) {
+     launch {
+      runCatching { parseRoomSupport(roomSupportRequest("GET",freshToken)) }
+       .onSuccess { latest -> if (latest != data) data = latest }
+     }
+    }
+   }
+   liveSocket?.on("room_cup_updated", contributionListener)
+   liveSocket?.on("room_task_claimed", contributionListener)
+   liveSocket?.emit("room_support_subscribe", JSONObject().put("token",freshToken))
+   try { kotlinx.coroutines.awaitCancellation() } finally {
+    liveSocket?.off("room_support_updated", updateListener)
+    liveSocket?.off("room_cup_updated", contributionListener)
+    liveSocket?.off("room_task_claimed", contributionListener)
+    liveSocket?.disconnect()
+    liveSocket?.close()
+   }
   }catch(e:Exception){
    if(!hasLoaded) onShowPopup(e.message?:"Could not load your room")
   }finally{loading=false}
-  // No background polling: refresh only on first entry or after an explicit user action.
+
  }
  Box(Modifier.fillMaxSize()) {
  Column(Modifier.fillMaxSize().verticalScroll(scroll)){
@@ -273,14 +311,44 @@ fun RoomSupportContent(bgColor:Color,onShowPopup:(String)->Unit,onBack:()->Unit,
   }
   Column(Modifier.fillMaxWidth().offset(y=(-30).dp).padding(horizontal=10.dp)){
    RoomStatsTable(data);Spacer(Modifier.height(16.dp))
-   ThisWeekCountdownCard(onShowPopup,data){id->if(token.isBlank())throw IllegalStateException("Please sign in again");roomSupportRequest("POST",token,JSONObject().put("accountId",id));data=parseRoomSupport(roomSupportRequest("GET",token))}
+   ThisWeekCountdownCard(onShowPopup,data){id->
+    if(token.isBlank()) throw IllegalStateException("Please sign in again")
+    val result=roomSupportRequest("POST",token,JSONObject().put("accountId",id))
+    val partnerArray=result.optJSONArray("partners")
+    if(partnerArray!=null) {
+      val merged=JSONObject().put("room",JSONObject().put("id",data.roomId).put("name",data.roomName))
+        .put("current",JSONObject().put("visitors",data.visitors).put("roomCoins",data.roomCoins))
+        .put("last",JSONObject().put("visitors",data.lastVisitors).put("roomCoins",data.lastRoomCoins))
+        .put("level",data.level).put("reward",data.reward).put("lastLevel",data.lastLevel).put("lastReward",data.lastReward)
+        .put("partners",partnerArray)
+      data=parseRoomSupport(merged)
+    }
+  }
    Spacer(Modifier.height(16.dp));TargetRewardTable();Spacer(Modifier.height(16.dp));RewardCountdownCard();Spacer(Modifier.height(24.dp));RulesSection()
   }
   Spacer(Modifier.height(32.dp))
  }
- if(loading) ZyoraLoadingCard(loading=true, modifier=Modifier.align(Alignment.Center))
+ if(loading) RoomSupportLeaderboardLoading(Modifier.align(Alignment.Center))
  }
 }
+@Composable
+private fun RoomSupportLeaderboardLoading(modifier: Modifier = Modifier) {
+ val progress by androidx.compose.animation.core.animateFloatAsState(
+  targetValue = 1f,
+  animationSpec = androidx.compose.animation.core.tween(650),
+  label = "roomSupportLoadingProgress"
+ )
+ Box(modifier.fillMaxSize().background(Color.White), contentAlignment = Alignment.Center) {
+  Column(Modifier.fillMaxWidth().padding(horizontal = 36.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+   Box(Modifier.fillMaxWidth().height(12.dp).clip(CircleShape).background(Color(0xFFC5C7C9))) {
+    Box(Modifier.fillMaxHeight().fillMaxWidth(progress.coerceIn(0.03f,1f)).clip(CircleShape).background(Color(0xFF3BD5E6)))
+   }
+   Spacer(Modifier.height(14.dp))
+   Text("Loading...", color=Color(0xFF707070), fontSize=17.sp, textAlign=TextAlign.Center)
+  }
+ }
+}
+
 @Composable
 private fun RoomStatsTable(data:RoomSupportSnapshot){
  val border=Color(0xFF388FC2);val header=Brush.verticalGradient(listOf(Color(0xFFFFF0C5),Color(0xFFFFE0A0)));val bg=Color(0xFF104B7A);val fg=Color(0xFFE2EAF0);val curve=RoundedCornerShape(12.dp)
