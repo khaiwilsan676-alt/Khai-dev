@@ -1777,20 +1777,6 @@ private fun DragonBattleMainOverlay(
                     .put("action", if (delta < 0L) "bet" else "win"))
             }
             if (transactions.length() == 0) return@withLock
-            // Firebase restores its current user asynchronously on cold start. Keep the
-            // durable bet/win queue intact and retry token acquisition instead of
-            // repeatedly surfacing a false "Sign in to wallet" failure.
-            var walletIdToken = SocketIOConfig.getFirebaseIdToken()
-            repeat(5) {
-                if (walletIdToken.isNullOrBlank()) {
-                    delay(400L)
-                    walletIdToken = SocketIOConfig.getFirebaseIdToken()
-                }
-            }
-            val readyIdToken = walletIdToken?.takeIf { it.isNotBlank() } ?: run {
-                android.util.Log.w("DragonBattle", "Wallet auth is not ready; pending transactions remain queued")
-                return@withLock
-            }
             val response = SocketIOConfig.requestGameWallet(dragonGameSocket, "game_wallet_batch", JSONObject().put("userId", dragonWalletUserId).put("game", "dragon-battle").put("transactions", transactions))
             val processedIds = response.optJSONArray("processedIds") ?: JSONArray()
             val rejectedIds = response.optJSONArray("rejectedIds") ?: JSONArray()
