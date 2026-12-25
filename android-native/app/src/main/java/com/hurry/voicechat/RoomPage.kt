@@ -2113,28 +2113,14 @@ fun RoomPage(
             roomIoScope.launch {
                 val equipped = vehicleLookupIds.firstNotNullOfOrNull { lookupId ->
                     runCatching {
-                        val encoded = java.net.URLEncoder.encode(lookupId, "UTF-8")
-                        val connection = (ZyoraHttpGateway.openConnection("https://zyora-group-voice-chat.onrender.com/api/store/inventory/" + encoded) as java.net.HttpURLConnection).apply {
-                            connectTimeout = 10000
-                            readTimeout = 12000
-                            useCaches = false
-                            setRequestProperty("Cache-Control", "no-cache, no-store")
-                            setRequestProperty("Pragma", "no-cache")
-                        }
-                        try {
-                            if (connection.responseCode !in 200..299) return@runCatching null
-                            val root = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
-                            val items = root.optJSONArray("items") ?: JSONArray()
-                            (0 until items.length()).mapNotNull { items.optJSONObject(it) }
-                                .firstOrNull { item ->
-                                    item.optString("tab") == "Vehicle" &&
-                                        item.optBoolean("equipped") &&
-                                        item.optLong("expiresAt") > System.currentTimeMillis() &&
-                                        item.optString("video").isNotBlank()
-                                }
-                        } finally {
-                            connection.disconnect()
-                        }
+                        val items = loadNativeStoreInventorySnapshot(appContext, lookupId) ?: JSONArray()
+                        (0 until items.length()).mapNotNull { items.optJSONObject(it) }
+                            .firstOrNull { item ->
+                                item.optString("tab") == "Vehicle" &&
+                                    item.optBoolean("equipped") &&
+                                    (item.optLong("expiresAt") <= 0L || item.optLong("expiresAt") > System.currentTimeMillis()) &&
+                                    item.optString("video").isNotBlank()
+                            }
                     }.getOrNull()
                 }
                 if (equipped != null && latestEntryEffectEnabled) {
