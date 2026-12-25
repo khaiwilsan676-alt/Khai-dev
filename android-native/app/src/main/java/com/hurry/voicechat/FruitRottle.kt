@@ -3295,20 +3295,8 @@ fun FruitRottle(onClose: () -> Unit = {}) {
         if (walletUserId.isBlank()) return@LaunchedEffect
         runCatching {
             withContext(Dispatchers.IO) {
-                val encoded = java.net.URLEncoder.encode(walletUserId, "UTF-8")
-                 val idToken = SocketIOConfig.getFirebaseIdToken() ?: error("Please sign in again.")
-                val connection = (URL("${SocketIOConfig.BASE_URL}/api/lucky-bag/wallet/$encoded").openConnection() as HttpURLConnection).apply { setRequestProperty("Authorization", "Bearer $idToken");
-                    connectTimeout = 15000; readTimeout = 15000
-                    setRequestProperty("Cache-Control", "no-cache"); setRequestProperty("Accept", "application/json")
-                }
-                try {
-                    val code = connection.responseCode
-                    val body = (if (code in 200..299) connection.inputStream else connection.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
-                    check(code in 200..299) { "Wallet refresh failed: HTTP $code" }
-                    JSONObject(body).optLong("balance", -1L).also { check(it >= 0L) { "Invalid wallet balance" } }
-                } finally {
-                    connection.disconnect()
-                }
+                SocketIOConfig.requestGameWallet(fruitGameSocket, "game_wallet_snapshot", JSONObject().put("userId", walletUserId))
+
             }
         }.onSuccess { balance ->
             walletStateMutex.withLock {
