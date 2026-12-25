@@ -248,6 +248,52 @@ internal object ProfilePersistence {
         json?.optJSONObject("user")
     }
 
+    /**
+     * One Public Profile read for profile metadata, canonical level, received gifts
+     * and active inventory. The server bundles these from MongoDB; local cache is
+     * invalidated by the existing public-user-profile prefix on profile writes.
+     */
+    suspend fun loadPublicProfileBundle(
+        target: TargetUser?,
+        forceRefresh: Boolean = false
+    ): JSONObject? = withContext(Dispatchers.IO) {
+        val uid = listOf(target?.uid, target?.id)
+            .firstOrNull { !it.isNullOrBlank() && it != "—" }.orEmpty().trim()
+        val accountId = listOf(target?.accountId, target?.displayAccountNumber)
+            .firstOrNull { !it.isNullOrBlank() && it != "—" }.orEmpty().trim()
+        if (uid.isBlank() && accountId.isBlank()) return@withContext null
+        val identityKey = listOf(uid, accountId).filter { it.isNotBlank() }.distinct().sorted().joinToString("|")
+        val query = buildList {
+            if (uid.isNotBlank()) add("uid=" + URLEncoder.encode(uid, "UTF-8"))
+            if (accountId.isNotBlank()) add("accountId=" + URLEncoder.encode(accountId, "UTF-8"))
+            add("search=" + URLEncoder.encode(accountId.ifBlank { uid }, "UTF-8"))
+            add("publicProfileBundle=true")
+            if (forceRefresh) add("cacheBust=1")
+        }.joinToString("&")
+        val root = ZyoraDataCache.getJson(
+            context = appContext(),
+            key = "public-user-profile:bundle:$identityKey",
+            maxAgeMs = if (forceRefresh) 0L else 300_000L
+        ) {
+            val connection = (ZyoraHttpGateway.openConnection(URL("$API/api/users?$query")) as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 12000
+                readTimeout = 20000
+                setRequestProperty("Accept", "application/json")
+                if (forceRefresh) setRequestProperty("Cache-Control", "no-cache")
+            }
+            try {
+                val status = connection.responseCode
+                val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+                val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                if (status !in 200..299 || body.isBlank()) null else JSONObject(body)
+            } finally {
+                connection.disconnect()
+            }
+        }
+        root?.takeIf { it.optBoolean("success") && it.optJSONObject("user") != null }
+    }
+
     suspend fun load(target: TargetUser?): JSONObject? = withContext(Dispatchers.IO) {
         // One canonical profile read per identity: include the distinct UID and
         // account ID in the same request instead of issuing one HTTP request for

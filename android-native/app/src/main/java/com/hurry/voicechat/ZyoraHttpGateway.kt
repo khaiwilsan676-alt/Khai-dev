@@ -91,6 +91,7 @@ private class SharedOkHttpConnection(
             path.matches(Regex("/api/lucky-bag/wallet/[^/]+")) && method.equals("GET", true) -> "wallet_snapshot" to mapOf("userId" to path.substringAfterLast("/"))
             path == "/api/wallet/demo-recharge" && method.equals("POST", true) -> "wallet_demo_recharge" to emptyMap()
             path == "/api/wallet/exchange" && method.equals("POST", true) -> "wallet_exchange" to emptyMap()
+            path == "/api/users" && method.equals("GET", true) && query["publicProfileBundle"] == "true" -> "public_profile_bundle" to query.filterKeys { it in setOf("uid", "accountId", "search", "cacheBust") }
             path == "/api/users" && method.equals("GET", true) && query["sellers"] == "true" -> "seller_list" to emptyMap()
             path == "/api/users" && method.equals("GET", true) -> "user_search" to query.filterKeys { it in setOf("search", "accountId", "q", "searchMode") }
             path.matches(Regex("/api/seller/wallet/[^/]+")) && method.equals("GET", true) -> "seller_wallet" to mapOf("userId" to path.substringAfterLast("/"))

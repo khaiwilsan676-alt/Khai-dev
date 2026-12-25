@@ -432,7 +432,6 @@ fun PublicProfileScreen(
             .filter { it.isNotBlank() && it != "—" }.toSet()
     }
     var liveRoomId by remember(targetPresenceId) { mutableStateOf("") }
-    var giftRefreshTick by remember(targetPresenceIds) { mutableIntStateOf(0) }
     val publicProfileGiftPrefs = remember(context) { context.getSharedPreferences("public_profile_gifts", Context.MODE_PRIVATE) }
     val giftCacheKey = remember(targetPresenceIds) { targetPresenceIds.sorted().joinToString("|") }
     var receivedGifts by remember(giftCacheKey) {
@@ -458,7 +457,6 @@ fun PublicProfileScreen(
         }
         publicProfileGiftPrefs.edit().putString("gifts:$giftCacheKey", array.toString()).apply()
     }
-    var levelRefreshTick by remember(targetPresenceIds) { mutableIntStateOf(0) }
     var profileSectionRefreshTick by remember(targetPresenceIds) { mutableIntStateOf(0) }
     var familyRefreshTick by remember(targetPresenceIds) { mutableIntStateOf(0) }
     var followRefreshTick by remember(targetPresenceIds) { mutableIntStateOf(0) }
@@ -466,10 +464,9 @@ fun PublicProfileScreen(
     LaunchedEffect(targetPresenceIds) {
         if (targetPresenceIds.isEmpty()) return@LaunchedEffect
         while (true) {
-            kotlinx.coroutines.delay(20_000L)
+            // Five-minute safety revalidation; live changes refresh immediately by Socket.IO.
+            kotlinx.coroutines.delay(300_000L)
             periodicProfileRefreshTick++
-            levelRefreshTick++
-            profileSectionRefreshTick++
             familyRefreshTick++
             followRefreshTick++
         }
@@ -580,8 +577,7 @@ fun PublicProfileScreen(
                     receivedGifts = current
                     persistPublicProfileGifts(current)
                 }
-                giftRefreshTick++
-                levelRefreshTick++
+                profileSectionRefreshTick++
             }
         }
         // User profile writes broadcast this event. Refresh the profile snapshot only
@@ -603,6 +599,7 @@ fun PublicProfileScreen(
             if (changedIds.any { it in targetPresenceIds }) {
                 val tab = payload.optString("tab").trim()
                 mainHandler.post {
+                    profileSectionRefreshTick++
                     if (tab.isBlank() || tab.equals("Vehicle", true)) targetPresenceIds.forEach { id -> nativeVehicleRefreshVersions[id] = (nativeVehicleRefreshVersions[id] ?: 0L) + 1L }
                     if (tab.isBlank() || tab.equals("Medal", true)) targetPresenceIds.forEach { id -> nativeMedalRefreshVersions[id] = (nativeMedalRefreshVersions[id] ?: 0L) + 1L }
                     if (tab.equals("Avatar Frame", true)) targetPresenceIds.forEach { id -> nativeAvatarFrameRefreshVersions[id] = (nativeAvatarFrameRefreshVersions[id] ?: 0L) + 1L }
@@ -619,6 +616,9 @@ fun PublicProfileScreen(
         presenceSocket.on("follow_updated", followListener)
         presenceSocket.on("profile_follow_updated", followListener)
         presenceSocket.on(Socket.EVENT_CONNECT) {
+            // Revalidate one combined profile snapshot after reconnect; missed socket
+            // events do not require periodic per-section polling.
+            mainHandler.post { profileSectionRefreshTick++ }
             presenceSocket.emit("user_room_status_request", JSONObject().put("userId", targetPresenceId).put("accountId", targetPresenceId))
             targetPresenceIds.forEach { id ->
                 presenceSocket.emit("watch_avatar_frame", JSONObject().put("userId", id))
@@ -848,18 +848,22 @@ fun PublicProfileScreen(
     }
 
     LaunchedEffect(profileRequestTarget?.uid, profileRequestTarget?.id, profileRequestTarget?.accountId, profileCacheKey, periodicProfileRefreshTick) {
-        // Fetch independent server snapshots concurrently. Serial requests made every
-        // time this screen is opened multiplied backend latency and made the profile
-        // appear to reload repeatedly when returning from Me.
-        val (remote, levelSnapshot, ownFamilySnapshot) = kotlinx.coroutines.coroutineScope {
-            val profileRequest = async { ProfilePersistence.load(profileRequestTarget) }
-            val levelRequest = async {
-                runCatching { ProfilePersistence.loadLevelProfile(profileRequestTarget) }.getOrNull()
-            }
+        // One combined server read supplies profile, canonical level, received gifts
+        // and inventory. Family membership remains its own authorized endpoint.
+        val (bundle, ownFamilySnapshot) = kotlinx.coroutines.coroutineScope {
+            val profileRequest = async { ProfilePersistence.loadPublicProfileBundle(profileRequestTarget) }
             val familyRequest = async {
                 if (!isOtherUser) runCatching { FamilyProfileApi.mine() }.getOrNull() else null
             }
-            Triple(profileRequest.await(), levelRequest.await(), familyRequest.await())
+            Pair(profileRequest.await(), familyRequest.await())
+        }
+        val remote = bundle?.optJSONObject("user") ?: withContext(Dispatchers.IO) {
+            runCatching { ProfilePersistence.load(profileRequestTarget) }.getOrNull()
+        }
+        // Keep the dedicated Level endpoint as a resilience fallback only when
+        // the combined bundle cannot be loaded.
+        val levelSnapshot = if (bundle != null) remote else withContext(Dispatchers.IO) {
+            runCatching { ProfilePersistence.loadLevelProfile(profileRequestTarget) }.getOrNull()
         }
         // Profile, level and family snapshots are fetched concurrently in a child scope.
         // Awaiting the three results above keeps their lifecycle bound to this effect.
@@ -1185,32 +1189,24 @@ fun PublicProfileScreen(
         }
     }
 
-    // Level/EXP is an independent section: gift/level events fetch only the level
-    // snapshot and patch its fields without rerunning the initial profile/family load.
-    LaunchedEffect(levelRefreshTick, targetPresenceId) {
-        if (levelRefreshTick <= 0 || targetPresenceId.isBlank()) return@LaunchedEffect
-        val latestLevel = withContext(Dispatchers.IO) {
-            runCatching { ProfilePersistence.loadLevelProfile(profileRequestTarget) }.getOrNull()
-        }
-        if (latestLevel != null) {
-            val patched = JSONObject(liveProfileTags?.toString() ?: "{}")
-            listOf("levelExp", "exp", "level", "userLevel", "lv").forEach { key ->
-                if (latestLevel.has(key) && !latestLevel.isNull(key)) patched.put(key, latestLevel.opt(key))
-            }
-            liveProfileTags = patched
-        }
-    }
-
     // Generic profile metadata refresh is event-driven. It never reloads family,
     // gifts, or the whole screen; only changed profile fields are patched in place.
     LaunchedEffect(profileSectionRefreshTick, targetPresenceId) {
         if (profileSectionRefreshTick <= 0 || targetPresenceId.isBlank()) return@LaunchedEffect
         val latest = withContext(Dispatchers.IO) {
-            runCatching { ProfilePersistence.load(profileRequestTarget) }.getOrNull()
+            runCatching {
+                val bundle = ProfilePersistence.loadPublicProfileBundle(profileRequestTarget, forceRefresh = true)
+                bundle?.optJSONObject("user") ?: ProfilePersistence.load(profileRequestTarget)
+            }.getOrNull()
         } ?: return@LaunchedEffect
         val patched = JSONObject(liveProfileTags?.toString() ?: "{}")
-        val fields = listOf("name", "displayName", "userName", "nickname", "image", "dp", "photo", "photoURL", "photoUrl", "avatar", "avatarUrl", "profileImage", "profileImageUrl", "profile_image", "imageUrl", "picture", "bio", "age", "gender", "country", "countryName", "countryCode", "country_code", "nationality", "location", "officialHeadTag", "officialTag", "adminTag", "serviceTag", "csTag", "hostTag", "isHost", "coinSellerTag", "coinSeller", "sellerTag", "vipId", "vipIdDays", "vipIdAssignedAt", "vipIdExpiresAt", "vipIdBadge", "vipIdBadgeType", "ownerImageTag", "ownerImageTagExpiresAt", "newTagImage", "newTagExpiresAt")
+        val fields = listOf("name", "displayName", "userName", "nickname", "image", "dp", "photo", "photoURL", "photoUrl", "avatar", "avatarUrl", "profileImage", "profileImageUrl", "profile_image", "imageUrl", "picture", "bio", "age", "gender", "country", "countryName", "countryCode", "country_code", "nationality", "location", "officialHeadTag", "officialTag", "adminTag", "serviceTag", "csTag", "hostTag", "isHost", "coinSellerTag", "coinSeller", "sellerTag", "vipId", "vipIdDays", "vipIdAssignedAt", "vipIdExpiresAt", "vipIdBadge", "vipIdBadgeType", "ownerImageTag", "ownerImageTagExpiresAt", "newTagImage", "newTagExpiresAt", "levelExp", "exp", "level", "userLevel", "lv")
         fields.forEach { key -> if (latest.has(key)) patched.put(key, latest.opt(key)) }
+        if (latest.has("receivedGifts") && !latest.isNull("receivedGifts")) {
+            val authoritativeGifts = normalizePublicProfileReceivedGifts(latest)
+            receivedGifts = authoritativeGifts
+            persistPublicProfileGifts(authoritativeGifts)
+        }
         liveProfileTags = patched
         if (profileCacheKey.isNotBlank()) {
             runCatching {
@@ -1258,18 +1254,6 @@ fun PublicProfileScreen(
         }
     }
 
-    // Paint the saved gift snapshot immediately, then revalidate from MongoDB
-    // whenever this profile is opened. null means lookup failed or no matching
-    // identity was found; an empty list is a confirmed server snapshot with no
-    // active gifts (including gifts whose seven-day expiry has passed).
-    LaunchedEffect(targetPresenceIds, giftRefreshTick) {
-        if (targetPresenceIds.isEmpty()) return@LaunchedEffect
-        val latestGifts = loadAuthoritativePublicProfileGifts(profileRequestTarget, SocketIOConfig.BASE_URL)
-        if (latestGifts != null && latestGifts != receivedGifts) {
-            receivedGifts = latestGifts
-            persistPublicProfileGifts(latestGifts)
-        }
-    }
     val avatarLetter = userName.take(1).uppercase()
     
     Box(
