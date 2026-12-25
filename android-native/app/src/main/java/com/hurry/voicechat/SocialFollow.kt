@@ -68,21 +68,9 @@ object SocialFollowApi {
                 .put("followerId", userId)
                 .put("targetUid", targetId)
                 .put("action", if (follow) "follow" else "unfollow")
-            val root = try {
-                request("/api/follows", "POST", body)
-            } catch (firstError: Exception) {
-                // POST is idempotent. Retry once after a transient connection
-                // failure; if both attempts fail, accept reconciliation only
-                // when the server confirms the exact requested relationship.
-                try {
-                    request("/api/follows", "POST", body)
-                } catch (retryError: Exception) {
-                    val reconciled = request("/api/follows?targetUid=${enc(targetId)}&followerId=${enc(userId)}")
-                    val actual = reconciled.optBoolean("isFollowing", reconciled.optBoolean("following", false))
-                    if (!reconciled.optBoolean("success", false) || actual != follow) throw retryError
-                    reconciled
-                }
-            }
+            // Follow/Unfollow is a direct authenticated Socket.IO command.
+            // No HTTP mutation, retry GET, polling, or screen refresh.
+            val root = SocketIOConfig.requestAuthenticatedCommand("follow_mutate", body)
             if (!root.optBoolean("success", false)) error("Follow update was not accepted")
             val confirmed = root.optBoolean("isFollowing", root.optBoolean("following", follow))
             if (confirmed != follow) error("Server did not confirm the requested follow state")
@@ -103,7 +91,7 @@ object SocialFollowApi {
                 isFollowing = previousViewer?.isFollowing ?: false
             ))
             // Apply the committed relationship to all affected local lists now.
-            // Socket events update other devices; the HTTP response updates this one.
+            // The Socket.IO acknowledgement updates this device; follow_updated fans out to peers.
             applyFollowEvent(context, userId, "following", root)
             applyFollowEvent(context, targetId, "fans", root)
             applyFollowEvent(context, userId, "friends", root)
