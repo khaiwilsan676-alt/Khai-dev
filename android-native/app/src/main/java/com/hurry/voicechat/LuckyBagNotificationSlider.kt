@@ -460,8 +460,28 @@ fun LuckyBagOpenConfirmCards(
                                 } else {
                                     onLuckyBagClaimingChange(true)
                                     onLuckyBagClaimErrorChange(null)
-                                    // The authenticated Socket.IO Open command already committed
-                                    // the claim and wallet credit. Confirm only dismisses this receipt.
+                                    CoroutineScope(Dispatchers.IO).launch {
+                                        val result = runCatching {
+                                            val payload = JSONObject()
+                                                .put("bagId", luckyBagId)
+                                                .put("userId", canonicalWalletUserId)
+                                                .put("accountId", claimantAccountId)
+                                                .put("userName", claimantName)
+                                                .put("userImage", claimantImage)
+                                            SocketIOConfig.requestAuthenticatedCommand("lucky_bag_claim", payload)
+                                        }
+                                        withContext(Dispatchers.Main) {
+                                            onLuckyBagClaimingChange(false)
+                                            result.onSuccess { json ->
+                                                onLuckyBagClaimAmountChange(json.optLong("amount"))
+                                                onRoomWalletBalanceChange(json.optLong("balance", roomWalletBalance).coerceAtLeast(0L))
+                                                onShowLuckyBagCenterRevealChange(false)
+                                                onShowLuckyBagClaimedCardChange(true)
+                                                onShowFloatingLuckyBagChange(false)
+                                            }.onFailure { error ->
+                                                onLuckyBagClaimErrorChange(error.message ?: "Lucky Bag could not be opened")
+                                            }
+                                        }
                                     }
                                 }
                             },
@@ -749,34 +769,7 @@ fun LuckyBagOpenConfirmCards(
                                     onShowFloatingLuckyBagChange(true)
                                     onLuckyBagClaimErrorChange(null)
 
-                                    CoroutineScope(Dispatchers.IO).launch {
-                                        val result = runCatching {
-                                            val payload = JSONObject()
-                                                .put("bagId", luckyBagId)
-                                                .put("userId", canonicalWalletUserId)
-                                            val connection = (java.net.URL("https://zyora-group-voice-chat.onrender.com/api/lucky-bag/confirm").openConnection() as java.net.HttpURLConnection).apply {
-                                                requestMethod = "POST"
-                                                connectTimeout = 12000
-                                                readTimeout = 15000
-                                                doOutput = true
-                                                setRequestProperty("Content-Type", "application/json")
-                                            }
-                                            connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
-                                            val status = connection.responseCode
-                                            val stream = if (status in 200..299) connection.inputStream else connection.errorStream
-                                            val body = stream.bufferedReader().use { it.readText() }
-                                            connection.disconnect()
-                                            val json = JSONObject(body)
-                                            if (status !in 200..299 || !json.optBoolean("success")) {
-                                                throw IllegalStateException(json.optString("error", "Confirmation failed"))
-                                            }
-                                            json
-                                        }
-                                        withContext(Dispatchers.Main) {
-                                            result.onSuccess { json ->
-                                                onRoomWalletBalanceChange(json.optLong("balance", roomWalletBalance).coerceAtLeast(0L))
-                                            }
-                                        }
+                                    // Claim and wallet credit were committed by the Socket.IO Open command.
                                     }
                                 }
                             },
