@@ -112,21 +112,12 @@ fun SearchPage(onBack:()->Unit={},onOpenProfile:(RoomProfileUser)->Unit={},onOpe
         val fetched = withContext(Dispatchers.IO) {
             runCatching {
                 if (tab == "Room") {
-                    // Room search remains on its existing route; user-ID search
-                    // below is a WebSocket-only request.
-                    val encoded = URLEncoder.encode(q, "UTF-8")
-                    val endpoint = "https://zyora-group-voice-chat.onrender.com/api/rooms?search=$encoded&limit=50"
-                    val conn = ZyoraHttpGateway.openConnection(endpoint)
-                    conn.connectTimeout = 6000
-                    conn.readTimeout = 6500
-                    try {
-                        val status = conn.responseCode
-                        if (status == HttpURLConnection.HTTP_NOT_FOUND) return@runCatching emptyList<SearchUserNative>()
-                        val body = (if (status in 200..299) conn.inputStream else conn.errorStream)
-                            ?.bufferedReader()?.use { it.readText() }.orEmpty()
-                        if (status !in 200..299) throw java.io.IOException("Room search failed: HTTP $status")
-                        JSONObject().put("raw", body)
-                    } finally { conn.disconnect() }
+                    // Room ID/name discovery uses the existing Socket.IO search event.
+                    // MongoDB remains canonical on the backend; no HTTP or polling.
+                    SocketIOConfig.requestAuthenticatedSnapshot(
+                        "search_rooms",
+                        JSONObject().put("query", q).put("limit", 50)
+                    )
                 } else {
                     SocketIOConfig.requestAuthenticatedSnapshot(
                         "user_id_search",
