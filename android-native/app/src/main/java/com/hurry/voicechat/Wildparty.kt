@@ -1331,6 +1331,15 @@ fun Wildparty(onClose:()->Unit={},onMinimize:()->Unit={},modifier:Modifier=Modif
      }
     }
     val wallet = SocketIOConfig.requestGameWallet(gameSocket, "game_wallet_snapshot", JSONObject().put("userId", walletUserId))
+    val serverBalance = wallet.optLong("balance", -1L)
+    check(serverBalance >= 0L) { "Wallet snapshot returned invalid balance" }
+    walletStateMutex.withLock {
+     val visible = (serverBalance + NativeWalletPending.delta(context, walletUserId)).coerceAtLeast(0L)
+     balance = visible
+     val old = dao.getUserData() ?: UserDataEntity(balance = visible)
+     dao.saveUserData(old.copy(balance = visible))
+     walletCachePrefs.edit().putLong("balance_$walletUserId", visible).putLong("last_sync_$walletUserId", System.currentTimeMillis()).apply()
+    }
 
    }else{
     balance=0L
