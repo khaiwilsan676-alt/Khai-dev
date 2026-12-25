@@ -110,7 +110,7 @@ internal fun readNativeStoreInventoryCache(context: android.content.Context, use
         .getString("inventory_$userId", null) ?: return JSONArray()
     return runCatching { JSONArray(raw) }.getOrDefault(JSONArray())
 }
-private fun writeNativeStoreInventoryCache(context: android.content.Context, userId: String, items: JSONArray) {
+internal fun writeNativeStoreInventoryCache(context: android.content.Context, userId: String, items: JSONArray) {
     if (userId.isBlank()) return
     val snapshot = JSONArray()
     val now = System.currentTimeMillis()
