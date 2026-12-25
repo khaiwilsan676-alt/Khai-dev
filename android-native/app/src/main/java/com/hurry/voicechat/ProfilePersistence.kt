@@ -124,6 +124,8 @@ internal object ProfilePersistence {
     }.getOrNull()
 
     suspend fun save(target: TargetUser?, fields: Map<String, String>) = withContext(Dispatchers.IO) {
+        val cacheUid = listOf(target?.uid, target?.id, target?.accountId, target?.displayAccountNumber)
+            .firstOrNull { !it.isNullOrBlank() && it != "—" }.orEmpty().trim()
         runCatching {
             val uid = listOf(target?.uid, target?.id, target?.accountId, target?.displayAccountNumber)
                 .firstOrNull { !it.isNullOrBlank() && it != "—" }.orEmpty().trim()
@@ -170,7 +172,7 @@ internal object ProfilePersistence {
         }.getOrDefault(false).also { saved ->
             if (saved) {
                 ZyoraDataCache.invalidatePrefix("public-user-profile:", appContext())
-                ZyoraDataCache.invalidate("chat-peer-profile:$uid", appContext())
+                ZyoraDataCache.invalidate("chat-peer-profile:$cacheUid", appContext())
             }
         }
     }
