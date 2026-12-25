@@ -3,12 +3,15 @@ package com.hurry.voicechat
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -21,6 +24,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -59,16 +63,23 @@ import io.socket.client.Socket
 import io.socket.emitter.Emitter
 
 import androidx.room.*
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.util.concurrent.atomic.AtomicLong
 
 private const val RAW_WALLET = "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/"
 
@@ -88,6 +99,180 @@ private const val FIRST_RECHARGE_ENTRY_IMG = RAW_WALLET + "file_000000003e908211
 private const val FIRST_RECHARGE_ENTRY_VIDEO = RAW_WALLET + "VID_20261130_113920_171_bsl.mp4"
 private const val FIRST_RECHARGE_FRAME_IMG = RAW_WALLET + "file_00000000406482119e4e67fbbe323a54.png"
 private const val FIRST_RECHARGE_COINS_IMG = RAW_WALLET + "file_00000000b2d481fd8cd233482dbeb9ef.png"
+
+// ═══════════════════════════════════════════════════════
+// SESSION SPLASH STATE + BACKGROUND EXCHANGE QUEUE (REDIS/SERVER)
+// ═══════════════════════════════════════════════════════
+private object WalletSplashState {
+    @Volatile
+    var initialSplashCompleted: Boolean = false
+}
+
+private object WalletBackgroundExchangeQueue {
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val lock = Any()
+    private val userMutexes = hashMapOf<String, Mutex>()
+    private val pendingCoinDeltas = hashMapOf<String, AtomicLong>()
+    private val pendingDiamondDeltas = hashMapOf<String, AtomicLong>()
+
+    private fun mutexFor(userId: String): Mutex = synchronized(lock) {
+        userMutexes.getOrPut(userId) { Mutex() }
+    }
+
+    private fun coinCounterFor(userId: String): AtomicLong = synchronized(lock) {
+        pendingCoinDeltas.getOrPut(userId) { AtomicLong(0L) }
+    }
+
+    private fun diamondCounterFor(userId: String): AtomicLong = synchronized(lock) {
+        pendingDiamondDeltas.getOrPut(userId) { AtomicLong(0L) }
+    }
+
+    fun pendingCoins(userId: String): Long = synchronized(lock) {
+        pendingCoinDeltas[userId]?.get()?.coerceAtLeast(0L) ?: 0L
+    }
+
+    fun pendingDiamonds(userId: String): Long = synchronized(lock) {
+        pendingDiamondDeltas[userId]?.get()?.coerceAtLeast(0L) ?: 0L
+    }
+
+    fun enqueueExchange(
+        appContext: Context,
+        userId: String,
+        accountId: String,
+        requestedDiamonds: Long,
+        requestedCoins: Long,
+        optimisticBaseCoins: Long,
+        optimisticDiamonds: Long
+    ) {
+        val coinCounter = coinCounterFor(userId)
+        val diamondCounter = diamondCounterFor(userId)
+        coinCounter.addAndGet(requestedCoins)
+        diamondCounter.addAndGet(requestedDiamonds)
+
+        val mutex = mutexFor(userId)
+        appScope.launch {
+            mutex.withLock {
+                val dao = WalletDatabase.get(appContext).walletDao()
+                val cachePrefs = appContext.getSharedPreferences("zyora_wallet_cache", Context.MODE_PRIVATE)
+                runCatching {
+                    dao.saveUserData(
+                        UserDataEntity(
+                            balance = (optimisticBaseCoins + NativeWalletPending.delta(appContext, userId)).coerceAtLeast(0L),
+                            diamonds = optimisticDiamonds.coerceAtLeast(0L)
+                        )
+                    )
+                }
+
+                // Background me Redis/Server exchange process (transient error pe 1 fast retry)
+                var updated = exchangeCanonicalWallet(userId, requestedDiamonds)
+                if (updated == null) {
+                    delay(400L)
+                    updated = exchangeCanonicalWallet(userId, requestedDiamonds)
+                }
+
+                val remainingCoins = coinCounter.addAndGet(-requestedCoins).coerceAtLeast(0L)
+                val remainingDiamonds = diamondCounter.addAndGet(-requestedDiamonds).coerceAtLeast(0L)
+
+                if (updated != null) {
+                    val serverBalance = updated.optLong("balance").coerceAtLeast(0L)
+                    val serverDiamonds = updated.optLong("diamonds").coerceAtLeast(0L)
+                    val effectiveBaseCoins = (serverBalance + remainingCoins).coerceAtLeast(0L)
+                    val effectiveDiamonds = (serverDiamonds - remainingDiamonds).coerceAtLeast(0L)
+                    val displayedCoins = (effectiveBaseCoins + NativeWalletPending.delta(appContext, userId)).coerceAtLeast(0L)
+
+                    runCatching {
+                        dao.saveUserData(UserDataEntity(balance = displayedCoins, diamonds = effectiveDiamonds))
+                        recordTransaction(appContext, userId, "Diamond Exchange", -requestedDiamonds, "diamond")
+                    }
+                    val syncedAt = System.currentTimeMillis()
+                    cachePrefs.edit()
+                        .putLong("balance_$userId", effectiveBaseCoins)
+                        .putLong("diamonds_$userId", effectiveDiamonds)
+                        .putLong("last_sync_$userId", syncedAt)
+                        .putLong("balance_$accountId", effectiveBaseCoins)
+                        .putLong("diamonds_$accountId", effectiveDiamonds)
+                        .putLong("last_sync_$accountId", syncedAt)
+                        .apply()
+                } else {
+                    // Sirf agar server explicitly fail kare toh is single exchange ka rollback
+                    val curBaseCoins = cachePrefs.getLong("balance_$userId", optimisticBaseCoins)
+                    val curDiamonds = cachePrefs.getLong("diamonds_$userId", optimisticDiamonds)
+                    val rolledBaseCoins = (curBaseCoins - requestedCoins).coerceAtLeast(0L)
+                    val rolledDiamonds = (curDiamonds + requestedDiamonds).coerceAtLeast(0L)
+
+                    runCatching {
+                        dao.saveUserData(
+                            UserDataEntity(
+                                balance = (rolledBaseCoins + NativeWalletPending.delta(appContext, userId)).coerceAtLeast(0L),
+                                diamonds = rolledDiamonds
+                            )
+                        )
+                    }
+                    cachePrefs.edit()
+                        .putLong("balance_$userId", rolledBaseCoins)
+                        .putLong("diamonds_$userId", rolledDiamonds)
+                        .putLong("balance_$accountId", rolledBaseCoins)
+                        .putLong("diamonds_$accountId", rolledDiamonds)
+                        .apply()
+                }
+            }
+        }
+    }
+}
+
+// SAME-TO-SAME WHITE SPLASH LOADING PAGE
+@Composable
+private fun WalletSplashLoadingPage(
+    progress: Float,
+    modifier: Modifier = Modifier
+) {
+    val animatedProgress by animateFloatAsState(
+        targetValue = progress.coerceIn(0f, 1f),
+        animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
+        label = "walletSplashProgress"
+    )
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(Color.White)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null
+            ) {},
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 36.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(12.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(Color(0xFFC5C7C9))
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .fillMaxWidth(animatedProgress.coerceIn(0.03f, 1f))
+                        .clip(RoundedCornerShape(50))
+                        .background(Color(0xFF3BD5E6))
+                )
+            }
+            Spacer(modifier = Modifier.height(14.dp))
+            Text(
+                text = "Loading...",
+                color = Color(0xFF707070),
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Normal,
+                textAlign = TextAlign.Center
+            )
+        }
+    }
+}
 
 // ═══════════════════════════════════════════════════════
 // ROOM DB
@@ -216,6 +401,7 @@ private suspend fun exchangeCanonicalWallet(userId: String, diamonds: Long): JSO
             readTimeout = 12000
             doOutput = true
             setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            setRequestProperty("Cache-Control", "no-cache, no-store")
             setRequestProperty("Authorization", "Bearer $idToken")
         }
         try {
@@ -238,7 +424,6 @@ private data class WalletAgentSeller(
     val paymentMethod: String,
     val whatsapp: String
 )
-
 
 private fun formatSellerCoins(value: Long): String {
     val amount = value.coerceAtLeast(0L)
@@ -281,9 +466,6 @@ private suspend fun fetchWalletAgentSellers(): List<WalletAgentSeller>? = withCo
             val user = users.optJSONObject(index) ?: return@mapNotNull null
             val uid = user.optString("uid").ifBlank { user.optString("id") }
             val account = user.optString("accountId").ifBlank { user.optString("accountNumber") }
-            // The backend sellers=true endpoint is already restricted to the owner's
-            // approved seller IDs. Do not re-filter its normalized payload using optional
-            // tag aliases: legacy profile rows may omit those aliases even when approved.
             if (uid.isBlank() || account.isBlank()) return@mapNotNull null
             WalletAgentSeller(
                 uid = uid,
@@ -300,7 +482,6 @@ private suspend fun fetchWalletAgentSellers(): List<WalletAgentSeller>? = withCo
         coroutineScope {
             rows.map { seller ->
                 async {
-                    // Read the dedicated Seller Center wallet, not the user's Coins wallet.
                     val encodedSellerId = URLEncoder.encode(seller.uid, "UTF-8")
                     val sellerWallet = runCatching {
                         val connection = (ZyoraHttpGateway.openConnection("https://zyora-group-voice-chat.onrender.com/api/seller/wallet/$encodedSellerId") as HttpURLConnection).apply {
@@ -353,6 +534,11 @@ private fun WalletNativePage(onBack: () -> Unit, initialTab: Int, onChat: (Strin
     var walletRefreshing by remember(walletUserId) { mutableStateOf(false) }
     var manualRefreshGeneration by remember(walletUserId) { mutableIntStateOf(0) }
     var pullDistancePx by remember(walletUserId) { mutableFloatStateOf(0f) }
+
+    // Same-to-same white splash loading state (cache ready ho to fast complete, baar-baar nahi dikhega)
+    var showSplashLoading by remember { mutableStateOf(!WalletSplashState.initialSplashCompleted) }
+    var splashProgress by remember { mutableFloatStateOf(0.18f) }
+
     val walletRefreshConnection = remember(walletScrollState, walletRefreshing, density) {
         object : NestedScrollConnection {
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
@@ -383,15 +569,14 @@ private fun WalletNativePage(onBack: () -> Unit, initialTab: Int, onChat: (Strin
     }
     // Render the last known wallet snapshot immediately; never flash zero while refreshes run.
     var coins by remember(walletUserId) {
-        mutableStateOf(walletCachePrefs.getLong("balance_$walletUserId", walletCachePrefs.getLong("balance_$walletAccountId", 0L)).coerceAtLeast(0L))
+        val base = walletCachePrefs.getLong("balance_$walletUserId", walletCachePrefs.getLong("balance_$walletAccountId", 0L)).coerceAtLeast(0L)
+        mutableStateOf((base + NativeWalletPending.delta(context, walletUserId)).coerceAtLeast(0L))
     }
     var diamonds by remember(walletUserId) {
         mutableStateOf(walletCachePrefs.getLong("diamonds_$walletUserId", walletCachePrefs.getLong("diamonds_$walletAccountId", 0L)).coerceAtLeast(0L))
     }
     // In-flight HTTP snapshots must never replace a newer local cache update.
     var walletEventGeneration by remember(walletUserId) { mutableIntStateOf(0) }
-    // Cross-screen in-process sync: games/room write this shared cache directly;
-    // observe it here without opening a wallet socket or making another HTTP call.
     DisposableEffect(walletCachePrefs, walletUserId, walletAccountId) {
         val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { prefs, key ->
             if (key == "balance_$walletUserId" || key == "balance_$walletAccountId" ||
@@ -408,49 +593,46 @@ private fun WalletNativePage(onBack: () -> Unit, initialTab: Int, onChat: (Strin
     }
     var din by remember { mutableStateOf("") }
     var cin by remember { mutableStateOf("") }
-    var diamondExchangeInProgress by remember(walletUserId) { mutableStateOf(false) }
 
-    // Optimistic local response makes the wallet feel immediate; MongoDB remains
-    // authoritative and its committed snapshot replaces this preview on success.
+    // INSTANT HAND-TO-HAND EXCHANGE (Display pe turant update, background me Redis/Server queue me process hoga)
     val startDiamondExchange: () -> Unit = {
         val requestedDiamonds = din.toLongOrNull() ?: 0L
         val requestedCoins = cin.toLongOrNull() ?: 0L
-        if (!diamondExchangeInProgress && requestedDiamonds > 0L && requestedCoins > 0L &&
+        if (walletUserId.isNotBlank() && requestedDiamonds > 0L && requestedCoins > 0L &&
             requestedDiamonds <= diamonds) {
-            diamondExchangeInProgress = true
-            val previousCoins = coins
-            val previousDiamonds = diamonds
-            val requestGeneration = walletEventGeneration
-            coins = (coins + requestedCoins).coerceAtLeast(0L)
-            diamonds = (diamonds - requestedDiamonds).coerceAtLeast(0L)
-            scope.launch {
-                try {
-                    val updated = exchangeCanonicalWallet(walletUserId, requestedDiamonds)
-                    if (updated != null && walletEventGeneration == requestGeneration) {
-                        val serverBalance = updated.optLong("balance").coerceAtLeast(0L)
-                        val serverDiamonds = updated.optLong("diamonds").coerceAtLeast(0L)
-                        dao.saveUserData(UserDataEntity(balance = serverBalance, diamonds = serverDiamonds))
-                        val syncedAt = System.currentTimeMillis()
-                        walletCachePrefs.edit()
-                            .putLong("balance_$walletUserId", serverBalance)
-                            .putLong("diamonds_$walletUserId", serverDiamonds)
-                            .putLong("last_sync_$walletUserId", syncedAt)
-                            .putLong("balance_$walletAccountId", serverBalance)
-                            .putLong("diamonds_$walletAccountId", serverDiamonds)
-                            .putLong("last_sync_$walletAccountId", syncedAt)
-                            .apply()
-                        recordTransaction(context, walletUserId, "Diamond Exchange", -requestedDiamonds, "diamond")
-                        din = ""; cin = ""
-                        coins = serverBalance
-                        diamonds = serverDiamonds
-                    } else if (updated == null && walletEventGeneration == requestGeneration) {
-                        coins = previousCoins
-                        diamonds = previousDiamonds
-                    }
-                } finally {
-                    diamondExchangeInProgress = false
-                }
-            }
+            val pendingGameDelta = NativeWalletPending.delta(context, walletUserId)
+            val nextCoins = (coins + requestedCoins).coerceAtLeast(0L)
+            val nextDiamonds = (diamonds - requestedDiamonds).coerceAtLeast(0L)
+            val nextBaseCoins = (nextCoins - pendingGameDelta).coerceAtLeast(0L)
+
+            // 1. Hand-to-hand instant UI update + clear inputs
+            walletEventGeneration += 1
+            coins = nextCoins
+            diamonds = nextDiamonds
+            din = ""
+            cin = ""
+
+            // 2. Instant local cache update (har screen pe turant reflect hoga)
+            val nowMs = System.currentTimeMillis()
+            walletCachePrefs.edit()
+                .putLong("balance_$walletUserId", nextBaseCoins)
+                .putLong("diamonds_$walletUserId", nextDiamonds)
+                .putLong("last_sync_$walletUserId", nowMs)
+                .putLong("balance_$walletAccountId", nextBaseCoins)
+                .putLong("diamonds_$walletAccountId", nextDiamonds)
+                .putLong("last_sync_$walletAccountId", nowMs)
+                .apply()
+
+            // 3. Background me Redis/Server sync queue me daal diya (UI kabhi block nahi hoga)
+            WalletBackgroundExchangeQueue.enqueueExchange(
+                appContext = context.applicationContext,
+                userId = walletUserId,
+                accountId = walletAccountId,
+                requestedDiamonds = requestedDiamonds,
+                requestedCoins = requestedCoins,
+                optimisticBaseCoins = nextBaseCoins,
+                optimisticDiamonds = nextDiamonds
+            )
         }
     }
     var rate by remember { mutableStateOf("100%") }
@@ -497,7 +679,6 @@ private fun WalletNativePage(onBack: () -> Unit, initialTab: Int, onChat: (Strin
                             .apply()
                         coins = serverBalance
                         diamonds = serverDiamonds
-                        // A successful first-offer purchase consumes the offer permanently.
                         if (selectedPriceDisplay == "$0.99" ||
                             verified.optBoolean("firstRechargeBonusGranted") ||
                             verified.optBoolean("firstRechargeCompleted")) {
@@ -519,80 +700,118 @@ private fun WalletNativePage(onBack: () -> Unit, initialTab: Int, onChat: (Strin
     }
 
     LaunchedEffect(walletUserId, manualRefreshGeneration) {
-        if (walletUserId.isBlank()) { walletRefreshing = false; return@LaunchedEffect }
+        val isManualPull = manualRefreshGeneration > 0
+        val refreshStartedAt = System.currentTimeMillis()
+        if (walletUserId.isBlank()) {
+            if (showSplashLoading) {
+                splashProgress = 1f
+                delay(120L)
+                WalletSplashState.initialSplashCompleted = true
+                showSplashLoading = false
+            }
+            walletRefreshing = false
+            return@LaunchedEffect
+        }
         try {
-        val balanceKey = "balance_$walletUserId"
-        val diamondsKey = "diamonds_$walletUserId"
-        val syncKey = "last_sync_$walletUserId"
+            val balanceKey = "balance_$walletUserId"
+            val diamondsKey = "diamonds_$walletUserId"
+            val syncKey = "last_sync_$walletUserId"
 
-        // Only fall back to Room when this account has no saved wallet snapshot.
-        // Existing cached values remain visible while any refresh is in flight.
-        if (!walletCachePrefs.contains(balanceKey) || !walletCachePrefs.contains(diamondsKey)) {
-            val hasAccountSnapshot = walletCachePrefs.contains("balance_$walletAccountId") &&
-                walletCachePrefs.contains("diamonds_$walletAccountId")
-            val localBalance = if (hasAccountSnapshot) {
-                walletCachePrefs.getLong("balance_$walletAccountId", 0L).coerceAtLeast(0L)
-            } else loadBalance(dao)
-            val localDiamonds = if (hasAccountSnapshot) {
-                walletCachePrefs.getLong("diamonds_$walletAccountId", 0L).coerceAtLeast(0L)
-            } else loadDiamonds(dao)
-            coins = localBalance
-            diamonds = localDiamonds
-            walletCachePrefs.edit()
-                .putLong(balanceKey, localBalance)
-                .putLong(diamondsKey, localDiamonds)
-                .apply()
-        }
+            val hasCachedWallet = walletCachePrefs.contains(balanceKey) && walletCachePrefs.contains(diamondsKey)
+            if (!hasCachedWallet) {
+                val hasAccountSnapshot = walletCachePrefs.contains("balance_$walletAccountId") &&
+                    walletCachePrefs.contains("diamonds_$walletAccountId")
+                val localBalance = if (hasAccountSnapshot) {
+                    walletCachePrefs.getLong("balance_$walletAccountId", 0L).coerceAtLeast(0L)
+                } else loadBalance(dao)
+                val localDiamonds = if (hasAccountSnapshot) {
+                    walletCachePrefs.getLong("diamonds_$walletAccountId", 0L).coerceAtLeast(0L)
+                } else loadDiamonds(dao)
+                coins = (localBalance + NativeWalletPending.delta(context, walletUserId)).coerceAtLeast(0L)
+                diamonds = localDiamonds
+                walletCachePrefs.edit()
+                    .putLong(balanceKey, localBalance)
+                    .putLong(diamondsKey, localDiamonds)
+                    .apply()
+            }
 
-        // Reuse a recently synchronized snapshot on app/page reopen.
-        // Socket wallet events still update the cache immediately; pull-down refresh
-        // bypasses this short freshness window and asks the canonical server explicitly.
-        val lastSyncedAt = walletCachePrefs.getLong(
-            syncKey,
-            walletCachePrefs.getLong("last_sync_$walletAccountId", 0L)
-        )
-        val cacheFresh = lastSyncedAt > 0L &&
-            System.currentTimeMillis() - lastSyncedAt in 0..60_000L
-        if (manualRefreshGeneration == 0 && cacheFresh) return@LaunchedEffect
+            // Agar cache me pehle se data hai toh splash ekdam fast complete kar do
+            if (!isManualPull && showSplashLoading && hasCachedWallet) {
+                splashProgress = 0.65f
+                delay(80L)
+                splashProgress = 1f
+                delay(120L)
+                WalletSplashState.initialSplashCompleted = true
+                showSplashLoading = false
+            }
 
-        // If a newer live wallet event arrives while this request is in flight,
-        // discard this older snapshot instead of overwriting the confirmed balance.
-        val refreshGeneration = walletEventGeneration
-        val wallet = fetchCanonicalWallet(walletUserId) ?: return@LaunchedEffect
-        if (walletEventGeneration != refreshGeneration) return@LaunchedEffect
-        // The server is authoritative for first-recharge eligibility across devices.
-        // Accept the flags returned by wallet/verification APIs; never rely only on this
-        // device's SharedPreferences for a one-time promotion.
-        val serverFirstRechargeDone = wallet.optBoolean("firstRechargeCompleted", false) ||
-            wallet.optBoolean("firstRechargeBonusGranted", false) ||
-            wallet.optBoolean("hasCompletedFirstRecharge", false)
-        if (serverFirstRechargeDone && !firstRechargeCompleted) {
-            firstRechargeCompleted = true
-            showFirstRechargePopup = false
-            walletCachePrefs.edit()
-                .putBoolean("first_recharge_completed_$walletUserId", true)
-                .apply()
-        }
-        val serverBalance = wallet.optLong("balance").coerceAtLeast(0L)
-        val serverDiamonds = wallet.optLong("diamonds").coerceAtLeast(0L)
-        // All screens include the same in-flight Wild Party + Dragon Battle deltas.
-        val displayedBalance = (serverBalance + NativeWalletPending.delta(context, walletUserId)).coerceAtLeast(0L)
+            val lastSyncedAt = walletCachePrefs.getLong(
+                syncKey,
+                walletCachePrefs.getLong("last_sync_$walletAccountId", 0L)
+            )
+            val cacheFresh = lastSyncedAt > 0L &&
+                System.currentTimeMillis() - lastSyncedAt in 0..60_000L
+            if (!isManualPull && cacheFresh) {
+                if (showSplashLoading) {
+                    splashProgress = 1f
+                    delay(120L)
+                    WalletSplashState.initialSplashCompleted = true
+                    showSplashLoading = false
+                }
+                return@LaunchedEffect
+            }
 
-        dao.saveUserData(UserDataEntity(balance = displayedBalance, diamonds = serverDiamonds))
-        val syncedAt = System.currentTimeMillis()
-        walletCachePrefs.edit()
-            .putLong(balanceKey, displayedBalance)
-            .putLong(diamondsKey, serverDiamonds)
-            .putLong(syncKey, syncedAt)
-            .putLong("balance_$walletAccountId", displayedBalance)
-            .putLong("diamonds_$walletAccountId", serverDiamonds)
-            .putLong("last_sync_$walletAccountId", syncedAt)
-            .apply()
+            val refreshGeneration = walletEventGeneration
+            val wallet = if (showSplashLoading) {
+                splashProgress = 0.45f
+                withTimeoutOrNull(4500L) { fetchCanonicalWallet(walletUserId) }
+            } else {
+                fetchCanonicalWallet(walletUserId)
+            }
 
-        // Update only the balance fields; the rest of the wallet UI stays mounted.
-        if (coins != displayedBalance) coins = displayedBalance
-        if (diamonds != serverDiamonds) diamonds = serverDiamonds
+            if (wallet != null && walletEventGeneration == refreshGeneration) {
+                val serverFirstRechargeDone = wallet.optBoolean("firstRechargeCompleted", false) ||
+                    wallet.optBoolean("firstRechargeBonusGranted", false) ||
+                    wallet.optBoolean("hasCompletedFirstRecharge", false)
+                if (serverFirstRechargeDone && !firstRechargeCompleted) {
+                    firstRechargeCompleted = true
+                    showFirstRechargePopup = false
+                    walletCachePrefs.edit()
+                        .putBoolean("first_recharge_completed_$walletUserId", true)
+                        .apply()
+                }
+                val pendingExCoins = WalletBackgroundExchangeQueue.pendingCoins(walletUserId)
+                val pendingExDiamonds = WalletBackgroundExchangeQueue.pendingDiamonds(walletUserId)
+                val serverBaseBalance = (wallet.optLong("balance") + pendingExCoins).coerceAtLeast(0L)
+                val serverDiamonds = (wallet.optLong("diamonds") - pendingExDiamonds).coerceAtLeast(0L)
+                val displayedBalance = (serverBaseBalance + NativeWalletPending.delta(context, walletUserId)).coerceAtLeast(0L)
+
+                dao.saveUserData(UserDataEntity(balance = displayedBalance, diamonds = serverDiamonds))
+                val syncedAt = System.currentTimeMillis()
+                walletCachePrefs.edit()
+                    .putLong(balanceKey, serverBaseBalance)
+                    .putLong(diamondsKey, serverDiamonds)
+                    .putLong(syncKey, syncedAt)
+                    .putLong("balance_$walletAccountId", serverBaseBalance)
+                    .putLong("diamonds_$walletAccountId", serverDiamonds)
+                    .putLong("last_sync_$walletAccountId", syncedAt)
+                    .apply()
+
+                if (coins != displayedBalance) coins = displayedBalance
+                if (diamonds != serverDiamonds) diamonds = serverDiamonds
+            }
         } finally {
+            if (showSplashLoading) {
+                splashProgress = 1f
+                delay(140L)
+                WalletSplashState.initialSplashCompleted = true
+                showSplashLoading = false
+            }
+            if (isManualPull) {
+                // Pull-down loading circle clean 1.2s dikh ke band hoga
+                val elapsed = System.currentTimeMillis() - refreshStartedAt
+                if (elapsed < 1200L) delay(1200L - elapsed)
+            }
             walletRefreshing = false
         }
     }
@@ -783,8 +1002,42 @@ private fun WalletNativePage(onBack: () -> Unit, initialTab: Int, onChat: (Strin
             }
         }
 
-        if (walletRefreshing) {
-            ZyoraLoadingCard(loading = true, modifier = Modifier.align(Alignment.Center))
+        // PULL-DOWN REFRESH CIRCLE (3-dot ZyoraLoadingCard hata diya)
+        val refreshTriggerPx = with(density) { 72.dp.toPx() }
+        val pullFraction = (pullDistancePx / refreshTriggerPx).coerceIn(0f, 1f)
+        if (walletRefreshing || pullDistancePx > 6f) {
+            val indicatorOffsetDp = if (walletRefreshing) {
+                58.dp
+            } else {
+                with(density) { (pullDistancePx * 0.72f).toDp() }.coerceAtMost(66.dp)
+            }
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .offset(y = indicatorOffsetDp)
+                    .size(40.dp)
+                    .shadow(6.dp, CircleShape)
+                    .clip(CircleShape)
+                    .background(Color.White),
+                contentAlignment = Alignment.Center
+            ) {
+                if (walletRefreshing) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(22.dp),
+                        color = Color(0xFF0044FF),
+                        strokeWidth = 2.5.dp
+                    )
+                } else {
+                    CircularProgressIndicator(
+                        progress = { pullFraction.coerceAtLeast(0.12f) },
+                        modifier = Modifier.size(22.dp),
+                        color = Color(0xFF0044FF),
+                        trackColor = Color(0xFFE5E7EB),
+                        strokeWidth = 2.5.dp
+                    )
+                }
+            }
         }
 
         if (tab == 1) {
@@ -796,7 +1049,7 @@ private fun WalletNativePage(onBack: () -> Unit, initialTab: Int, onChat: (Strin
                 Box(
                     Modifier.fillMaxWidth(0.75f).height(50.dp)
                         .clip(RoundedCornerShape(28.dp)).background(Color(0xFF0044FF))
-                        .clickable(enabled = !diamondExchangeInProgress) { startDiamondExchange() },
+                        .clickable { startDiamondExchange() },
                     contentAlignment = Alignment.Center
                 ) {
                     Text("Exchange", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
@@ -858,6 +1111,17 @@ private fun WalletNativePage(onBack: () -> Unit, initialTab: Int, onChat: (Strin
                     }
                     if (productId.isNotBlank()) playBilling.launch(productId)
                 }
+            )
+        }
+
+        // SAME-TO-SAME WHITE SPLASH LOADING PAGE
+        AnimatedVisibility(
+            visible = showSplashLoading,
+            exit = fadeOut(animationSpec = tween(durationMillis = 180))
+        ) {
+            WalletSplashLoadingPage(
+                progress = splashProgress,
+                modifier = Modifier.fillMaxSize()
             )
         }
     }
@@ -953,7 +1217,6 @@ private fun FirstRechargePackageDialog(
     onDismiss: () -> Unit,
     onBuyClick: () -> Unit
 ) {
-    // Entry reward video URL attached here while the card displays the Entry PNG image
     val entryRewardVideoUrl = remember { FIRST_RECHARGE_ENTRY_VIDEO }
 
     val shineTransition = rememberInfiniteTransition(label = "btnShineAnim")
@@ -984,7 +1247,6 @@ private fun FirstRechargePackageDialog(
                     indication = null
                 ) {}
         ) {
-            // Background Card PNG (Text is already inside this PNG)
             AsyncImage(
                 model = FIRST_RECHARGE_BG_CARD,
                 contentDescription = null,
@@ -992,7 +1254,6 @@ private fun FirstRechargePackageDialog(
                 contentScale = ContentScale.FillWidth
             )
 
-            // Inner Content Overlay (4 Tight Small Cards + Original-Height Blue Shine Button + Strikethrough Price)
             BoxWithConstraints(Modifier.matchParentSize()) {
                 if (maxHeight > 120.dp) {
                     val sidePad = maxWidth * 0.122f
@@ -1009,7 +1270,6 @@ private fun FirstRechargePackageDialog(
                             ),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        // 2x2 Tight Small Cards Grid (5dp closer horizontally across the middle)
                         Column(
                             modifier = Modifier.fillMaxWidth(),
                             verticalArrangement = Arrangement.spacedBy(0.dp)
@@ -1088,7 +1348,7 @@ private fun FirstRechargePackageDialog(
                                     .offset(y = (-4).dp),
                                 horizontalArrangement = Arrangement.spacedBy(0.dp)
                             ) {
-                                // Card 3: Entry (Displays Image; Video URL stored in entryRewardVideoUrl)
+                                // Card 3: Entry
                                 FirstRechargeSmallCard(
                                     iconUrl = FIRST_RECHARGE_ENTRY_IMG,
                                     label = "Entry",
@@ -1132,7 +1392,6 @@ private fun FirstRechargePackageDialog(
                             }
                         }
 
-                        // Bottom Blue Recharge Button — Original PNG Aspect Ratio + Lifted Up + Smooth Shine
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth(0.92f)
@@ -1193,7 +1452,6 @@ private fun FirstRechargeSmallCard(
         modifier = modifier.height(cardHeight),
         contentAlignment = Alignment.Center
     ) {
-        // Small Card Background PNG
         AsyncImage(
             model = FIRST_RECHARGE_SMALL_CARD,
             contentDescription = null,
@@ -1457,8 +1715,6 @@ private fun AgentContent(onChat: (String, String, String) -> Unit, currentUserId
     var loaded by remember { mutableStateOf(false) }
 
     LaunchedEffect(currentUserId, manualRefreshGeneration) {
-        // Cache-first: the approved seller cards render from SharedPreferences above.
-        // Do not poll every 15 seconds or refetch unchanged Agent data on each page open.
         val lastFetch = sellerCachePrefs.getLong("approved_sellers_synced_at", 0L)
         val cacheIsFresh = sellers.isNotEmpty() &&
             System.currentTimeMillis() - lastFetch in 0..(5 * 60 * 1000L)
@@ -1468,7 +1724,7 @@ private fun AgentContent(onChat: (String, String, String) -> Unit, currentUserId
             if (!refreshed.isNullOrEmpty()) {
                 val stableRows = refreshed.filter { it.uid.isNotBlank() && it.accountId.isNotBlank() }
                     .distinctBy { it.uid }
-                if (stableRows.isNotEmpty()) {
+                if (stableRows.isNotEmpty() && stableRows != sellers) {
                     sellers = stableRows
                     val cache = JSONArray()
                     stableRows.forEach { seller ->
@@ -1520,7 +1776,7 @@ private fun AgentContent(onChat: (String, String, String) -> Unit, currentUserId
         }
         val offlineListener = Emitter.Listener { args ->
             val id = args.firstOrNull()?.toString().orEmpty()
-            sellers.filter { it.uid == id || it.accountId == id }.forEach { seller ->
+            latestSellers.filter { it.uid == id || it.accountId == id }.forEach { seller ->
                 onlineById = onlineById + (seller.uid to false) + (seller.accountId to false)
             }
         }
@@ -1559,13 +1815,12 @@ private fun AgentContent(onChat: (String, String, String) -> Unit, currentUserId
 
             Column(
                 Modifier.fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp)) // Compact padding and corners
+                    .clip(RoundedCornerShape(12.dp))
                     .background(Color.White)
                     .padding(14.dp)
             ) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
 
-                    // Smaller Avatar Box like image with Border and thin Pill
                     Box(Modifier.size(46.dp), contentAlignment = Alignment.TopCenter) {
                         AsyncImage(
                             model = seller.image,
@@ -1580,7 +1835,6 @@ private fun AgentContent(onChat: (String, String, String) -> Unit, currentUserId
                                 ),
                             contentScale = ContentScale.Crop
                         )
-                        // Keep the Online/Offline label vertically and horizontally centered.
                         Box(
                             Modifier.align(Alignment.BottomCenter).offset(y = 2.dp)
                                 .height(12.dp)
@@ -1604,7 +1858,7 @@ private fun AgentContent(onChat: (String, String, String) -> Unit, currentUserId
                     Column(Modifier.weight(1f).padding(start = 10.dp)) {
                         Text(
                             text = seller.name,
-                            fontSize = 15.sp, // Smaller name text
+                            fontSize = 15.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color(0xFF111827),
                             maxLines = 1
@@ -1628,7 +1882,6 @@ private fun AgentContent(onChat: (String, String, String) -> Unit, currentUserId
                         }
                     }
 
-                    // Scaled down chat icon
                     AsyncImage(
                         model = RAW_WALLET + "IMG_20261105_125330.png",
                         contentDescription = "Chat",
@@ -1651,7 +1904,7 @@ private fun AgentContent(onChat: (String, String, String) -> Unit, currentUserId
                     )
                 }
 
-                Spacer(Modifier.height(14.dp)) // Less height to make it compact
+                Spacer(Modifier.height(14.dp))
 
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("Payment method:", fontSize = 13.sp, color = Color(0xFF374151))
@@ -1668,7 +1921,7 @@ private fun AgentContent(onChat: (String, String, String) -> Unit, currentUserId
                         AsyncImage(
                             model = paymentLogo,
                             contentDescription = seller.paymentMethod,
-                            modifier = Modifier.size(22.dp).clip(androidx.compose.foundation.shape.CircleShape),
+                            modifier = Modifier.size(22.dp).clip(CircleShape),
                             contentScale = ContentScale.Crop
                         )
                     } else {
@@ -1759,7 +2012,6 @@ private fun PillTab(t: String, selected: Boolean, m: Modifier, onClick: () -> Un
 
 @Composable
 private fun Pack(c: String, p: Int, m: Modifier, onClick: () -> Unit) {
-    // Prices are integer INR values, independent of device locale/region formatting.
     val priceText = "₹" + String.format(java.util.Locale.US, "%,d", p)
     var coinFontSize by remember(c) { mutableStateOf(if (c.length >= 9) 19.sp else 20.sp) }
     var priceFontSize by remember(priceText) { mutableStateOf(17.sp) }
@@ -1774,7 +2026,6 @@ private fun Pack(c: String, p: Int, m: Modifier, onClick: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        // 1st Line: Image + Value (Single line guaranteed on all Android screens)
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -1801,7 +2052,6 @@ private fun Pack(c: String, p: Int, m: Modifier, onClick: () -> Unit) {
             )
         }
 
-        // 2nd Line: Amount (Original centered position, slightly larger, single line guaranteed)
         Text(
             text = priceText,
             modifier = Modifier.padding(top = 4.dp),
