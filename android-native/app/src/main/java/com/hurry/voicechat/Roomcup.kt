@@ -63,7 +63,6 @@ fun RoomDailyCupTotal(roomId: String, roomSocket: Socket? = null) {
             timeZone = TimeZone.getTimeZone("Asia/Kolkata")
         }.format(Date()))
     }
-    var refresh by remember(roomId) { mutableIntStateOf(0) }
     DisposableEffect(roomSocket, roomId) {
         val listener = Emitter.Listener { args ->
             val payload = args.firstOrNull() as? JSONObject ?: return@Listener
@@ -146,7 +145,6 @@ fun RoomCupSheet(roomId:String,userId:String,userName:String,userImage:String,on
     var entries by remember { mutableStateOf(emptyList<CupEntry>()) }
     var mine by remember { mutableStateOf<CupEntry?>(null) }
     var loading by remember { mutableStateOf(true) }
-    var refreshTick by remember { mutableIntStateOf(0) }
 
     // Request one authoritative roster when Online Users opens. After this,
     // RoomPage's existing room_presence Socket.IO push keeps the list current
@@ -214,7 +212,7 @@ fun RoomCupSheet(roomId:String,userId:String,userName:String,userImage:String,on
         }
     }
     
-    LaunchedEffect(roomId,period,refreshTick) {
+    LaunchedEffect(roomId,period) {
         val data=withContext(Dispatchers.IO) { runCatching {
             // The contribution API is MongoDB-backed and returns canonical sender
             // profiles/levels. Do not let a stale XML snapshot replace this result.
