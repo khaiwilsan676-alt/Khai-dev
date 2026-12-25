@@ -1420,9 +1420,9 @@ fun NativeChatScreen(
     DisposableEffect(receiverId, currentUserId, name) {
         if (isOfficial || receiverId.isBlank() || currentUserId.isBlank()) return@DisposableEffect onDispose { }
         val opts = IO.Options().apply {
-            // Keep Socket.IO's polling-to-WebSocket upgrade fallback. Forcing
-            // WebSocket-only disconnects chats on mobile networks that briefly
-            // block or reset upgraded connections.
+            // Private chat is WebSocket-only: no Engine.IO HTTP long-polling
+            // handshake, fallback, or periodic HTTP polling transport.
+            transports = arrayOf("websocket")
             reconnection = true
             reconnectionAttempts = Int.MAX_VALUE
             reconnectionDelay = 1000
