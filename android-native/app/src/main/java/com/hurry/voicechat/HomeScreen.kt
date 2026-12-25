@@ -370,6 +370,7 @@ fun HomeScreen(
     }
     var checkInDay by remember(checkInUserId) { mutableIntStateOf(checkInPrefs.getInt("day:$checkInUserId", 1).coerceIn(1, 7)) }
     var claimedToday by remember(checkInUserId) { mutableStateOf(checkInPrefs.getString("date:$checkInUserId", "") == checkInToday) }
+    val checkInScope = rememberCoroutineScope()
     var checkInSubmitting by remember { mutableStateOf(false) }
     // Live active-room counts are Room presence data. Receive them on the
     // existing Room Socket.IO event channel; do not keep an HTTP/SSE stream open.
