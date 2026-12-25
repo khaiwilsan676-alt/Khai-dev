@@ -158,10 +158,10 @@ private object NativeRoomMemoryCache {
     var liveRoomCounts by mutableStateOf<Map<String, Int>>(emptyMap())
     var lastRefreshAt: Long = 0L
     var refreshInFlight: Boolean = false
-    var isRefreshing by mutableStateOf(false)
 }
 
-// Request an immediate server reconciliation after a room is created or its settings are saved.
+// Request an immediate server reconciliation after a room is created or its settings are saved
+// by the room-management flow; Home itself does not expose pull-to-refresh.
 private object NativeRoomCatalogueSocket {
     @Volatile var socket: Socket? = null
 }
@@ -509,16 +509,10 @@ fun HomeScreen(
                     val category = payload.optString("tab").lowercase()
                     if (category !in listOf("honour", "charm", "room")) return
                     val rows = payload.optJSONArray("leaderboard") ?: return
-                    if (rows.length() == 0) {
-                        NativeLeaderboardAvatarCache.avatars[category] = listOf("", "", "")
-                        NativeLeaderboardAvatarCache.save(context, category, listOf("", "", ""))
-                        if (listOf("honour", "charm", "room").all { it in NativeLeaderboardAvatarCache.avatars }) {
-                            NativeLeaderboardAvatarCache.lastRefreshAt = System.currentTimeMillis()
-                            NativeLeaderboardAvatarCache.saveRefreshTime(context)
-                            leaderboardAvatarsReady = true
-                        }
-                        return
-                    }
+                    // Empty or incomplete snapshots are not deletion events. Keep the
+                    // last known-good avatars visible until a real leaderboard update
+                    // supplies replacement profile images.
+                    if (rows.length() == 0) return
                     val ranked = (0 until minOf(3, rows.length())).map { index ->
                         val row = rows.optJSONObject(index) ?: JSONObject()
                         val raw = sequenceOf("image", "dp", "photoURL", "photoUrl", "avatar", "avatarUrl", "profileImage", "picture")
@@ -536,8 +530,18 @@ fun HomeScreen(
                         }
                     }
                     val next = (0..2).map { ranked.getOrNull(it).orEmpty() }
-                    NativeLeaderboardAvatarCache.avatars[category] = listOf(next.getOrNull(1).orEmpty(), next[0], next.getOrNull(2).orEmpty())
-                    NativeLeaderboardAvatarCache.save(context, category, NativeLeaderboardAvatarCache.avatars[category].orEmpty())
+                    val ordered = listOf(next.getOrNull(1).orEmpty(), next[0], next.getOrNull(2).orEmpty())
+                    val previous = NativeLeaderboardAvatarCache.avatars[category].orEmpty().let { old ->
+                        if (old.size == 3) old else listOf("", "", "")
+                    }
+                    val merged = ordered.mapIndexed { index, incoming ->
+                        incoming.takeIf { it.isNotBlank() } ?: previous[index]
+                    }
+                    // Never replace a working avatar with an empty/default URL.
+                    if (merged.any { it.isNotBlank() } && merged != previous) {
+                        NativeLeaderboardAvatarCache.avatars[category] = merged
+                        NativeLeaderboardAvatarCache.save(context, category, merged)
+                    }
                     if (listOf("honour", "charm", "room").all { key ->
                             NativeLeaderboardAvatarCache.avatars[key]?.size == 3 &&
                                 NativeLeaderboardAvatarCache.avatars[key].orEmpty().all(String::isNotBlank)
@@ -849,44 +853,9 @@ fun HomeScreen(
         }
     }
 
-    // 🔥 Outermost Box
-    var pullDistance by remember { mutableFloatStateOf(0f) }
-    val pullRefreshConnection = remember(listState) {
-        object : NestedScrollConnection {
-            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                // Observe the unconsumed pull at the top; never consume normal scroll movement.
-                if (available.y > 0f && listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0) {
-                    pullDistance = (pullDistance + available.y).coerceAtMost(180f)
-                } else if (available.y < 0f) {
-                    pullDistance = 0f
-                }
-                return Offset.Zero
-            }
-
-            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-                if (pullDistance >= 72f) {
-                    NativeRoomMemoryCache.isRefreshing = true
-                    requestHomeRoomRefresh()
-                }
-                pullDistance = 0f
-                return Velocity.Zero
-            }
-        }
-    }
+    // Homepage has no pull-to-refresh gesture. Live content is reconciled
+    // exclusively by Socket.IO snapshots and subsequent update events.
     Box(Modifier.fillMaxSize()) {
-        if (pullDistance >= 24f || NativeRoomMemoryCache.isRefreshing) {
-            Box(
-                Modifier.align(Alignment.TopCenter).padding(top = 8.dp)
-                    .size(34.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.96f)),
-                contentAlignment = Alignment.Center
-            ) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(20.dp),
-                    color = Color(0xFF2563EB),
-                    strokeWidth = 2.dp
-                )
-            }
-        }
         
         Column(
             Modifier.fillMaxSize()
@@ -956,7 +925,7 @@ fun HomeScreen(
                 ) {
                     LazyColumn(
                         state = listState,
-                        modifier = Modifier.fillMaxSize().offset(y = (-8).dp).nestedScroll(pullRefreshConnection)
+                        modifier = Modifier.fillMaxSize().offset(y = (-8).dp)
                             .pointerInput(selectedCountry) {
                                 var horizontalDrag = 0f
                                 detectHorizontalDragGestures(
