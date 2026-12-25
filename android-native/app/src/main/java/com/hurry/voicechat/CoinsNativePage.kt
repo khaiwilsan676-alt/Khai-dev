@@ -767,7 +767,7 @@ private fun WalletNativePage(onBack: () -> Unit, initialTab: Int, onChat: (Strin
             }
 
             // Agar cache me pehle se data hai toh splash ekdam fast complete kar do
-            if (!isManualPull && showSplashLoading && hasCachedWallet) {
+            if (showSplashLoading && hasCachedWallet) {
                 splashProgress = 0.65f
                 delay(80L)
                 splashProgress = 1f
