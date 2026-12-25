@@ -1,11 +1,15 @@
 package com.hurry.voicechat
 
 import com.google.firebase.auth.FirebaseAuth
+import io.socket.client.Ack
 import io.socket.client.IO
 import io.socket.client.Socket
 import io.socket.client.Ack
 import org.json.JSONObject
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -46,6 +50,43 @@ object SocketIOConfig {
                 }
                 active.emit(event, payload, ack)
             }
+        }
+    }
+
+    suspend fun requestAuthenticatedSnapshot(event: String, payload: JSONObject): JSONObject {
+        val token = getFirebaseIdToken() ?: error("Please sign in again.")
+        val socket = IO.socket(BASE_URL, IO.Options().apply {
+            transports = arrayOf("websocket")
+            reconnection = false
+            timeout = 12_000
+            extraHeaders = mapOf("Authorization" to listOf("Bearer $token"))
+        })
+        try {
+            return withTimeout(15_000L) {
+                suspendCancellableCoroutine { continuation ->
+                    val connectListener = io.socket.emitter.Emitter.Listener {
+                        socket.emit(event, payload, Ack { args ->
+                            if (!continuation.isActive) return@Ack
+                            val response = args.firstOrNull() as? JSONObject
+                            if (response == null || !response.optBoolean("ok")) {
+                                continuation.resumeWithException(
+                                    IllegalStateException(response?.optString("error")?.ifBlank { null } ?: "Snapshot request failed")
+                                )
+                            } else continuation.resume(response)
+                        })
+                    }
+                    socket.once(Socket.EVENT_CONNECT, connectListener)
+                    socket.connect()
+                    continuation.invokeOnCancellation {
+                        socket.off(Socket.EVENT_CONNECT, connectListener)
+                        socket.disconnect()
+                        socket.close()
+                    }
+                }
+            }
+        } finally {
+            socket.disconnect()
+            socket.close()
         }
     }
 
