@@ -1788,15 +1788,17 @@ fun StorePage(onBack: () -> Unit = {}, initialView: String = "store", userId: St
             val snapshot = JSONArray(items.toString())
             storeScope.launch(Dispatchers.Main.immediate) {
                 serverInventory = snapshot
+                val previousInventory = readNativeStoreInventoryCache(appContext, storeInventoryUserId)
+                val hadAvatarFrames = (0 until previousInventory.length()).any { index ->
+                    previousInventory.optJSONObject(index)?.optString("tab").equals("Avatar Frame", true)
+                }
+                val hasAvatarFrames = (0 until snapshot.length()).any { index ->
+                    snapshot.optJSONObject(index)?.optString("tab").equals("Avatar Frame", true)
+                }
                 writeNativeStoreInventoryCache(appContext, storeInventoryUserId, snapshot)
-                // Publish only the Avatar Frame section to its live UI consumers.
-                // The profile/room/me overlays then read this socket-written cache;
-                // no HTTP refresh or polling is needed.
-                if ((0 until snapshot.length()).any { index ->
-                        snapshot.optJSONObject(index)?.optString("tab").equals("Avatar Frame", true)
-                    } || (0 until readNativeStoreInventoryCache(appContext, storeInventoryUserId).length()).any { index ->
-                        readNativeStoreInventoryCache(appContext, storeInventoryUserId).optJSONObject(index)?.optString("tab").equals("Avatar Frame", true)
-                    }) {
+                // Publish only Avatar Frame changes to their live UI consumers.
+                // All three profile surfaces read this socket-written cache.
+                if (hadAvatarFrames || hasAvatarFrames) {
                     nativeAvatarFrameRefreshVersions[storeInventoryUserId] =
                         (nativeAvatarFrameRefreshVersions[storeInventoryUserId] ?: 0L) + 1L
                 }
