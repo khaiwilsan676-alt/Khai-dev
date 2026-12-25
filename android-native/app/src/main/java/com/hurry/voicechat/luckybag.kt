@@ -144,7 +144,9 @@ fun LuckyBag(senderId: String, senderName: String, senderImage: String, roomId: 
     LaunchedEffect(showClaim, roomId) {
         while (showClaim) {
             refreshClaimDetails()
-            kotlinx.coroutines.delay(5000L)
+            // Claims are live room data, but polling every 5s is excessive.
+            // Keep a slower safety refresh while the claim detail sheet is open.
+            kotlinx.coroutines.delay(15_000L)
         }
     }
 
