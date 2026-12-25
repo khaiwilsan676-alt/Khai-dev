@@ -240,15 +240,11 @@ fun NativeLoginScreen(onLoginSuccess: () -> Unit) {
             loading = true
             var launchingLegacy = false
             try {
-                val isPreBanned = if (cachedDeviceBanned != null) {
-                    cachedDeviceBanned == true
-                } else {
-                    googleLoading = true
-                    val result = initialBanCheckDeferred.await()
-                    googleLoading = false
-                    result
-                }
-                if (isPreBanned) {
+                // Do not hold the Google credential picker behind the screen-open
+                // ban-check request. The authenticated account/device ban check in
+                // syncHurryUser remains mandatory before login completes, so this
+                // only removes a redundant pre-authentication wait.
+                if (cachedDeviceBanned == true) {
                     triggerBanPill()
                     return@launch
                 }
