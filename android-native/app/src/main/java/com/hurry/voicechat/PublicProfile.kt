@@ -2820,7 +2820,18 @@ fun PublicProfileScreen(
                 Spacer(modifier = Modifier.height(16.dp))
                 
                 Button(
-                    onClick = { userBio = tempBio; showBioScreen = false; if (!isOtherUser) coroutineScope.launch { val fields = mapOf("bio" to tempBio); ProfilePersistence.save(profileRequestTarget, fields); } },
+                    onClick = {
+                        userBio = tempBio
+                        showBioScreen = false
+                        if (!isOtherUser) {
+                            val fields = mapOf("bio" to tempBio)
+                            val updated = JSONObject(liveProfileTags?.toString() ?: "{}").put("bio", tempBio)
+                            liveProfileTags = updated
+                            ProfilePersistence.updateCache(context, profileCacheKeys, fields)
+                            if (profileCacheKey.isNotBlank()) publicProfileSnapshotPrefs.edit().putString("profile:$profileCacheKey", updated.toString()).apply()
+                            coroutineScope.launch { ProfilePersistence.save(profileRequestTarget, fields) }
+                        }
+                    },
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(50.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1DC4E9)),
                     shape = RoundedCornerShape(12.dp)
@@ -2866,7 +2877,14 @@ fun PublicProfileScreen(
                                 if (today.get(java.util.Calendar.MONTH) < birth.get(java.util.Calendar.MONTH) ||
                                     (today.get(java.util.Calendar.MONTH) == birth.get(java.util.Calendar.MONTH) &&
                                         today.get(java.util.Calendar.DAY_OF_MONTH) < selectedDay)) 1 else 0).coerceIn(0, 120)
-                            if (!isOtherUser) coroutineScope.launch { val fields = mapOf("age" to userAge.toString()); ProfilePersistence.save(profileRequestTarget, fields); }
+                            if (!isOtherUser) {
+                                val fields = mapOf("age" to userAge.toString())
+                                val updated = JSONObject(liveProfileTags?.toString() ?: "{}").put("age", userAge)
+                                liveProfileTags = updated
+                                ProfilePersistence.updateCache(context, profileCacheKeys, fields)
+                                if (profileCacheKey.isNotBlank()) publicProfileSnapshotPrefs.edit().putString("profile:$profileCacheKey", updated.toString()).apply()
+                                coroutineScope.launch { ProfilePersistence.save(profileRequestTarget, fields) }
+                            }
                             showAgeScreen = false
                         }
                     )
@@ -2948,7 +2966,7 @@ fun PublicProfileScreen(
     }
 
     // Match the login screen's blue three-dot card, centered above the entire profile UI.
-    if (avatarSaving || nameSaving) {
+    if (avatarSaving) {
         Dialog(
             onDismissRequest = {},
             properties = DialogProperties(
