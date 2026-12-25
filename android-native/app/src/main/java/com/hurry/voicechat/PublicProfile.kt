@@ -457,7 +457,6 @@ fun PublicProfileScreen(
         }
         publicProfileGiftPrefs.edit().putString("gifts:$giftCacheKey", array.toString()).apply()
     }
-    var familyRefreshTick by remember(targetPresenceIds) { mutableIntStateOf(0) }
     var followRefreshTick by remember(targetPresenceIds) { mutableIntStateOf(0) }
     val followPrefs = remember(context) { context.getSharedPreferences("hurry_auth", Context.MODE_PRIVATE) }
     val myFollowIdentity = followPrefs.getString("accountId", "").orEmpty().ifBlank { followPrefs.getString("uid", "").orEmpty() }
@@ -602,7 +601,13 @@ fun PublicProfileScreen(
         val familyUpdatedListener = Emitter.Listener { args ->
             val payload = args.firstOrNull() as? JSONObject ?: return@Listener
             val changedFamilyId = payload.optString("familyId").trim()
-            if (changedFamilyId.isNotBlank()) mainHandler.post { familyRefreshTick++ }
+            val memberCount = payload.optInt("memberCount", -1)
+            if (changedFamilyId.isNotBlank() && changedFamilyId == ownFamilyCode && memberCount >= 0) {
+                mainHandler.post {
+                    hasOwnFamily = true
+                    ownFamilyMemberCount = memberCount
+                }
+            }
         }
         val inventoryListener = Emitter.Listener { args ->
             val payload = args.firstOrNull() as? JSONObject ?: return@Listener
@@ -1203,35 +1208,8 @@ fun PublicProfileScreen(
     // Profile fields and gifts are patched directly by their Socket.IO events.
     // There is deliberately no profile-section HTTP refresh effect here.
 
-    LaunchedEffect(familyRefreshTick, ownFamilyCode, isOtherUser, targetPresenceIds) {
-        if (familyRefreshTick <= 0) return@LaunchedEffect
-        val latestFamily = withContext(Dispatchers.IO) {
-            runCatching {
-                if (!isOtherUser) FamilyProfileApi.mine()
-                else ownFamilyCode.takeIf { it.isNotBlank() }?.let { FamilyProfileApi.load(it) }
-            }.getOrNull()
-        }
-        if (latestFamily != null && latestFamily.id.isNotBlank()) {
-            val targetIds = if (isOtherUser) targetPresenceIds else setOf(
-                authPrefs.getString("uid", "").orEmpty(), currentUserId,
-                authPrefs.getString("id", "").orEmpty(), authPrefs.getString("accountId", "").orEmpty()
-            ).filter { it.isNotBlank() }.toSet()
-            val isMember = latestFamily.members.any { it.uid in targetIds || it.accountId in targetIds } ||
-                latestFamily.ownerUid in targetIds || latestFamily.ownerAccountId in targetIds
-            ownFamilyCode = if (isMember) latestFamily.id else ""
-            hasOwnFamily = isMember
-            ownFamilyName = if (isMember) latestFamily.name else ""
-            ownFamilyImage = if (isMember) latestFamily.image else ""
-            ownFamilyCreatorId = latestFamily.ownerAccountId
-            ownFamilyMemberCount = if (isMember) latestFamily.members.size else 0
-        } else if (!isOtherUser) {
-            hasOwnFamily = false
-            ownFamilyCode = ""
-            ownFamilyName = ""
-            ownFamilyImage = ""
-            ownFamilyMemberCount = 0
-        }
-    }
+    // Family membership events carry the updated member count; patch the card
+    // directly instead of re-fetching the family over HTTP.
 
     val avatarLetter = userName.take(1).uppercase()
     
