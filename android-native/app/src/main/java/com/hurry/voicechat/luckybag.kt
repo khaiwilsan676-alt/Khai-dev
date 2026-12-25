@@ -101,43 +101,8 @@ fun LuckyBag(senderId: String, senderName: String, senderImage: String, roomId: 
             claimLoading = false
         }
 
-        // Server's room snapshot is Redis-first and includes the current claims.
-        // MongoDB synchronization happens on the backend without blocking this read.
-        val remote = withContext(Dispatchers.IO) {
-            runCatching {
-                val encoded = java.net.URLEncoder.encode(roomId, "UTF-8")
-                val connection = (ZyoraHttpGateway.openConnection("https://zyora-group-voice-chat.onrender.com/api/lucky-bag/room/" + encoded) as HttpURLConnection).apply {
-                    connectTimeout = 3500
-                    readTimeout = 4500
-                }
-                try {
-                    if (connection.responseCode !in 200..299) JSONObject()
-                    else JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
-                        .optJSONObject("bag") ?: JSONObject()
-                } finally { connection.disconnect() }
-            }.getOrDefault(JSONObject())
-        }
-        val bagId = remote.optString("bagId").ifBlank { localBagId }
-        val remoteRows = remote.optJSONArray("claims")?.let { array ->
-            (0 until array.length()).mapNotNull { array.optJSONObject(it) }
-        }.orEmpty()
-        val cachedRemoteRows = if (remoteRows.isNotEmpty()) withContext(Dispatchers.IO) {
-            val db = NativeIndexDatabase(context)
-            remoteRows.map { row ->
-                JSONObject(row.toString())
-                    .put("bagId", bagId)
-                    .put("roomId", roomId)
-                    .put("bagAmount", remote.optLong("amount", 0L))
-                    .put("recipients", remote.optInt("recipients", 0))
-                    .put("claimedCount", remote.optInt("claimedCount", remoteRows.size))
-                    .put("claimedTotal", remote.optLong("claimedTotal", remoteRows.sumOf { it.optLong("amount", 0L) }))
-                    .also { saved -> db.saveLuckyBagClaim(bagId, roomId, saved.optString("userId"), saved) }
-            }
-        } else emptyList()
-        if (remote.has("bagId")) {
-            claimBagData = remote
-            claimRows = cachedRemoteRows
-        }
+        // Redis-first Socket.IO room snapshot below supplies current bag details
+        // and claims; this loader never performs a second HTTP read.
         claimLoading = false
     }
 
