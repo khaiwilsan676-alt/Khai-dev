@@ -134,78 +134,6 @@ private fun dragonRoundId(now: Long = System.currentTimeMillis()): Long =
     ((now - dragonRoundReset(now)).coerceAtLeast(0L) / DRAGON_ROUND_DURATION_MS) + 1L
 
 private data class DragonRoundWinner(val name: String, val avatar: String, val win: Long)
-private data class DragonWalletResponse(val success: Boolean, val balance: Long, val error: String, val statusCode: Int = 0)
-
-private suspend fun dragonWalletRequest(
-    userId: String,
-    transactionId: String,
-    amount: Long,
-    action: String
-): DragonWalletResponse = withContext(Dispatchers.IO) {
-    runCatching {
-        val connection = (URL("${SocketIOConfig.BASE_URL}/api/wallet/dragon-battle").openConnection() as HttpURLConnection).apply {
-            requestMethod = "POST"
-            connectTimeout = 45000
-            readTimeout = 45000
-            doOutput = true
-            setRequestProperty("Content-Type", "application/json; charset=utf-8")
-            setRequestProperty("Cache-Control", "no-cache")
-            setRequestProperty("Accept", "application/json")
-        }
-        try {
-            val payload = JSONObject()
-                .put("userId", userId)
-                .put("transactionId", transactionId)
-                .put("amount", amount)
-                .put("action", action)
-            connection.outputStream.bufferedWriter().use { it.write(payload.toString()) }
-            val code = connection.responseCode
-            val body = (if (code in 200..299) connection.inputStream else connection.errorStream)
-                ?.bufferedReader()?.use { it.readText() }.orEmpty().trim()
-            val json = runCatching { JSONObject(body) }.getOrNull()
-            if (json == null) {
-                val preview = body.take(140).replace(Regex("\\s+"), " ")
-                DragonWalletResponse(
-                    success = false,
-                    balance = -1L,
-                    error = "Wallet server returned non-JSON (HTTP $code): $preview",
-                    statusCode = code
-                )
-            } else {
-                DragonWalletResponse(
-                    success = code in 200..299 && json.optBoolean("success"),
-                    balance = json.optLong("balance", -1L),
-                    error = json.optString("error", "Wallet update failed"),
-                    statusCode = code
-                )
-            }
-        } finally {
-            connection.disconnect()
-        }
-    }.getOrElse { DragonWalletResponse(false, -1L, it.message ?: "Wallet connection failed", 0) }
-}
-
-private suspend fun fetchDragonWallet(userId: String): Long? = withContext(Dispatchers.IO) {
-    runCatching {
-        val encoded = java.net.URLEncoder.encode(userId, "UTF-8")
-        val connection = (URL("${SocketIOConfig.BASE_URL}/api/wallet/dragon-battle/$encoded").openConnection() as HttpURLConnection).apply {
-            connectTimeout = 45000
-            readTimeout = 45000
-            setRequestProperty("Cache-Control", "no-cache")
-            setRequestProperty("Accept", "application/json")
-        }
-        try {
-            val code = connection.responseCode
-            if (code !in 200..299) return@runCatching null
-            val body = connection.inputStream.bufferedReader().use { it.readText() }.trim()
-            val json = runCatching { JSONObject(body) }.getOrNull() ?: return@runCatching null
-            json.optLong("balance", -1L).takeIf { it >= 0L }
-        } finally {
-            connection.disconnect()
-        }
-    }.getOrNull()
-}
-
 private const val BASE_URL =
     "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/"
 
@@ -1901,6 +1829,16 @@ private fun DragonBattleMainOverlay(
         }
     }
 
+    DisposableEffect(dragonGameSocket) {
+        val socket = dragonGameSocket
+        val onReconnect = io.socket.emitter.Emitter.Listener {
+            scope.launch { runCatching { syncDragonWalletChanges() } }
+        }
+        socket?.on(Socket.EVENT_CONNECT, onReconnect)
+        if (socket?.connected() == true) scope.launch { runCatching { syncDragonWalletChanges() } }
+        onDispose { socket?.off(Socket.EVENT_CONNECT, onReconnect) }
+    }
+
     fun queueDragonWalletChange(delta: Long, action: String, onRejected: () -> Unit = {}) {
         if (dragonWalletUserId.isBlank() || delta == 0L) {
             onRejected()
@@ -1946,16 +1884,6 @@ private fun DragonBattleMainOverlay(
             } else {
                 // Keep wallet reconnect/retry state silent; do not cover the Dragon Battle table.
                 walletReady = false
-            }
-        }
-    }
-
-    LaunchedEffect(dragonWalletUserId) {
-        if (dragonWalletUserId.isNotBlank()) {
-            while (true) {
-                delay(15000L)
-                runCatching { syncDragonWalletChanges() }
-                    .onFailure { android.util.Log.w("DragonBattle", "Pending wallet retry deferred", it) }
             }
         }
     }
