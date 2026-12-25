@@ -2068,6 +2068,14 @@ fun RoomPage(
                         }
                     }
                     if (payload.has("roomName")) roomName = payload.optString("roomName", latestRoomName)
+                    if (payload.has("roomDp")) {
+                        val rawRoomDp = payload.optString("roomDp").trim()
+                        if (rawRoomDp.startsWith("data:image/", true)) {
+                            roomImage = "https://zyora-group-voice-chat.onrender.com/api/rooms/image?roomId=" + java.net.URLEncoder.encode(roomId, "UTF-8")
+                        } else if (rawRoomDp.isNotBlank() && rawRoomDp != "null" && rawRoomDp != "undefined") {
+                            roomImage = if (rawRoomDp.startsWith("/")) "https://zyora-group-voice-chat.onrender.com$rawRoomDp" else rawRoomDp
+                        }
+                    }
                     if (payload.has("addedAdminId")) {
                         val addedAdminId = payload.optString("addedAdminId").trim()
                         val addedAdminName = payload.optString("addedAdminName").trim().ifBlank { "User" }
