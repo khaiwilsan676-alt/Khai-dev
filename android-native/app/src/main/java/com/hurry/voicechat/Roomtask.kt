@@ -47,6 +47,11 @@ import kotlinx.coroutines.withTimeout
 import kotlin.coroutines.resume
 import com.google.firebase.auth.FirebaseUser
 import java.util.Calendar
+import io.socket.client.Ack
+import io.socket.client.IO
+import io.socket.client.Socket
+import io.socket.emitter.Emitter
+import kotlin.coroutines.resumeWithException
 
 private data class NativeRoomTaskRow(val title: String, val reward: String, val icon: String)
 private data class NativeRoomTaskStatus(val complete: Boolean, val claimed: Boolean, val progress: Float = 0f)
@@ -62,6 +67,29 @@ private fun parseNativeRoomTaskStatuses(response: JSONObject): Map<Int, NativeRo
             )
         }
     }.toMap()
+}
+
+
+private fun persistNativeRoomTaskStatus(
+    prefs: android.content.SharedPreferences,
+    cacheKey: String,
+    taskId: Int,
+    status: NativeRoomTaskStatus
+) {
+    runCatching {
+        val cached = JSONObject(prefs.getString(cacheKey, "{}") ?: "{}")
+        val tasks = cached.optJSONArray("tasks") ?: return@runCatching
+        for (index in 0 until tasks.length()) {
+            val item = tasks.optJSONObject(index) ?: continue
+            if (item.optInt("taskId") == taskId) {
+                item.put("complete", status.complete)
+                item.put("claimed", status.claimed)
+                item.put("progressPercent", status.progress * 100.0)
+                break
+            }
+        }
+        prefs.edit().putString(cacheKey, cached.toString()).apply()
+    }
 }
 
 private object NativeRoomTaskApi {
@@ -91,6 +119,65 @@ private object NativeRoomTaskApi {
                     }
                 }
             }
+        }
+    }
+
+
+    // Claim rewards over an authenticated Socket.IO acknowledgement; no claim POST
+    // and no follow-up task GET. MongoDB transaction and wallet validation stay server-side.
+    suspend fun claimRealtime(roomId: String, taskId: Int): JSONObject = withContext(Dispatchers.IO) {
+        val user = awaitSignedInUser()
+        val token = Tasks.await(user.getIdToken(false), 30, TimeUnit.SECONDS).token
+            ?: error("Authentication token unavailable.")
+        val options = IO.Options().apply {
+            transports = arrayOf("websocket")
+            reconnection = false
+            timeout = 15000
+        }
+        val socket = IO.socket(BASE, options)
+        try {
+            withTimeout(20000L) {
+                suspendCancellableCoroutine { continuation ->
+                    val connectListener = Emitter.Listener {
+                        val payload = JSONObject()
+                            .put("roomId", roomId)
+                            .put("taskId", taskId)
+                            .put("token", token)
+                        socket.emit("room_task_claim", payload, Ack { args ->
+                            val result = args.firstOrNull() as? JSONObject
+                            if (continuation.isActive) {
+                                if (result?.optBoolean("success") == true) {
+                                    continuation.resume(result)
+                                } else {
+                                    continuation.resumeWithException(
+                                        IllegalStateException(result?.optString("error")
+                                            ?.takeIf { !it.isNullOrBlank() } ?: "Unable to claim reward.")
+                                    )
+                                }
+                            }
+                        })
+                    }
+                    val errorListener = Emitter.Listener { args ->
+                        if (continuation.isActive) {
+                            continuation.resumeWithException(
+                                IllegalStateException(args.firstOrNull()?.toString() ?: "Socket connection failed.")
+                            )
+                        }
+                    }
+                    socket.on(Socket.EVENT_CONNECT, connectListener)
+                    socket.on(Socket.EVENT_CONNECT_ERROR, errorListener)
+                    continuation.invokeOnCancellation {
+                        socket.off(Socket.EVENT_CONNECT, connectListener)
+                        socket.off(Socket.EVENT_CONNECT_ERROR, errorListener)
+                        socket.disconnect()
+                        socket.close()
+                    }
+                    socket.connect()
+                }
+            }
+        } finally {
+            socket.disconnect()
+            socket.close()
         }
     }
 
@@ -499,8 +586,12 @@ fun Roomtask(roomId: String, onBack: () -> Unit = {}) {
                                                     }
                                                 } else if (canClaim) {
                                                     claimingTask = taskId
+                                                    val previousStatus = status ?: NativeRoomTaskStatus(true, false, 1f)
+                                                    val optimisticStatus = NativeRoomTaskStatus(true, true, 1f)
+                                                    taskStatuses = taskStatuses + (taskId to optimisticStatus)
+                                                    persistNativeRoomTaskStatus(taskStatusPrefs, taskCacheKey, taskId, optimisticStatus)
                                                     scope.launch {
-                                                        runCatching { NativeRoomTaskApi.request(taskRoomId, taskId) }
+                                                        runCatching { NativeRoomTaskApi.claimRealtime(taskRoomId, taskId) }
                                                             .onSuccess { response ->
                                                                 val newBalance = response.optLong("balance", -1L)
                                                                 if (newBalance >= 0L) {
@@ -522,17 +613,10 @@ fun Roomtask(roomId: String, onBack: () -> Unit = {}) {
                                                                         ))
                                                                     }
                                                                 }
-                                                                taskStatuses = taskStatuses + (taskId to NativeRoomTaskStatus(true, true, 1f))
-                                                                runCatching { NativeRoomTaskApi.request(taskRoomId) }
-                                                                    .onSuccess { refreshed ->
-                                                                        val array = refreshed.optJSONArray("tasks")
-                                                                        if (array != null) {
-                                                                            taskStatuses = parseNativeRoomTaskStatuses(refreshed)
-                                                                            taskStatusPrefs.edit().putString(taskCacheKey, refreshed.toString()).apply()
-                                                                        }
-                                                                    }
                                                             }
                                                             .onFailure { error ->
+                                                                taskStatuses = taskStatuses + (taskId to previousStatus)
+                                                                persistNativeRoomTaskStatus(taskStatusPrefs, taskCacheKey, taskId, previousStatus)
                                                                 android.widget.Toast.makeText(context, error.message ?: "Unable to claim reward.", android.widget.Toast.LENGTH_SHORT).show()
                                                             }
                                                         claimingTask = 0
