@@ -4735,24 +4735,6 @@ private fun RoomSeatInviteDialog(
     }
 }
 
-private object NativeRoomMessageProfileRefresh {
-    private val lastRefreshByUser = mutableMapOf<String, Long>()
-    fun shouldRefresh(accountId: String, now: Long = System.currentTimeMillis()): Boolean {
-        if (accountId.isBlank()) return false
-        return synchronized(lastRefreshByUser) {
-            val last = lastRefreshByUser[accountId] ?: 0L
-            if (now - last >= 60_000L) {
-                lastRefreshByUser[accountId] = now
-                if (lastRefreshByUser.size > 2000) {
-                    val cutoff = now - 10 * 60_000L
-                    lastRefreshByUser.entries.removeAll { it.value < cutoff }
-                }
-                true
-            } else false
-        }
-    }
-}
-
 @Composable private fun NativeMessage(m:NativeRoomMessage, roomOwnerId: String, roomAdminIds: List<String> = emptyList(), isCovered: Boolean = false, onAvatarClick: () -> Unit = {}, onMentionClick: (NativeMention) -> Unit = {}, onCopyMessage: (String) -> Unit = {}){
     val context = LocalContext.current
     var showRoomImagePreview by remember(m.id) { mutableStateOf(false) }
@@ -4760,33 +4742,10 @@ private object NativeRoomMessageProfileRefresh {
     var profileTags by remember(m.senderAccountId) { mutableStateOf<JSONObject?>(null) }
     LaunchedEffect(m.senderAccountId) {
         if (m.senderAccountId.isNotBlank()) {
-            // SQLite reads/writes and remote profile refreshes must never run on the
-            // Compose main thread while the room chat is being laid out.
-            val cached = withContext(Dispatchers.IO) {
+            // Room chat renders from the local profile snapshot and the live Socket.IO
+            // room payloads. Do not run periodic HTTP profile refreshes while a room is open.
+            profileTags = withContext(Dispatchers.IO) {
                 runCatching { profileDb.loadProfile(m.senderAccountId) }.getOrNull()
-            }
-            profileTags = cached
-            // Room chat can render dozens of messages from the same people. Refresh each
-            // sender profile at most once per minute; render the SQLite snapshot immediately
-            // instead of issuing one HTTP request per message.
-            val remote = if (NativeRoomMessageProfileRefresh.shouldRefresh(m.senderAccountId)) {
-                runCatching {
-                    ProfilePersistence.load(
-                        TargetUser(uid = m.senderAccountId, id = m.senderAccountId, accountId = m.senderAccountId, name = m.sender, image = m.senderImage)
-                    )
-                }.getOrNull()
-            } else null
-            if (remote != null) {
-                val merged = JSONObject(cached?.toString() ?: "{}")
-                listOf("officialHeadTag", "officialTag", "adminTag", "serviceTag", "coinSellerTag", "coinSeller", "sellerTag", "csTag", "hostTag", "isHost").forEach { key ->
-                    if (remote.has(key)) merged.put(key, remote.opt(key))
-                }
-                val remoteName = sequenceOf("name", "displayName", "userName").map { remote.optString(it, "") }.firstOrNull { it.isNotBlank() && it != "null" } ?: m.sender
-                val remoteImage = sequenceOf("image", "dp", "photo", "photoURL", "photoUrl", "avatar", "avatarUrl", "profileImage", "profileImageUrl", "profile_image", "imageUrl", "picture").map { remote.optString(it, "") }.firstOrNull { it.isNotBlank() && it != "null" } ?: ZYORA_DEFAULT_AVATAR_URL
-                if (remoteName.isNotBlank()) merged.put("name", remoteName)
-                if (remoteImage.isNotBlank()) merged.put("image", remoteImage)
-                withContext(Dispatchers.IO) { profileDb.saveProfile(m.senderAccountId, merged) }
-                profileTags = merged
             }
         }
     }
