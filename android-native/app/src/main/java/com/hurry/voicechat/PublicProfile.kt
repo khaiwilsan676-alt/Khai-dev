@@ -771,7 +771,7 @@ fun PublicProfileScreen(
                 val data = payload.optJSONObject("user") ?: payload.optJSONObject("profile") ?: payload
                 mainHandler.post {
                     val patched = JSONObject(liveProfileTags?.toString() ?: "{}")
-                    val fields = listOf("name", "displayName", "userName", "nickname", "image", "dp", "photo", "photoURL", "photoUrl", "avatar", "avatarUrl", "profileImage", "profileImageUrl", "profile_image", "imageUrl", "picture", "bio", "age", "gender", "country", "countryName", "countryCode", "country_code", "nationality", "location", "officialHeadTag", "officialTag", "adminTag", "serviceTag", "csTag", "hostTag", "isHost", "coinSellerTag", "coinSeller", "sellerTag", "vipId", "vipIdDays", "vipIdAssignedAt", "vipIdExpiresAt", "vipIdBadge", "vipIdBadgeType", "ownerImageTag", "ownerImageTagExpiresAt", "newTagImage", "newTagExpiresAt", "levelExp", "exp", "level", "userLevel", "lv")
+                    val fields = listOf("name", "displayName", "userName", "nickname", "image", "dp", "photo", "photoURL", "photoUrl", "avatar", "avatarUrl", "profileImage", "profileImageUrl", "profile_image", "imageUrl", "picture", "bio", "age", "gender", "country", "countryName", "countryCode", "country_code", "nationality", "location", "officialHeadTag", "officialTag", "adminTag", "serviceTag", "csTag", "hostTag", "isHost", "coinSellerTag", "coinSeller", "sellerTag", "vipId", "vipIdDays", "vipIdAssignedAt", "vipIdExpiresAt", "vipIdBadge", "vipIdBadgeType", "ownerImageTag", "ownerImageTagExpiresAt", "newTagImage", "newTagExpiresAt", "levelExp", "exp", "level", "userLevel", "lv", "coverPhoto", "coverPhotos", "albumImages")
                     fields.forEach { key -> if (data.has(key)) patched.put(key, data.opt(key)) }
                     if (data.has("receivedGifts") && !data.isNull("receivedGifts")) {
                         val gifts = normalizePublicProfileReceivedGifts(data)
@@ -788,6 +788,9 @@ fun PublicProfileScreen(
                         .mapNotNull { key -> usableProfileImage(data.optString(key, "")) }.firstOrNull()?.let { selectedAvatarUri = it }
                     if (data.has("bio")) userBio = data.optString("bio", "")
                     if (data.has("age")) userAge = data.optInt("age", userAge)
+                    if (data.has("coverPhotos")) coverPhotos = ProfilePersistence.stringList(data.optString("coverPhotos", "")).map { profileAsset(it) }
+                    else if (data.has("coverPhoto")) coverPhotos = data.optString("coverPhoto").takeIf { it.isNotBlank() }?.let { listOf(profileAsset(it)) } ?: emptyList()
+                    if (data.has("albumImages")) albumImages = ProfilePersistence.stringList(data.optString("albumImages", ""))
                     data.optString("gender").takeIf { it.isNotBlank() && it != "null" }?.let { userGender = it }
                     sequenceOf("country", "countryName", "countryCode", "country_code", "nationality", "location")
                         .map { data.optString(it, "").trim() }.firstOrNull { it.isNotBlank() && it != "null" }?.let { location = it }

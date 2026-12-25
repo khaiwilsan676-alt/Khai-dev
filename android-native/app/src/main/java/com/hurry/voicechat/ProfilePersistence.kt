@@ -9,6 +9,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.suspendCancellableCoroutine
 import com.google.firebase.auth.FirebaseAuth
+import io.socket.client.Ack
+import io.socket.client.IO
+import io.socket.client.Socket
+import io.socket.emitter.Emitter
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import org.json.JSONArray
@@ -120,47 +124,55 @@ internal object ProfilePersistence {
     }.getOrNull()
 
     suspend fun save(target: TargetUser?, fields: Map<String, String>) = withContext(Dispatchers.IO) {
+        val cacheUid = listOf(target?.uid, target?.id, target?.accountId, target?.displayAccountNumber)
+            .firstOrNull { !it.isNullOrBlank() && it != "—" }.orEmpty().trim()
         runCatching {
-            val uid = listOf(target?.uid, target?.id, target?.accountId, target?.displayAccountNumber).firstOrNull { !it.isNullOrBlank() && it != "—" }.orEmpty().trim()
+            val uid = listOf(target?.uid, target?.id, target?.accountId, target?.displayAccountNumber)
+                .firstOrNull { !it.isNullOrBlank() && it != "—" }.orEmpty().trim()
             if (uid.isBlank() || fields.isEmpty()) return@runCatching false
-            val payload = JSONObject().put("uid", uid).put("id", target?.id ?: uid)
-            val account = target?.accountId ?: target?.displayAccountNumber
-            if (!account.isNullOrBlank() && account != "—") payload.put("accountId", account)
-            val removeFields = fields.filter { (_, value) -> value.isBlank() || value == "[]" }.keys.toList()
-            fields.forEach { (key, value) -> payload.put(key, value) }
-            if (removeFields.isNotEmpty()) payload.put("removeFields", JSONArray(removeFields))
-            // Profile writes must carry the current Firebase identity. The server
-            // remains responsible for validating authorization and MongoDB persistence.
             val idToken = firebaseIdToken() ?: return@runCatching false
-            val connection = (URL("$API/api/users").openConnection() as HttpURLConnection).apply {
-                requestMethod = "PUT"
-                connectTimeout = 12000
-                readTimeout = 20000
-                doOutput = true
-                setRequestProperty("Content-Type", "application/json; charset=utf-8")
-                setRequestProperty("Accept", "application/json")
-                setRequestProperty("Authorization", "Bearer $idToken")
-                setRequestProperty("Cache-Control", "no-store")
-            }
+            val fieldPayload = JSONObject()
+            fields.forEach { (key, value) -> fieldPayload.put(key, value) }
+            val payload = JSONObject().put("token", idToken).put("fields", fieldPayload)
+            val socket = IO.socket(API, IO.Options().apply {
+                transports = arrayOf("websocket")
+                reconnection = false
+                timeout = 12000
+                auth = mapOf("token" to idToken)
+            })
             try {
-                connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
-                val status = connection.responseCode
-                val stream = if (status in 200..299) connection.inputStream else connection.errorStream
-                val response = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
-                if (status !in 200..299 || response.isBlank()) return@runCatching false
-                val result = JSONObject(response)
-                // HTTP 200 alone is insufficient: only accept an explicit server
-                // success plus the persisted user snapshot as a completed save.
-                result.optBoolean("success") && result.optJSONObject("user") != null
+                kotlinx.coroutines.withTimeout(15000L) {
+                    suspendCancellableCoroutine { continuation ->
+                        fun finish(saved: Boolean) {
+                            if (continuation.isActive) continuation.resume(saved)
+                            socket.off()
+                            socket.disconnect()
+                            socket.close()
+                        }
+                        socket.on(Socket.EVENT_CONNECT, Emitter.Listener {
+                            socket.emit("public_profile_update", payload, Ack { args ->
+                                val response = args.firstOrNull() as? JSONObject
+                                finish(response?.optBoolean("ok") == true)
+                            })
+                        })
+                        socket.on(Socket.EVENT_CONNECT_ERROR, Emitter.Listener { finish(false) })
+                        continuation.invokeOnCancellation {
+                            socket.off()
+                            socket.disconnect()
+                            socket.close()
+                        }
+                        socket.connect()
+                    }
+                }
             } finally {
-                connection.disconnect()
+                socket.off()
+                socket.disconnect()
+                socket.close()
             }
         }.getOrDefault(false).also { saved ->
             if (saved) {
-                val uid = listOf(target?.uid, target?.id, target?.accountId, target?.displayAccountNumber)
-                    .firstOrNull { !it.isNullOrBlank() && it != "—" }.orEmpty().trim()
                 ZyoraDataCache.invalidatePrefix("public-user-profile:", appContext())
-                ZyoraDataCache.invalidate("chat-peer-profile:$uid", appContext())
+                ZyoraDataCache.invalidate("chat-peer-profile:$cacheUid", appContext())
             }
         }
     }
