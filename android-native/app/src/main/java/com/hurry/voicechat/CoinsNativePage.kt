@@ -531,42 +531,9 @@ private fun WalletNativePage(onBack: () -> Unit, initialTab: Int, onChat: (Strin
     var tab by remember { mutableStateOf(initialTab) }
     val walletScrollState = rememberScrollState()
     val density = LocalDensity.current
-    var walletRefreshing by remember(walletUserId) { mutableStateOf(false) }
-    var manualRefreshGeneration by remember(walletUserId) { mutableIntStateOf(0) }
-    var pullDistancePx by remember(walletUserId) { mutableFloatStateOf(0f) }
-
-    // Same-to-same white splash loading state (cache ready ho to fast complete, baar-baar nahi dikhega)
+    // Cache-first wallet: display the last committed local snapshot immediately.
     var showSplashLoading by remember { mutableStateOf(!WalletSplashState.initialSplashCompleted) }
     var splashProgress by remember { mutableFloatStateOf(0.18f) }
-
-    val walletRefreshConnection = remember(walletScrollState, walletRefreshing, density) {
-        object : NestedScrollConnection {
-            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                if (available.y > 0f && walletScrollState.value == 0 && !walletRefreshing) {
-                    pullDistancePx = (pullDistancePx + available.y).coerceAtMost(with(density) { 120.dp.toPx() })
-                    return Offset(0f, available.y)
-                }
-                return Offset.Zero
-            }
-            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (available.y < 0f && pullDistancePx > 0f) {
-                    val consumedY = available.y.coerceAtLeast(-pullDistancePx)
-                    pullDistancePx = (pullDistancePx + consumedY).coerceAtLeast(0f)
-                    return Offset(0f, consumedY)
-                }
-                return Offset.Zero
-            }
-            override suspend fun onPreFling(available: Velocity): Velocity {
-                val shouldRefresh = pullDistancePx >= with(density) { 72.dp.toPx() } && !walletRefreshing
-                pullDistancePx = 0f
-                if (shouldRefresh) {
-                    walletRefreshing = true
-                    manualRefreshGeneration += 1
-                }
-                return Velocity.Zero
-            }
-        }
-    }
     // Render the last known wallet snapshot immediately; never flash zero while refreshes run.
     var coins by remember(walletUserId) {
         val base = walletCachePrefs.getLong("balance_$walletUserId", walletCachePrefs.getLong("balance_$walletAccountId", 0L)).coerceAtLeast(0L)
@@ -591,6 +558,74 @@ private fun WalletNativePage(onBack: () -> Unit, initialTab: Int, onChat: (Strin
         walletCachePrefs.registerOnSharedPreferenceChangeListener(listener)
         onDispose { walletCachePrefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
+
+    // One authenticated Socket.IO channel replaces wallet refresh and polling.
+    DisposableEffect(walletUserId, walletAccountId) {
+        var liveSocket: Socket? = null
+        var walletToken = ""
+        val walletListener = Emitter.Listener { args ->
+            val payload = args.firstOrNull() as? JSONObject ?: return@Listener
+            val eventUserId = payload.optString("userId")
+            if (eventUserId.isNotBlank() && eventUserId != walletUserId && eventUserId != walletAccountId) return@Listener
+            val balance = payload.optLong("balance", -1L)
+            if (balance < 0L) return@Listener
+            val cachedDiamonds = walletCachePrefs.getLong("diamonds_$walletUserId", diamonds)
+            val nextDiamonds = payload.optLong("diamonds", cachedDiamonds).coerceAtLeast(0L)
+            val updatedAt = payload.optLong("updatedAt", 0L).coerceAtLeast(0L)
+            val currentVersion = walletCachePrefs.getLong("wallet_version_$walletUserId", 0L)
+            if (updatedAt > 0L && updatedAt < currentVersion) return@Listener
+            walletEventGeneration += 1
+            val pendingCoins = NativeWalletPending.delta(context, walletUserId)
+            walletCachePrefs.edit()
+                .putLong("balance_$walletUserId", balance)
+                .putLong("diamonds_$walletUserId", nextDiamonds)
+                .putLong("last_sync_$walletUserId", updatedAt)
+                .putLong("wallet_version_$walletUserId", updatedAt)
+                .putLong("balance_$walletAccountId", balance)
+                .putLong("diamonds_$walletAccountId", nextDiamonds)
+                .putLong("last_sync_$walletAccountId", updatedAt)
+                .putLong("wallet_version_$walletAccountId", updatedAt)
+                .apply()
+            scope.launch(Dispatchers.IO) {
+                runCatching {
+                    dao.saveUserData(UserDataEntity(
+                        balance = (balance + pendingCoins).coerceAtLeast(0L),
+                        diamonds = nextDiamonds
+                    ))
+                }
+            }
+        }
+        val connectListener = Emitter.Listener {
+            liveSocket?.emit("wallet_subscribe", JSONObject().put("token", walletToken))
+        }
+        val connectionJob = scope.launch {
+            walletToken = SocketIOConfig.getFirebaseIdToken().orEmpty()
+            if (walletToken.isBlank()) return@launch
+            val active = runCatching {
+                IO.socket(SocketIOConfig.BASE_URL, IO.Options().apply {
+                    transports = arrayOf("websocket")
+                    reconnection = true
+                    reconnectionAttempts = Int.MAX_VALUE
+                    reconnectionDelay = 1000
+                    reconnectionDelayMax = 5000
+                    extraHeaders = mapOf("Authorization" to listOf("Bearer $walletToken"))
+                })
+            }.getOrNull() ?: return@launch
+            liveSocket = active
+            active.on(Socket.EVENT_CONNECT, connectListener)
+            active.on("wallet_balance_updated", walletListener)
+            active.connect()
+        }
+        onDispose {
+            connectionJob.cancel()
+            liveSocket?.off(Socket.EVENT_CONNECT, connectListener)
+            liveSocket?.off("wallet_balance_updated", walletListener)
+            liveSocket?.disconnect()
+            liveSocket?.close()
+            liveSocket = null
+        }
+    }
+
     var din by remember { mutableStateOf("") }
     var cin by remember { mutableStateOf("") }
 
@@ -699,17 +734,11 @@ private fun WalletNativePage(onBack: () -> Unit, initialTab: Int, onChat: (Strin
         onDispose { playBilling.close() }
     }
 
-    LaunchedEffect(walletUserId, manualRefreshGeneration) {
-        val isManualPull = manualRefreshGeneration > 0
-        val refreshStartedAt = System.currentTimeMillis()
+    LaunchedEffect(walletUserId) {
         if (walletUserId.isBlank()) {
-            if (showSplashLoading) {
-                splashProgress = 1f
-                delay(120L)
-                WalletSplashState.initialSplashCompleted = true
-                showSplashLoading = false
-            }
-            walletRefreshing = false
+            splashProgress = 1f
+            WalletSplashState.initialSplashCompleted = true
+            showSplashLoading = false
             return@LaunchedEffect
         }
         try {
@@ -745,74 +774,19 @@ private fun WalletNativePage(onBack: () -> Unit, initialTab: Int, onChat: (Strin
                 showSplashLoading = false
             }
 
-            val lastSyncedAt = walletCachePrefs.getLong(
-                syncKey,
-                walletCachePrefs.getLong("last_sync_$walletAccountId", 0L)
-            )
-            val cacheFresh = lastSyncedAt > 0L &&
-                System.currentTimeMillis() - lastSyncedAt in 0..60_000L
-            if (!isManualPull && cacheFresh) {
-                if (showSplashLoading) {
-                    splashProgress = 1f
-                    delay(120L)
-                    WalletSplashState.initialSplashCompleted = true
-                    showSplashLoading = false
-                }
-                return@LaunchedEffect
-            }
+            // No HTTP refresh/polling. The authenticated socket sends the
+            // initial canonical snapshot and each later committed wallet change.
+            splashProgress = 1f
+            WalletSplashState.initialSplashCompleted = true
+            showSplashLoading = false
+            return@LaunchedEffect
 
-            val refreshGeneration = walletEventGeneration
-            val wallet = if (showSplashLoading) {
-                splashProgress = 0.45f
-                withTimeoutOrNull(4500L) { fetchCanonicalWallet(walletUserId) }
-            } else {
-                fetchCanonicalWallet(walletUserId)
-            }
-
-            if (wallet != null && walletEventGeneration == refreshGeneration) {
-                val serverFirstRechargeDone = wallet.optBoolean("firstRechargeCompleted", false) ||
-                    wallet.optBoolean("firstRechargeBonusGranted", false) ||
-                    wallet.optBoolean("hasCompletedFirstRecharge", false)
-                if (serverFirstRechargeDone && !firstRechargeCompleted) {
-                    firstRechargeCompleted = true
-                    showFirstRechargePopup = false
-                    walletCachePrefs.edit()
-                        .putBoolean("first_recharge_completed_$walletUserId", true)
-                        .apply()
-                }
-                val pendingExCoins = WalletBackgroundExchangeQueue.pendingCoins(walletUserId)
-                val pendingExDiamonds = WalletBackgroundExchangeQueue.pendingDiamonds(walletUserId)
-                val serverBaseBalance = (wallet.optLong("balance") + pendingExCoins).coerceAtLeast(0L)
-                val serverDiamonds = (wallet.optLong("diamonds") - pendingExDiamonds).coerceAtLeast(0L)
-                val displayedBalance = (serverBaseBalance + NativeWalletPending.delta(context, walletUserId)).coerceAtLeast(0L)
-
-                dao.saveUserData(UserDataEntity(balance = displayedBalance, diamonds = serverDiamonds))
-                val syncedAt = System.currentTimeMillis()
-                walletCachePrefs.edit()
-                    .putLong(balanceKey, serverBaseBalance)
-                    .putLong(diamondsKey, serverDiamonds)
-                    .putLong(syncKey, syncedAt)
-                    .putLong("balance_$walletAccountId", serverBaseBalance)
-                    .putLong("diamonds_$walletAccountId", serverDiamonds)
-                    .putLong("last_sync_$walletAccountId", syncedAt)
-                    .apply()
-
-                if (coins != displayedBalance) coins = displayedBalance
-                if (diamonds != serverDiamonds) diamonds = serverDiamonds
-            }
         } finally {
             if (showSplashLoading) {
                 splashProgress = 1f
-                delay(140L)
                 WalletSplashState.initialSplashCompleted = true
                 showSplashLoading = false
             }
-            if (isManualPull) {
-                // Pull-down loading circle clean 1.2s dikh ke band hoga
-                val elapsed = System.currentTimeMillis() - refreshStartedAt
-                if (elapsed < 1200L) delay(1200L - elapsed)
-            }
-            walletRefreshing = false
         }
     }
 
@@ -869,7 +843,7 @@ private fun WalletNativePage(onBack: () -> Unit, initialTab: Int, onChat: (Strin
                         }
                     )
                 }
-                .then(if (tab == 2) Modifier.nestedScroll(walletRefreshConnection) else Modifier.nestedScroll(walletRefreshConnection).verticalScroll(walletScrollState))
+                .then(if (tab == 2) Modifier else Modifier.verticalScroll(walletScrollState))
             ) {
 
                 // ─── Banner ───
@@ -995,48 +969,10 @@ private fun WalletNativePage(onBack: () -> Unit, initialTab: Int, onChat: (Strin
                         },
                         onExchange = { startDiamondExchange() }
                     )
-                    2 -> AgentContent(onChat = onChat, currentUserId = walletUserId, manualRefreshGeneration = manualRefreshGeneration, modifier = Modifier.weight(1f))
+                    2 -> AgentContent(onChat = onChat, currentUserId = walletUserId, modifier = Modifier.weight(1f))
                 }
 
                 Spacer(Modifier.height(if (tab == 1) 100.dp else 24.dp))
-            }
-        }
-
-        // PULL-DOWN REFRESH CIRCLE (3-dot ZyoraLoadingCard hata diya)
-        val refreshTriggerPx = with(density) { 72.dp.toPx() }
-        val pullFraction = (pullDistancePx / refreshTriggerPx).coerceIn(0f, 1f)
-        if (walletRefreshing || pullDistancePx > 6f) {
-            val indicatorOffsetDp = if (walletRefreshing) {
-                58.dp
-            } else {
-                with(density) { (pullDistancePx * 0.72f).toDp() }.coerceAtMost(66.dp)
-            }
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .statusBarsPadding()
-                    .offset(y = indicatorOffsetDp)
-                    .size(40.dp)
-                    .shadow(6.dp, CircleShape)
-                    .clip(CircleShape)
-                    .background(Color.White),
-                contentAlignment = Alignment.Center
-            ) {
-                if (walletRefreshing) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(22.dp),
-                        color = Color(0xFF0044FF),
-                        strokeWidth = 2.5.dp
-                    )
-                } else {
-                    CircularProgressIndicator(
-                        progress = { pullFraction.coerceAtLeast(0.12f) },
-                        modifier = Modifier.size(22.dp),
-                        color = Color(0xFF0044FF),
-                        trackColor = Color(0xFFE5E7EB),
-                        strokeWidth = 2.5.dp
-                    )
-                }
             }
         }
 
@@ -1676,7 +1612,7 @@ private fun DiamondsContent(
 // UI UPDATED AGENT CONTENT (COMPACT LIKE IMAGE)
 // ═══════════════════════════════════════════════════════
 @Composable
-private fun AgentContent(onChat: (String, String, String) -> Unit, currentUserId: String, manualRefreshGeneration: Int, modifier: Modifier = Modifier) {
+private fun AgentContent(onChat: (String, String, String) -> Unit, currentUserId: String, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val authPrefs = remember(context) { context.getSharedPreferences("hurry_auth", Context.MODE_PRIVATE) }
     val currentUserPublicId = remember(currentUserId) {
@@ -1714,12 +1650,11 @@ private fun AgentContent(onChat: (String, String, String) -> Unit, currentUserId
     var onlineById by remember { mutableStateOf(emptyMap<String, Boolean>()) }
     var loaded by remember { mutableStateOf(false) }
 
-    LaunchedEffect(currentUserId, manualRefreshGeneration) {
+    LaunchedEffect(currentUserId) {
         val lastFetch = sellerCachePrefs.getLong("approved_sellers_synced_at", 0L)
         val cacheIsFresh = sellers.isNotEmpty() &&
             System.currentTimeMillis() - lastFetch in 0..(5 * 60 * 1000L)
-        val forceRefresh = manualRefreshGeneration > 0
-        if (!cacheIsFresh || forceRefresh) {
+        if (!cacheIsFresh) {
             val refreshed = fetchWalletAgentSellers()
             if (!refreshed.isNullOrEmpty()) {
                 val stableRows = refreshed.filter { it.uid.isNotBlank() && it.accountId.isNotBlank() }
