@@ -134,6 +134,22 @@ object SocketIOConfig {
         }
     }
 
+    suspend fun createAuthenticatedSocket(): Socket? {
+        val token = getFirebaseIdToken() ?: return null
+        return runCatching {
+            IO.socket(BASE_URL, IO.Options().apply {
+                transports = arrayOf("websocket")
+                reconnection = true
+                reconnectionAttempts = Int.MAX_VALUE
+                reconnectionDelay = 1000
+                reconnectionDelayMax = 5000
+                timeout = 12000
+                extraHeaders = mapOf("Authorization" to listOf("Bearer $token"))
+                auth = mapOf("token" to token)
+            }).also { it.connect() }
+        }.getOrNull()
+    }
+
     suspend fun createAuthenticatedGameSocket(): Socket? {
         val token = getFirebaseIdToken() ?: return null
 
