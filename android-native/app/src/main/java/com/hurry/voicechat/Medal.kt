@@ -235,34 +235,45 @@ fun MedalScreen(onBack: () -> Unit) {
     var medalInventoryLoading by remember { mutableStateOf(false) }
     // Declare this state before the effect that observes it.
     var showUnequipped by remember { mutableStateOf(false) }
-    LaunchedEffect(medalUserId) {
-        if (medalUserId.isBlank()) return@LaunchedEffect
+    val inventoryScope = rememberCoroutineScope()
+    DisposableEffect(medalUserId) {
+        if (medalUserId.isBlank()) return@DisposableEffect onDispose { }
         medalInventoryLoading = true
-        val latest = withContext(Dispatchers.IO) {
-            runCatching {
-                val encoded = URLEncoder.encode(medalUserId, "UTF-8")
-                val connection = (URL("https://zyora-group-voice-chat.onrender.com/api/store/inventory/$encoded").openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 10000
-                    readTimeout = 12000
-                    useCaches = false
-                    setRequestProperty("Cache-Control", "no-cache, no-store")
-                    setRequestProperty("Pragma", "no-cache")
-                }
-                try {
-                    val code = connection.responseCode
-                    val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-                    val response = JSONObject(stream.bufferedReader().use { it.readText() })
-                    check(code in 200..299) { response.optString("error", "Medal inventory unavailable") }
-                    response.optJSONArray("items") ?: JSONArray()
-                } finally {
-                    connection.disconnect()
+        val socket = io.socket.client.IO.socket(SocketIOConfig.BASE_URL)
+        val requestSnapshot: () -> Unit = {
+            inventoryScope.launch {
+                val token = SocketIOConfig.getFirebaseIdToken()
+                if (!token.isNullOrBlank() && socket.connected()) {
+                    socket.emit("store_inventory_subscribe", JSONObject().put("token", token))
                 }
             }
         }
-        latest.onSuccess { serverMedalInventory = it }
-        medalInventoryLoading = false
+        val snapshotListener = io.socket.emitter.Emitter.Listener { args ->
+            val payload = args.firstOrNull() as? JSONObject ?: return@Listener
+            val items = payload.optJSONArray("items") ?: JSONArray()
+            inventoryScope.launch {
+                serverMedalInventory = JSONArray(items.toString())
+                medalInventoryLoading = false
+            }
+        }
+        val invalidationListener = io.socket.emitter.Emitter.Listener {
+            requestSnapshot()
+        }
+        val connectListener = io.socket.emitter.Emitter.Listener { requestSnapshot() }
+        socket.on("store_inventory_snapshot", snapshotListener)
+        socket.on("store_inventory_updated", invalidationListener)
+        socket.on("connect", connectListener)
+        socket.connect()
+        if (socket.connected()) requestSnapshot()
+        onDispose {
+            socket.off("store_inventory_snapshot", snapshotListener)
+            socket.off("store_inventory_updated", invalidationListener)
+            socket.off("connect", connectListener)
+            socket.disconnect()
+            socket.close()
+        }
     }
-    // No periodic HTTP inventory polling. The page keeps its initial snapshot until it is reopened.
+    // MongoDB inventory snapshots are delivered over Socket.IO; no polling or HTTP revalidation.
     var activeTab by remember { mutableStateOf("event") }
     var selectedMedal by remember { mutableStateOf<MedalItem?>(null) }
     var activeTier by remember { mutableIntStateOf(0) }
