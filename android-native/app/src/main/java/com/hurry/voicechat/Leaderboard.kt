@@ -405,9 +405,7 @@ fun ChromaVideoPlayer(url: String, modifier: Modifier = Modifier) {
 // coach/default avatar into a real user's podium slot.
 @Composable
 private fun LeaderboardAvatarLoading(modifier: Modifier = Modifier) {
-    Box(modifier, contentAlignment = Alignment.Center) {
-        Text("•••", color = Color(0xFF2196F3), fontSize = 18.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
-    }
+    DefaultUserAvatarIcon(modifier)
 }
 
 @Composable
@@ -428,9 +426,7 @@ private fun LeaderboardRealAvatar(
     if (state is AsyncImagePainter.State.Success) {
         Image(painter = painter, contentDescription = contentDescription, modifier = modifier, contentScale = contentScale)
     } else if (state is AsyncImagePainter.State.Loading || state is AsyncImagePainter.State.Empty) {
-        Box(modifier, contentAlignment = Alignment.Center) {
-            Text("•••", color = Color(0xFF2196F3), fontSize = 18.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
-        }
+        DefaultUserAvatarIcon(modifier)
     } else {
         DefaultUserAvatarIcon(modifier)
     }
