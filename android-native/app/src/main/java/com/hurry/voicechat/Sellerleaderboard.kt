@@ -1206,14 +1206,8 @@ fun SellerLeaderboard(onBack: () -> Unit = {}) {
         loading = false
     }
 
-    // Ranks 6-7 always stay visible as the two default-capable cards.
-    // Ranks 8-15 appear only when a real seller with a usable avatar exists.
-    val extraSellerRows = (8..15).mapNotNull { rank ->
-        rows.getOrNull(rank - 1)
-            ?.takeIf { it.userId.isNotBlank() && it.avatar.isNotBlank() }
-            ?.let { rank to it }
-    }
-    val listCardCount = 2 + extraSellerRows.size
+    // Only ranks 6-7 are shown below the podium. Never render ranks 8-15.
+    val listCardCount = 2
 
     Box(
         Modifier
