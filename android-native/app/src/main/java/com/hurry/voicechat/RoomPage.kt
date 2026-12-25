@@ -2075,6 +2075,12 @@ fun RoomPage(
                 }
             }
         }
+        val roomSnapshotListener = Emitter.Listener { args ->
+            val payload = args.firstOrNull() as? JSONObject ?: return@Listener
+            if (payload.optString("roomId") != roomId) return@Listener
+            presenceListener.call(arrayOf(JSONObject(payload.toString()).put("users", payload.optJSONArray("users") ?: JSONArray())))
+            seatListener.call(arrayOf(JSONObject(payload.toString()).put("seats", payload.optJSONArray("seats") ?: JSONArray())))
+        }
         val roomFollowListener = Emitter.Listener { args ->
             val payload = args.firstOrNull() as? JSONObject
             if (payload?.optString("roomId") == roomId) {
@@ -2296,9 +2302,9 @@ fun RoomPage(
                     }
                 }
             }
-            roomSocket.emit("room_presence_request",JSONObject().put("roomId",roomId))
-            roomSocket.emit("room_seats_request",JSONObject().put("roomId",roomId))
+            roomSocket.emit("room_snapshot_request",JSONObject().put("roomId",roomId))
         }
+        roomSocket.on("room_snapshot", roomSnapshotListener)
         roomSocket.on("room_presence",presenceListener)
         roomSocket.on("room_vehicle_entry", vehicleEntryListener)
         roomSocket.on("gift_video_play", giftVideoListener)
@@ -2335,8 +2341,7 @@ fun RoomPage(
         if (roomSocket.connected()) {
             // The retained socket is already a room member. Only refresh snapshots;
             // do not emit room_join or generate another "Enter the Room" event.
-            roomSocket.emit("room_presence_request", JSONObject().put("roomId", roomId))
-            roomSocket.emit("room_seats_request", JSONObject().put("roomId", roomId))
+            roomSocket.emit("room_snapshot_request", JSONObject().put("roomId", roomId))
             if (latestShowChat) roomSocket.emit("room_chat_view", JSONObject().put("roomId", roomId).put("userId", accountId).put("active", true))
         } else {
             roomSocket.connect()
@@ -2361,6 +2366,7 @@ fun RoomPage(
             mainHandler.removeCallbacksAndMessages(null)
             roomSocket.emit("room_chat_view", JSONObject().put("roomId", roomId).put("userId", accountId).put("active", false))
             roomSocket.emit("room_leave",JSONObject().put("roomId",roomId).put("userId",accountId).put("accountId",accountId))
+            roomSocket.off("room_snapshot", roomSnapshotListener)
             roomSocket.off("room_presence",presenceListener)
             roomSocket.off("room_vehicle_entry", vehicleEntryListener)
             roomSocket.off("gift_video_play", giftVideoListener)
