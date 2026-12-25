@@ -266,106 +266,17 @@ fun RoomCupSheet(roomId:String,userId:String,userName:String,userImage:String,on
             
             if (selectedOnline) {
                 val visibleUsers = remember(roomUsers,roomOwnerId) { roomUsers.filter { it.accountId.isNotBlank() }.distinctBy { it.accountId }.sortedWith(compareBy<ActiveUserNative> { if(it.accountId==roomOwnerId) 0 else 1 }.thenBy { it.name.lowercase() }) }
-                // Keep one resolved profile per account for the lifetime of this Room Cup sheet.
-                // The roster emits every 2.5s; do not repeat profile requests for existing users.
-                val resolvedById = remember(roomId) { mutableStateMapOf<String, ActiveUserNative>() }
-                var lookupStarted by remember(roomId) { mutableStateOf<Set<String>>(emptySet()) }
-                // Key by membership only. The live roster refreshes every 2.5s
-                // with new objects; keying by the full list cancelled profile
-                // requests mid-flight and left gender/country fields unresolved.
-                val visibleAccountIds = remember(visibleUsers) { visibleUsers.map { it.accountId } }
-                LaunchedEffect(roomId, visibleAccountIds) {
-                    val pendingUsers = visibleUsers.filter { it.accountId !in lookupStarted }
-                    if (pendingUsers.isEmpty()) return@LaunchedEffect
-                    lookupStarted = lookupStarted + pendingUsers.map { it.accountId }
-                    val resolved = withContext(Dispatchers.IO) {
-                        val limiter = kotlinx.coroutines.sync.Semaphore(4)
-                        kotlinx.coroutines.coroutineScope {
-                            pendingUsers.map { user ->
-                                async {
-                                    limiter.withPermit {
-                                        fun valid(value: String): String = value.trim().takeIf {
-                                            it.isNotBlank() && it != "null" && !it.equals("undefined", true) &&
-                                                !it.equals("default-avatar.png", true) && !it.endsWith("/default-avatar.png", true)
-                                        }.orEmpty()
-                                        val target = TargetUser(
-                                            id = user.accountId,
-                                            uid = user.accountId,
-                                            accountId = user.accountId
-                                        )
-                                        // One profile lookup per user per sheet; retain the result
-                                        // even when a field is genuinely absent on the profile.
-                                        val needsProfile = valid(user.name).isBlank() ||
-                                            valid(user.image).isBlank() || valid(user.gender).isBlank() ||
-                                            valid(user.country).isBlank()
-                                        val remote = if (needsProfile) runCatching {
-                                            ProfilePersistence.load(target)
-                                        }.getOrNull() else null
-                                        val nested = remote?.optJSONObject("profile")
-                                            ?: remote?.optJSONObject("userData")
-                                            ?: remote?.optJSONObject("user")
-                                        val name = sequenceOf(
-                                            remote?.optString("name", "").orEmpty(),
-                                            remote?.optString("displayName", "").orEmpty(),
-                                            remote?.optString("userName", "").orEmpty(),
-                                            nested?.optString("name", "").orEmpty(),
-                                            nested?.optString("displayName", "").orEmpty(),
-                                            nested?.optString("userName", "").orEmpty(),
-                                            user.name
-                                        ).map(::valid).firstOrNull { it.isNotBlank() } ?: "User"
-                                        val image = sequenceOf(
-                                            remote?.optString("image", "").orEmpty(),
-                                            remote?.optString("dp", "").orEmpty(),
-                                            remote?.optString("avatar", "").orEmpty(),
-                                            remote?.optString("avatarUrl", "").orEmpty(),
-                                            remote?.optString("photoURL", "").orEmpty(),
-                                            remote?.optString("photoUrl", "").orEmpty(),
-                                            nested?.optString("image", "").orEmpty(),
-                                            nested?.optString("dp", "").orEmpty(),
-                                            nested?.optString("avatar", "").orEmpty(),
-                                            nested?.optString("avatarUrl", "").orEmpty(),
-                                            nested?.optString("photoURL", "").orEmpty(),
-                                            user.image
-                                        ).map(::valid).firstOrNull { it.isNotBlank() }.orEmpty()
-                                        val gender = sequenceOf(
-                                            remote?.optString("gender", "").orEmpty(),
-                                            remote?.optString("sex", "").orEmpty(),
-                                            nested?.optString("gender", "").orEmpty(),
-                                            nested?.optString("sex", "").orEmpty(),
-                                            user.gender
-                                        ).map(::valid).firstOrNull { it.isNotBlank() }.orEmpty()
-                                        // Resolve country from the same single profile
-                                        // response; never issue a second country-only lookup.
-                                        val country = sequenceOf(
-                                            remote?.optString("country", "").orEmpty(),
-                                            remote?.optString("countryName", "").orEmpty(),
-                                            remote?.optString("nationality", "").orEmpty(),
-                                            nested?.optString("country", "").orEmpty(),
-                                            nested?.optString("countryName", "").orEmpty(),
-                                            nested?.optString("nationality", "").orEmpty(),
-                                            user.country
-                                        ).map(::valid).firstOrNull { it.isNotBlank() }.orEmpty()
-                                        user.copy(name = name, image = image, gender = gender, country = country)
-                                    }
-                                }
-                            }.map { it.await() }
-                        }
-                    }
-                    resolved.forEach { resolvedById[it.accountId] = it }
-                }
+                // Use the live Socket.IO roster as the source of truth.
+                // Never perform per-user profile/HTTP lookups while rendering Room Cup.
                 val displayUsers = visibleUsers.map { incoming ->
-                    val cached = resolvedById[incoming.accountId]
-                    if (cached == null) incoming else cached.copy(
-                        name = cached.name.ifBlank { incoming.name },
-                        image = cached.image.ifBlank { incoming.image },
-                        gender = cached.gender.ifBlank { incoming.gender },
-                        country = cached.country.ifBlank { incoming.country }
-                    )
+                    if (incoming.accountId == userId && incoming.image.isBlank() && userImage.isNotBlank()) {
+                        incoming.copy(image = userImage)
+                    } else incoming
                 }
                 LazyColumn(Modifier.weight(1f).fillMaxWidth(),contentPadding=PaddingValues(horizontal=12.dp,vertical=8.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
                     itemsIndexed(displayUsers,key={_,u->u.accountId}) { _,u ->
                         Row(Modifier.fillMaxWidth().clickable { onOpenProfile(u) }.padding(horizontal=4.dp),verticalAlignment=Alignment.CenterVertically) {
-                            AsyncImage(model=u.image.ifBlank{"https://zyora-group-voice-chat.onrender.com/default-avatar.png"},contentDescription=u.name,modifier=Modifier.size(38.dp).clip(CircleShape),contentScale=ContentScale.Crop)
+                            if (u.image.isNotBlank()) AsyncImage(model=u.image,contentDescription=u.name,modifier=Modifier.size(38.dp).clip(CircleShape),contentScale=ContentScale.Crop) else DefaultUserAvatarIcon(modifier=Modifier.size(38.dp).clip(CircleShape))
                             Column(Modifier.weight(1f).padding(start=9.dp)) {
                                 Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(3.dp)) {
                                     Text(u.name.ifBlank{"User"},color=Color.White,fontSize=13.sp,fontWeight=FontWeight.SemiBold,maxLines=1,overflow=TextOverflow.Ellipsis)
@@ -453,7 +364,7 @@ fun RoomCupSheet(roomId:String,userId:String,userName:String,userImage:String,on
                         Text(if(myRank>0) "$myRank" else "-",color=Color.White,fontSize=16.sp,fontWeight=FontWeight.Bold,modifier=Modifier.width(28.dp).padding(end=12.dp))
                     }
                     
-                    AsyncImage(model=userImage.ifBlank{"https://zyora-group-voice-chat.onrender.com/default-avatar.png"},contentDescription=userName,modifier=Modifier.size(42.dp).clip(CircleShape),contentScale=ContentScale.Crop)
+                    AsyncImage(model=roomUsers.firstOrNull { it.accountId == userId }?.image?.takeIf { it.isNotBlank() } ?: userImage.takeIf { it.isNotBlank() } ?: ZYORA_DEFAULT_AVATAR_URL,contentDescription=userName,modifier=Modifier.size(42.dp).clip(CircleShape),contentScale=ContentScale.Crop)
                     
                     Column(Modifier.weight(1f).padding(start=10.dp),verticalArrangement=Arrangement.spacedBy(2.dp)) {
                         Text(userName.ifBlank{"User"},color=Color.White,fontSize=14.sp,fontWeight=FontWeight.SemiBold,maxLines=1)
