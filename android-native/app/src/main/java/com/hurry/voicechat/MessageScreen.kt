@@ -86,9 +86,8 @@ import kotlin.math.sin
 private const val RAW_MSG = "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/"
 
 /**
- * Avoid re-fetching every existing chat peer profile whenever a new conversation
- * is added to the inbox. A short process-wide throttle keeps the inbox responsive
- * while still allowing profile photos/names to refresh periodically.
+ * Avoid duplicate profile snapshot requests when inbox rows are recomposed.
+ * Peer profile snapshots are requested over authenticated Socket.IO and cached.
  */
 private object ChatPeerProfileRefreshThrottle {
     private const val RETRY_WINDOW_MS = 60_000L
@@ -251,26 +250,19 @@ private fun resolveChatAvatar(value: String): String {
 /** Fetch the canonical, latest profile independently of the cached conversation preview. */
 private suspend fun fetchLatestChatProfile(peerId: String): JSONObject? = withContext(Dispatchers.IO) {
     if (peerId.isBlank() || peerId.startsWith("hurry_")) return@withContext null
-    val encoded = java.net.URLEncoder.encode(peerId, "UTF-8")
     val root = ZyoraDataCache.getJson(
         context = appContext(),
         key = "chat-peer-profile:$peerId",
         maxAgeMs = 60_000L
     ) {
-        val connection = (java.net.URL("https://zyora-group-voice-chat.onrender.com/api/users?uid=$encoded&accountId=$encoded")
-            .openConnection() as java.net.HttpURLConnection).apply {
-            requestMethod = "GET"
-            connectTimeout = 6000
-            readTimeout = 8000
-            setRequestProperty("Accept", "application/json")
-        }
-        try {
-            if (connection.responseCode !in 200..299) return@getJson null
-            val body = connection.inputStream.bufferedReader().use { it.readText() }
-            JSONObject(body)
-        } finally {
-            connection.disconnect()
-        }
+        val response = SocketIOConfig.requestAuthenticatedSnapshot(
+            "public_profile_bundle_request",
+            JSONObject()
+                .put("uid", peerId)
+                .put("accountId", peerId)
+                .put("search", peerId)
+        )
+        response.optJSONObject("bundle")
     }
     root?.optJSONObject("user") ?: root?.optJSONArray("users")?.optJSONObject(0)
 }
