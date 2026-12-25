@@ -3536,7 +3536,6 @@ if (musicControllerVisible && miniMusicTrack != null && !musicControllerMinimize
                             }
                         }
                     }
-                    }
                 }
             },
             onShareToUser={ fan ->
