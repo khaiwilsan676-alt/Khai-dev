@@ -110,6 +110,33 @@ internal fun Modifier.twoSecondLongPress(onLongPress: () -> Unit): Modifier = po
     )
 }
 
+private suspend fun updateRoomFollowSocket(
+    roomId: String,
+    userId: String,
+    action: String,
+    roomName: String,
+    roomImage: String,
+    roomCountry: String,
+    followerName: String,
+    followerImage: String,
+    followerCountry: String
+) {
+    val response = SocketIOConfig.requestAuthenticatedSnapshot(
+        "room_follow_toggle",
+        JSONObject()
+            .put("roomId", roomId)
+            .put("userId", userId)
+            .put("action", action)
+            .put("roomName", roomName)
+            .put("roomImage", roomImage)
+            .put("roomCountry", roomCountry)
+            .put("followerName", followerName)
+            .put("followerImage", followerImage)
+            .put("followerCountry", followerCountry)
+    )
+    check(response.optBoolean("success")) { response.optString("error", "Room follow update failed") }
+}
+
 // Room Admin Tag image kept in code for future use
 const val ROOM_ADMIN_TAG = "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/IMG_20261107_154649.png"
 
@@ -2461,32 +2488,15 @@ Column(Modifier.fillMaxSize()) { // REMOVED imePadding() FROM HERE TO PREVENT TO
                                             onFollowToggle(roomId, next)
                                             CoroutineScope(Dispatchers.IO).launch {
                                                 runCatching {
-                                                    val encodedUser = java.net.URLEncoder.encode(accountId, "UTF-8")
-                                                    val encodedRoom = java.net.URLEncoder.encode(roomId, "UTF-8")
-                                                    val url = if (next) java.net.URL("https://zyora-group-voice-chat.onrender.com/api/room-follows") else java.net.URL("https://zyora-group-voice-chat.onrender.com/api/room-follows?userId=$encodedUser&roomId=$encodedRoom")
-                                                    val conn = (ZyoraHttpGateway.openConnection(url) as java.net.HttpURLConnection).apply {
-                                                        requestMethod = if (next) "POST" else "DELETE"
-                                                        connectTimeout = 8000
-                                                        readTimeout = 8000
-                                                        if (next) {
-                                                            doOutput = true
-                                                            setRequestProperty("Content-Type", "application/json")
+                                                    updateRoomFollowSocket(
+                                                        roomId, accountId, if (next) "follow" else "unfollow",
+                                                        roomName, roomImage, roomOwner.country, roomDisplayName,
+                                                        roomDisplayImage,
+                                                        cachedCurrentProfile?.optString("country").orEmpty().ifBlank {
+                                                            appContext.getSharedPreferences("hurry_auth", android.content.Context.MODE_PRIVATE)
+                                                                .getString("country", "").orEmpty()
                                                         }
-                                                    }
-                                                    if (next) {
-                                                        val payload = JSONObject()
-                                                            .put("userId", accountId)
-                                                            .put("roomId", roomId)
-                                                            .put("roomName", roomName)
-                                                            .put("roomImage", roomImage)
-                                                            .put("roomCountry", roomOwner.country)
-                                                            .put("followerName", roomDisplayName)
-                                                            .put("followerImage", roomDisplayImage)
-                                                            .put("followerCountry", cachedCurrentProfile?.optString("country").orEmpty().ifBlank { appContext.getSharedPreferences("hurry_auth", android.content.Context.MODE_PRIVATE).getString("country", "").orEmpty() })
-                                                        conn.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
-                                                    }
-                                                    conn.responseCode
-                                                    conn.disconnect()
+                                                    )
                                                 }
                                             }
                                         
@@ -3512,24 +3522,11 @@ if (musicControllerVisible && miniMusicTrack != null && !musicControllerMinimize
                     onFollowToggle(roomId,next)
                     CoroutineScope(Dispatchers.IO).launch {
                         val result = runCatching {
-                            val encodedUser=java.net.URLEncoder.encode(accountId,"UTF-8")
-                            val encodedRoom=java.net.URLEncoder.encode(roomId,"UTF-8")
-                            val url=if(next) java.net.URL("https://zyora-group-voice-chat.onrender.com/api/room-follows") else java.net.URL("https://zyora-group-voice-chat.onrender.com/api/room-follows?userId=$encodedUser&roomId=$encodedRoom")
-                            val conn=(ZyoraHttpGateway.openConnection(url) as java.net.HttpURLConnection).apply {
-                                requestMethod=if(next) "POST" else "DELETE"
-                                connectTimeout=8000; readTimeout=8000
-                                if(next) { doOutput=true; setRequestProperty("Content-Type","application/json") }
-                            }
-                            try {
-                                if(next) {
-                                    val payload=JSONObject().put("userId",accountId).put("roomId",roomId)
-                                        .put("roomName",roomName).put("roomImage",roomImage).put("roomCountry",roomOwner.country)
-                                        .put("followerName",roomDisplayName).put("followerImage",roomDisplayImage)
-                                        .put("followerCountry",cachedCurrentProfile?.optString("country").orEmpty())
-                                    conn.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
-                                }
-                                if(conn.responseCode !in 200..299) error("Room follow update failed")
-                            } finally { conn.disconnect() }
+                            updateRoomFollowSocket(
+                                roomId, accountId, if (next) "follow" else "unfollow",
+                                roomName, roomImage, roomOwner.country, roomDisplayName,
+                                roomDisplayImage, cachedCurrentProfile?.optString("country").orEmpty()
+                            )
                         }
                         if (result.isFailure) {
                             android.util.Log.e("ZyoraRoomFollow","Room follow update failed",result.exceptionOrNull())

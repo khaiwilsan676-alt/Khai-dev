@@ -311,34 +311,23 @@ fun RoomSettingPage(
 
     LaunchedEffect(sheet, roomOwnerId, members.isEmpty()) {
         if (sheet != "admin" || roomOwnerId.isBlank() || members.isNotEmpty()) return@LaunchedEffect
-        val refreshed = withContext(Dispatchers.IO) {
-            runCatching {
-                val encodedRoom = java.net.URLEncoder.encode(roomOwnerId, "UTF-8")
-                val connection = (URL("$ROOM_SETTINGS_API/api/room-follows?roomId=$encodedRoom").openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 8000
-                    readTimeout = 8000
-                    setRequestProperty("Accept", "application/json")
-                    setRequestProperty("Cache-Control", "no-cache")
-                }
-                try {
-                    if (connection.responseCode !in 200..299) error("Room members unavailable")
-                    val root = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
-                    val array = root.optJSONArray("followers") ?: JSONArray()
-                    (0 until array.length()).mapNotNull { index ->
-                        val item = array.optJSONObject(index) ?: return@mapNotNull null
-                        val id = item.optString("userId").trim()
-                        if (id.isBlank() || id == roomOwnerId || id == currentUserId) return@mapNotNull null
-                        NativeSettingMember(
-                            id,
-                            item.optString("followerName").ifBlank { "User" },
-                            item.optString("followerImage")
-                        )
-                    }.distinctBy { it.accountId }
-                } finally {
-                    connection.disconnect()
-                }
-            }.getOrDefault(emptyList())
-        }
+        val refreshed = runCatching {
+            val root = SocketIOConfig.requestAuthenticatedSnapshot(
+                "room_followers_snapshot_request",
+                JSONObject().put("roomId", roomOwnerId)
+            )
+            val array = root.optJSONArray("followers") ?: JSONArray()
+            (0 until array.length()).mapNotNull { index ->
+                val item = array.optJSONObject(index) ?: return@mapNotNull null
+                val id = item.optString("userId").trim()
+                if (id.isBlank() || id == roomOwnerId || id == currentUserId) return@mapNotNull null
+                NativeSettingMember(
+                    id,
+                    item.optString("followerName").ifBlank { "User" },
+                    item.optString("followerImage")
+                )
+            }.distinctBy { it.accountId }
+        }.getOrDefault(emptyList())
         if (sheet == "admin" && refreshed.isNotEmpty()) {
             val merged = LinkedHashMap<String, NativeSettingMember>()
             members.forEach { merged[it.accountId] = it }
