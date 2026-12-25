@@ -56,21 +56,15 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import coil3.compose.AsyncImage
-import com.google.android.gms.tasks.Tasks
-import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URL
 import java.util.Calendar
 import java.util.Locale
-import java.util.concurrent.TimeUnit
 
 private const val SellerLeaderboardRaw =
     "https://raw.githubusercontent.com/khaiwilsan676-alt/khai_dev2/main/public/"
-private const val SellerLeaderboardApi = "https://zyora-group-voice-chat.onrender.com"
 private const val SellerPodiumCoinIconUrl =
     "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/file_00000000b2d481fd8cd233482dbeb9ef.png"
 
