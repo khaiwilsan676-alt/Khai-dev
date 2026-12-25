@@ -713,24 +713,21 @@ fun HomeScreen(
     }
     LaunchedEffect(selectedTab) {
         if (selectedTab != HurryTab.HOME) return@LaunchedEffect
-        // Start all three leaderboard avatar requests immediately after the first frame.
-        // Existing in-memory avatars remain visible while fresh data is fetched in parallel.
-        withFrameNanos { }
+        // Restore the last confirmed avatar URLs immediately on the main dispatcher.
+        // Do not wait for an extra frame or a network request before showing saved DPs.
         val cache = NativeLeaderboardAvatarCache
-        // Restore the last confirmed three-card snapshot before any network request,
-        // so process death/reopen never flashes the default avatar unnecessarily.
-        withContext(Dispatchers.IO) { cache.hydrate(context) }
+        cache.hydrate(context)
         val expectedCategories = listOf("honour", "charm", "room")
         val cacheHasAllDailyAvatars = expectedCategories.all { category ->
             cache.avatars[category]?.size == 3 &&
                 cache.avatars[category].orEmpty().all { it.isNotBlank() }
         }
+        // A saved snapshot is display-ready even when it is old. Reconciliation below
+        // runs in the background and must never hide already-rendered homepage avatars.
         val cacheIsFresh = cacheHasAllDailyAvatars &&
-            System.currentTimeMillis() - cache.lastRefreshAt < 15_000L
-        if (cacheIsFresh) {
-            leaderboardAvatarsReady = true
-            return@LaunchedEffect
-        }
+            System.currentTimeMillis() - cache.lastRefreshAt < 60_000L
+        if (cacheHasAllDailyAvatars) leaderboardAvatarsReady = true
+        if (cacheIsFresh) return@LaunchedEffect
         if (cache.refreshInFlight) {
             if (cacheHasAllDailyAvatars) leaderboardAvatarsReady = true
             else {
@@ -744,7 +741,7 @@ fun HomeScreen(
             }
             return@LaunchedEffect
         }
-        leaderboardAvatarsReady = false
+        if (!cacheHasAllDailyAvatars) leaderboardAvatarsReady = false
         cache.refreshInFlight = true
         var successfulCategories = 0
         try {
@@ -1642,7 +1639,18 @@ private fun HurryCategoryCard(
                     if (avatar.isBlank()) {
                         DefaultUserAvatarIcon(modifier = avatarModifier)
                     } else {
-                        AsyncImage(model = avatar, contentDescription = "Daily top avatar", modifier = avatarModifier, contentScale = ContentScale.Crop)
+                        val context = LocalContext.current
+                        val avatarRequest = remember(avatar, context) {
+                            coil3.request.ImageRequest.Builder(context)
+                                .data(avatar)
+                                .memoryCacheKey("zyora-home-leaderboard-avatar:$avatar")
+                                .diskCacheKey("zyora-home-leaderboard-avatar:$avatar")
+                                .memoryCachePolicy(coil3.request.CachePolicy.ENABLED)
+                                .diskCachePolicy(coil3.request.CachePolicy.ENABLED)
+                                .networkCachePolicy(coil3.request.CachePolicy.ENABLED)
+                                .build()
+                        }
+                        AsyncImage(model = avatarRequest, contentDescription = "Daily top avatar", modifier = avatarModifier, contentScale = ContentScale.Crop)
                     }
                     if (index != 2) Spacer(Modifier.width(2.dp))
                 }
