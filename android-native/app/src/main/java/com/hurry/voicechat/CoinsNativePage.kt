@@ -566,7 +566,9 @@ private fun WalletNativePage(onBack: () -> Unit, initialTab: Int, onChat: (Strin
         val walletListener = Emitter.Listener { args ->
             val payload = args.firstOrNull() as? JSONObject ?: return@Listener
             val eventUserId = payload.optString("userId")
-            if (eventUserId.isNotBlank() && eventUserId != walletUserId && eventUserId != walletAccountId) return@Listener
+            val eventAccountId = payload.optString("accountId")
+            if (eventUserId.isNotBlank() && eventUserId != walletUserId && eventUserId != walletAccountId &&
+                eventAccountId != walletUserId && eventAccountId != walletAccountId) return@Listener
             val balance = payload.optLong("balance", -1L)
             if (balance < 0L) return@Listener
             val cachedDiamonds = walletCachePrefs.getLong("diamonds_$walletUserId", diamonds)
