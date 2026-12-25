@@ -1859,7 +1859,7 @@ private fun lookupAccountEmail(accountId: String): String {
         ?: throw IllegalArgumentException("This Zyora account has no linked email. Contact Zyora Support.")
 }
 
-private private fun syncHurryUser(
+private fun syncHurryUser(
     user: JSONObject,
     context: android.content.Context,
     preFetchedProfile: JSONObject? = null
