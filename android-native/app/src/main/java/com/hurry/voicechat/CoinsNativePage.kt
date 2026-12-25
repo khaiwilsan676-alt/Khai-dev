@@ -408,6 +408,51 @@ private fun WalletNativePage(onBack: () -> Unit, initialTab: Int, onChat: (Strin
     }
     var din by remember { mutableStateOf("") }
     var cin by remember { mutableStateOf("") }
+    var diamondExchangeInProgress by remember(walletUserId) { mutableStateOf(false) }
+
+    // Optimistic local response makes the wallet feel immediate; MongoDB remains
+    // authoritative and its committed snapshot replaces this preview on success.
+    val startDiamondExchange: () -> Unit = {
+        val requestedDiamonds = din.toLongOrNull() ?: 0L
+        val requestedCoins = cin.toLongOrNull() ?: 0L
+        if (!diamondExchangeInProgress && requestedDiamonds > 0L && requestedCoins > 0L &&
+            requestedDiamonds <= diamonds) {
+            diamondExchangeInProgress = true
+            val previousCoins = coins
+            val previousDiamonds = diamonds
+            val requestGeneration = walletEventGeneration
+            coins = (coins + requestedCoins).coerceAtLeast(0L)
+            diamonds = (diamonds - requestedDiamonds).coerceAtLeast(0L)
+            scope.launch {
+                try {
+                    val updated = exchangeCanonicalWallet(walletUserId, requestedDiamonds)
+                    if (updated != null && walletEventGeneration == requestGeneration) {
+                        val serverBalance = updated.optLong("balance").coerceAtLeast(0L)
+                        val serverDiamonds = updated.optLong("diamonds").coerceAtLeast(0L)
+                        dao.saveUserData(UserDataEntity(balance = serverBalance, diamonds = serverDiamonds))
+                        val syncedAt = System.currentTimeMillis()
+                        walletCachePrefs.edit()
+                            .putLong("balance_$walletUserId", serverBalance)
+                            .putLong("diamonds_$walletUserId", serverDiamonds)
+                            .putLong("last_sync_$walletUserId", syncedAt)
+                            .putLong("balance_$walletAccountId", serverBalance)
+                            .putLong("diamonds_$walletAccountId", serverDiamonds)
+                            .putLong("last_sync_$walletAccountId", syncedAt)
+                            .apply()
+                        recordTransaction(context, walletUserId, "Diamond Exchange", -requestedDiamonds, "diamond")
+                        din = ""; cin = ""
+                        coins = serverBalance
+                        diamonds = serverDiamonds
+                    } else if (updated == null && walletEventGeneration == requestGeneration) {
+                        coins = previousCoins
+                        diamonds = previousDiamonds
+                    }
+                } finally {
+                    diamondExchangeInProgress = false
+                }
+            }
+        }
+    }
     var rate by remember { mutableStateOf("100%") }
 
     var showFirstRechargePopup by remember { mutableStateOf(false) }
@@ -729,34 +774,7 @@ private fun WalletNativePage(onBack: () -> Unit, initialTab: Int, onChat: (Strin
                             din = if (sel > 0) sel.toString() else ""
                             cin = if (sel > 0) (sel * 33 / 100).toString() else ""
                         },
-                        onExchange = {
-                            val d = din.toLongOrNull() ?: 0L
-                            val c = cin.toLongOrNull() ?: 0L
-                            if (d > 0 && c > 0) {
-                                scope.launch {
-                                    val requestGeneration = walletEventGeneration
-                                    val updated = exchangeCanonicalWallet(walletUserId, d)
-                                    if (updated != null && walletEventGeneration == requestGeneration) {
-                                        val serverBalance = updated.optLong("balance").coerceAtLeast(0L)
-                                        val serverDiamonds = updated.optLong("diamonds").coerceAtLeast(0L)
-                                        dao.saveUserData(UserDataEntity(balance = serverBalance, diamonds = serverDiamonds))
-                                        val syncedAt = System.currentTimeMillis()
-                                        walletCachePrefs.edit()
-                                            .putLong("balance_$walletUserId", serverBalance)
-                                            .putLong("diamonds_$walletUserId", serverDiamonds)
-                                            .putLong("last_sync_$walletUserId", syncedAt)
-                                            .putLong("balance_$walletAccountId", serverBalance)
-                                            .putLong("diamonds_$walletAccountId", serverDiamonds)
-                                            .putLong("last_sync_$walletAccountId", syncedAt)
-                                            .apply()
-                                        recordTransaction(context, walletUserId, "Diamond Exchange", -d, "diamond")
-                                        din = ""; cin = ""
-                                        coins = serverBalance
-                                        diamonds = serverDiamonds
-                                    }
-                                }
-                            }
-                        }
+                        onExchange = { startDiamondExchange() }
                     )
                     2 -> AgentContent(onChat = onChat, currentUserId = walletUserId, manualRefreshGeneration = manualRefreshGeneration, modifier = Modifier.weight(1f))
                 }
@@ -778,30 +796,7 @@ private fun WalletNativePage(onBack: () -> Unit, initialTab: Int, onChat: (Strin
                 Box(
                     Modifier.fillMaxWidth(0.75f).height(50.dp)
                         .clip(RoundedCornerShape(28.dp)).background(Color(0xFF0044FF))
-                        .clickable {
-                            val d = din.toLongOrNull() ?: 0L
-                            val c = cin.toLongOrNull() ?: 0L
-                            if (d > 0 && c > 0) {
-                                scope.launch {
-                                    val requestGeneration = walletEventGeneration
-                                    val updated = exchangeCanonicalWallet(walletUserId, d)
-                                    if (updated != null && walletEventGeneration == requestGeneration) {
-                                        val serverBalance = updated.optLong("balance").coerceAtLeast(0L)
-                                        val serverDiamonds = updated.optLong("diamonds").coerceAtLeast(0L)
-                                        dao.saveUserData(UserDataEntity(balance = serverBalance, diamonds = serverDiamonds))
-                                        walletCachePrefs.edit()
-                                            .putLong("balance_$walletUserId", serverBalance)
-                                            .putLong("diamonds_$walletUserId", serverDiamonds)
-                                            .putLong("last_sync_$walletUserId", System.currentTimeMillis())
-                                            .apply()
-                                        recordTransaction(context, walletUserId, "Diamond Exchange", -d, "diamond")
-                                        din = ""; cin = ""
-                                        coins = serverBalance
-                                        diamonds = serverDiamonds
-                                    }
-                                }
-                            }
-                        },
+                        .clickable(enabled = !diamondExchangeInProgress) { startDiamondExchange() },
                     contentAlignment = Alignment.Center
                 ) {
                     Text("Exchange", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
