@@ -164,6 +164,7 @@ fun RoomCupSheet(roomId:String,userId:String,userName:String,userImage:String,on
             if (payload.optString("roomId") != roomId) return@Listener
             val senderId = payload.optString("senderId").trim()
             val amount = payload.optLong("amount", 0L).coerceAtLeast(0L)
+            if (senderId.isBlank() || amount <= 0L) return@Listener
             // Ignore malformed events; committed gift deltas arrive with sender details.
             val aliasesJson = payload.optJSONArray("senderAliases")
             val aliases = buildSet {
