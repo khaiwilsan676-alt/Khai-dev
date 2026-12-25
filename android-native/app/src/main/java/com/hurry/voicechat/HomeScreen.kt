@@ -231,6 +231,17 @@ private object NativeLeaderboardAvatarCache {
                 .edit().putLong("last_refresh_at", lastRefreshAt).apply()
         }
     }
+
+    // A real leaderboard reset is the only event allowed to clear saved top-three
+    // avatars. Empty snapshots and ordinary app launches must preserve the cache.
+    fun reset(context: Context, category: String) {
+        if (category !in listOf("honour", "charm", "room")) return
+        avatars[category] = listOf("", "", "")
+        runCatching {
+            context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .edit().remove(category).apply()
+        }
+    }
 }
 
 // Prevent repeated Daily Check-in GETs when Home is recreated during tab navigation.
@@ -569,7 +580,18 @@ fun HomeScreen(
                 val leaderboardUpdatedListener = Emitter.Listener {
                     requestHomeLeaderboardSnapshots()
                 }
-                val leaderboardResetListener = Emitter.Listener {
+                val leaderboardResetListener = Emitter.Listener { args ->
+                    // Reset is an explicit lifecycle event: immediately show the
+                    // built-in fallback avatars, then accept fresh Socket.IO rankings.
+                    val payload = args.firstOrNull() as? JSONObject
+                    val category = payload?.optString("tab").orEmpty().lowercase()
+                    if (category in listOf("honour", "charm", "room")) {
+                        NativeLeaderboardAvatarCache.reset(context, category)
+                    } else {
+                        listOf("honour", "charm", "room").forEach {
+                            NativeLeaderboardAvatarCache.reset(context, it)
+                        }
+                    }
                     requestHomeLeaderboardSnapshots()
                 }
                 fun applyHomeAccountSnapshot(payload: JSONObject) {
