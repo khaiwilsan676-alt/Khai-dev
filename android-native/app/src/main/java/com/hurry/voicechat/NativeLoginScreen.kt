@@ -123,7 +123,6 @@ fun NativeLoginScreen(onLoginSuccess: () -> Unit) {
     var showCancelPill by remember { mutableStateOf(false) }
     var cancelPillNonce by remember { mutableIntStateOf(0) }
     var cachedDeviceBanned by remember { mutableStateOf<Boolean?>(null) }
-    val initialBanCheckDeferred = remember { CompletableDeferred<Boolean>() }
 
     fun triggerBanPill() {
         error = ""
@@ -159,9 +158,6 @@ fun NativeLoginScreen(onLoginSuccess: () -> Unit) {
             checkPreLoginBan(context)
         }
         cachedDeviceBanned = banned
-        if (!initialBanCheckDeferred.isCompleted) {
-            initialBanCheckDeferred.complete(banned)
-        }
     }
 
     val legacyGoogleLauncher = rememberLauncherForActivityResult(
