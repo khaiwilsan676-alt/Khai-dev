@@ -2288,18 +2288,15 @@ fun StorePage(onBack: () -> Unit = {}, initialView: String = "store", userId: St
                                                         purchaseBusy = true
                                                         purchaseItemId = item.id
                                                         storeScope.launch {
-                                                            val result = withContext(Dispatchers.IO) { runCatching {
-                                                                val idToken = SocketIOConfig.getFirebaseIdToken() ?: error("Please sign in again.")
-                                                                val c = (URL("https://zyora-group-voice-chat.onrender.com/api/store/equip").openConnection() as HttpURLConnection).apply { setRequestProperty("Authorization", "Bearer $idToken")
-                                                                    requestMethod="POST"; doOutput=true; connectTimeout=15000; readTimeout=45000
-                                                                    setRequestProperty("Content-Type", "application/json")
-                                                                }
-                                                                val body = JSONObject().put("userId", storeInventoryUserId).put("itemId", item.id).put("equipped", nextEquipped).toString()
-                                                                c.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
-                                                                val code = c.responseCode
-                                                                val stream = if (code in 200..299) c.inputStream else c.errorStream
-                                                                val json = JSONObject(stream.bufferedReader().use { it.readText() }); c.disconnect()
-                                                                if (code !in 200..299 || !json.optBoolean("success")) throw IllegalStateException(json.optString("error", "Could not use item"))
+                                                            val result = runCatching {
+                                                                SocketIOConfig.requestAuthenticatedCommand(
+                                                                    "store_item_equip",
+                                                                    JSONObject().put("userId", storeInventoryUserId)
+                                                                        .put("walletUserId", storeUserId)
+                                                                        .put("itemId", item.id)
+                                                                        .put("equipped", nextEquipped)
+                                                                )
+                                                            }
                                                             } }
                                                             result.onSuccess {
                                                                 if (nextEquipped) {
@@ -2335,36 +2332,17 @@ fun StorePage(onBack: () -> Unit = {}, initialView: String = "store", userId: St
                                                     purchaseBusy = true
                                                     purchaseItemId = item.id
                                                     storeScope.launch {
-                                                        val result = withContext(Dispatchers.IO) {
-                                                            runCatching {
-                                                                 val idToken = SocketIOConfig.getFirebaseIdToken() ?: error("Please sign in again.")
-                                                                val c = (URL("https://zyora-group-voice-chat.onrender.com/api/store/purchase").openConnection() as HttpURLConnection).apply { setRequestProperty("Authorization", "Bearer $idToken")
-                                                                    requestMethod = "POST"; doOutput = true; connectTimeout = 15000; readTimeout = 45000
-                                                                    setRequestProperty("Content-Type", "application/json")
-                                                                }
-                                                                val body = JSONObject().put("userId", storeInventoryUserId).put("walletUserId", storeUserId).put("itemId", item.id)
-                                                                    .put("name", item.name).put("tab", item.tab).put("image", item.image)
-                                                                    .put("video", item.video ?: "").put("duration", item.duration).put("price", item.price).toString()
-                                                                c.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
-                                                                val code = c.responseCode
-                                                                val stream = if (code in 200..299) c.inputStream else c.errorStream
-                                                                val json = JSONObject(stream.bufferedReader().use { it.readText() })
-                                                                c.disconnect()
-                                                                if (json.has("balance")) withContext(Dispatchers.Main) {
-                                                                    balance = json.optLong("balance", balance.toLong()).coerceAtLeast(0L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-                                                                }
-                                                                // A duplicate Buy response is not a failed purchase when the
-                                                                // server returns the already-owned inventory record. Reuse it
-                                                                // without charging the wallet a second time.
-                                                                val alreadyOwnedItem = json.optJSONObject("item")
-                                                                if (code == 409 && alreadyOwnedItem != null &&
-                                                                    json.optString("error").contains("already owned", ignoreCase = true)) {
-                                                                    json.put("_alreadyOwned", true)
-                                                                } else if (code !in 200..299 || !json.optBoolean("success")) {
-                                                                    throw IllegalStateException(json.optString("error", "Purchase failed"))
-                                                                }
-                                                                json
-                                                            }
+                                                        val result = runCatching {
+                                                            SocketIOConfig.requestAuthenticatedCommand(
+                                                                "store_item_purchase",
+                                                                JSONObject().put("userId", storeInventoryUserId)
+                                                                    .put("walletUserId", storeUserId)
+                                                                    .put("itemId", item.id)
+                                                                    .put("name", item.name).put("tab", item.tab)
+                                                                    .put("image", item.image).put("video", item.video ?: "")
+                                                                    .put("duration", item.duration).put("price", item.price)
+                                                            )
+                                                        }
                                                         }
                                                         result.onSuccess { json ->
                                                             balance = json.optLong("balance", balance.toLong()).coerceAtLeast(0L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
@@ -2808,29 +2786,17 @@ fun StorePage(onBack: () -> Unit = {}, initialView: String = "store", userId: St
                         val gift = sendItem ?: return@clickable
                         giftBusy = true
                         storeScope.launch {
-                            val sent = withContext(Dispatchers.IO) { runCatching {
-                                 val idToken = SocketIOConfig.getFirebaseIdToken() ?: error("Please sign in again.")
-                                val connection = (URL("https://zyora-group-voice-chat.onrender.com/api/store/gift").openConnection() as HttpURLConnection).apply { setRequestProperty("Authorization", "Bearer $idToken")
-                                    requestMethod = "POST"; doOutput = true; connectTimeout = 15000; readTimeout = 15000
-                                    setRequestProperty("Content-Type", "application/json")
-                                }
-                                val payload = JSONObject()
-                                    .put("senderId", storeInventoryUserId).put("walletUserId", storeUserId)
-                                    .put("recipientAccountId", target.optString("accountId"))
-                                    .put("itemId", gift.id).put("name", gift.name).put("tab", gift.tab)
-                                    .put("image", gift.image).put("video", gift.video ?: "")
-                                    .put("duration", gift.duration).put("price", gift.price).toString()
-                                connection.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
-                                val status = connection.responseCode
-                                val stream = if (status in 200..299) connection.inputStream else connection.errorStream
-                                val response = JSONObject(stream.bufferedReader().use { it.readText() })
-                                connection.disconnect()
-                                if (response.has("balance")) withContext(Dispatchers.Main) {
-                                    balance = response.optLong("balance", balance.toLong()).coerceAtLeast(0L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-                                }
-                                if (status !in 200..299 || !response.optBoolean("success")) throw IllegalStateException(response.optString("error", "Gift failed"))
-                                response
-                            } }
+                            val sent = runCatching {
+                                SocketIOConfig.requestAuthenticatedCommand(
+                                    "store_item_gift",
+                                    JSONObject().put("senderId", storeInventoryUserId)
+                                        .put("userId", storeInventoryUserId).put("walletUserId", storeUserId)
+                                        .put("recipientAccountId", target.optString("accountId"))
+                                        .put("itemId", gift.id).put("name", gift.name).put("tab", gift.tab)
+                                        .put("image", gift.image).put("video", gift.video ?: "")
+                                        .put("duration", gift.duration).put("price", gift.price)
+                                )
+                            }
                             sent.onSuccess {
                                 purchaseMessage = "Gift Sended"
                                 sendItem = null; searchQuery = ""; giftSelectedUser = null
