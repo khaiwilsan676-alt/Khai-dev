@@ -1,12 +1,19 @@
 package com.hurry.voicechat
 
+import android.content.Context
 import android.graphics.BitmapFactory
 import android.util.LruCache
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
@@ -43,6 +50,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
@@ -58,6 +67,207 @@ private object LeaderboardChromaCache {
         override fun sizeOf(key: String, value: ImageBitmap): Int =
             ((value.width.toLong() * value.height.toLong() * 4L) / 1024L)
                 .coerceAtLeast(1L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+    }
+}
+
+// SMART MEMORY + DISK CACHE (Baar-baar loading na ho, aur cache se fast load ho)
+private object LeaderboardSmartCache {
+    private const val PREF_NAME = "zyora_leaderboard_smart_cache_v1"
+    private val lock = Any()
+    private val memory = linkedMapOf<String, ZyoraLeaderboardData>()
+    @Volatile
+    var initialSplashCompleted: Boolean = false
+    @Volatile
+    private var diskHydrated: Boolean = false
+
+    fun snapshot(): Map<String, ZyoraLeaderboardData> = synchronized(lock) {
+        memory.toMap()
+    }
+
+    fun get(key: String): ZyoraLeaderboardData? = synchronized(lock) {
+        memory[key]
+    }
+
+    fun hasAllTabs(period: String): Boolean = synchronized(lock) {
+        memory.containsKey("honour|$period") &&
+            memory.containsKey("charm|$period") &&
+            memory.containsKey("room|$period")
+    }
+
+    fun putIfChanged(context: Context, key: String, incoming: ZyoraLeaderboardData): Pair<ZyoraLeaderboardData, Boolean> {
+        val result: Pair<ZyoraLeaderboardData, Boolean> = synchronized(lock) {
+            val previous = memory[key]
+            val merged = reconcileLeaderboardData(previous, incoming)
+            val changed = previous == null || merged !== previous
+            if (changed) {
+                memory[key] = merged
+            }
+            merged to changed
+        }
+        if (result.second) {
+            saveKeyToDisk(context, key, result.first)
+        }
+        return result
+    }
+
+    fun hydrateFromDiskIfNeeded(context: Context): Map<String, ZyoraLeaderboardData> {
+        if (diskHydrated) return snapshot()
+        val loaded = linkedMapOf<String, ZyoraLeaderboardData>()
+        runCatching {
+            val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            for ((key, value) in prefs.all) {
+                val rawJson = value as? String ?: continue
+                parseLeaderboardData(rawJson)?.let { loaded[key] = it }
+            }
+        }
+        synchronized(lock) {
+            for ((k, v) in loaded) {
+                if (!memory.containsKey(k)) {
+                    memory[k] = v
+                }
+            }
+            diskHydrated = true
+            return memory.toMap()
+        }
+    }
+
+    private fun saveKeyToDisk(context: Context, key: String, data: ZyoraLeaderboardData) {
+        runCatching {
+            val root = JSONObject().apply {
+                put("endsAt", data.endsAt)
+                val arr = JSONArray()
+                data.rows.forEach { row ->
+                    arr.put(
+                        JSONObject().apply {
+                            put("id", row.id)
+                            put("name", row.name)
+                            put("image", row.image)
+                            put("coins", row.coins)
+                            put("country", row.country)
+                            put("gender", row.gender)
+                            put("level", row.level)
+                            put("ownerId", row.ownerId)
+                            put("ownerName", row.ownerName)
+                            put("isRoom", row.isRoom)
+                            put("rank", row.rank)
+                        }
+                    )
+                }
+                put("rows", arr)
+            }
+            context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putString(key, root.toString())
+                .apply()
+        }
+    }
+
+    private fun parseLeaderboardData(rawJson: String): ZyoraLeaderboardData? = runCatching {
+        val obj = JSONObject(rawJson)
+        val endsAt = obj.optLong("endsAt", 0L)
+        val arr = obj.optJSONArray("rows") ?: JSONArray()
+        val rows = ArrayList<ZyoraRank>(arr.length())
+        for (i in 0 until arr.length()) {
+            val item = arr.optJSONObject(i) ?: continue
+            rows.add(
+                ZyoraRank(
+                    id = item.optString("id"),
+                    name = item.optString("name"),
+                    image = item.optString("image"),
+                    coins = item.optLong("coins"),
+                    country = item.optString("country"),
+                    gender = item.optString("gender"),
+                    level = item.optInt("level"),
+                    ownerId = item.optString("ownerId"),
+                    ownerName = item.optString("ownerName"),
+                    isRoom = item.optBoolean("isRoom"),
+                    rank = item.optInt("rank")
+                )
+            )
+        }
+        ZyoraLeaderboardData(rows, endsAt)
+    }.getOrNull()
+}
+
+// SMART DIFF RECONCILER: Poora list rewrite/reload nahi karega, sirf + / - / changed user update karega
+private fun reconcileLeaderboardData(
+    existing: ZyoraLeaderboardData?,
+    incoming: ZyoraLeaderboardData
+): ZyoraLeaderboardData {
+    if (existing == null) return incoming
+    val existingByKey = HashMap<String, ZyoraRank>(existing.rows.size)
+    existing.rows.forEachIndexed { idx, row ->
+        val stableKey = row.id.ifBlank { "empty_${row.rank.takeIf { it > 0 } ?: (idx + 1)}" }
+        existingByKey[stableKey] = row
+    }
+    var anyRowChanged = incoming.rows.size != existing.rows.size
+    val mergedRows = ArrayList<ZyoraRank>(incoming.rows.size)
+    incoming.rows.forEachIndexed { idx, newRow ->
+        val stableKey = newRow.id.ifBlank { "empty_${newRow.rank.takeIf { it > 0 } ?: (idx + 1)}" }
+        val oldRow = existingByKey[stableKey]
+        val finalRow = if (oldRow != null && oldRow == newRow) oldRow else newRow
+        if (!anyRowChanged && (idx >= existing.rows.size || existing.rows[idx] !== finalRow)) {
+            anyRowChanged = true
+        }
+        mergedRows.add(finalRow)
+    }
+    if (!anyRowChanged && existing.endsAt == incoming.endsAt) {
+        return existing
+    }
+    return ZyoraLeaderboardData(mergedRows, incoming.endsAt)
+}
+
+// IMAGE JAISA SAME-TO-SAME WHITE SPLASH LOADING PAGE
+@Composable
+private fun LeaderboardSplashLoadingPage(
+    progress: Float,
+    modifier: Modifier = Modifier
+) {
+    val animatedProgress by animateFloatAsState(
+        targetValue = progress.coerceIn(0f, 1f),
+        animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
+        label = "leaderboardSplashProgress"
+    )
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(Color.White)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null
+            ) {},
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 36.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(12.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(Color(0xFFC5C7C9))
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .fillMaxWidth(animatedProgress.coerceIn(0.03f, 1f))
+                        .clip(RoundedCornerShape(50))
+                        .background(Color(0xFF3BD5E6))
+                )
+            }
+            Spacer(modifier = Modifier.height(14.dp))
+            Text(
+                text = "Loading...",
+                color = Color(0xFF707070),
+                fontSize = 17.sp,
+                fontWeight = androidx.compose.ui.text.font.FontWeight.Normal,
+                textAlign = TextAlign.Center
+            )
+        }
     }
 }
 
@@ -400,9 +610,6 @@ fun ChromaVideoPlayer(url: String, modifier: Modifier = Modifier) {
     )
 }
 
-// Show only the real leaderboard profile image. Keep the blue three-dot
-// loader visible while a URL is missing/loading/failing; never substitute a
-// coach/default avatar into a real user's podium slot.
 @Composable
 private fun LeaderboardAvatarLoading(modifier: Modifier = Modifier) {
     DefaultUserAvatarIcon(modifier)
@@ -473,6 +680,7 @@ private fun leaderboardAvatarUrl(image: String, raw: String): String =
         }
     }
 
+@Immutable
 private data class ZyoraRank(
     val id: String, val name: String, val image: String, val coins: Long,
     val country: String = "", val gender: String = "", val level: Int = 0,
@@ -487,6 +695,7 @@ private data class ZyoraOwnRoom(
     val country: String = ""
 )
 
+@Immutable
 private data class ZyoraLeaderboardData(val rows: List<ZyoraRank>, val endsAt: Long)
 
 private suspend fun loadZyoraOwnRoomFromXml(userIds: Set<String>, userName: String): ZyoraOwnRoom? {
@@ -527,9 +736,6 @@ private suspend fun loadZyoraLeaderboardFromXml(tab: String, period: String): Zy
             for (i in 0 until chatRows.length()) put(chatRows.optJSONObject(i))
         }
     }
-    // Resolve gift-ledger identities against the same live XML profile snapshot.
-    // Gift rows often contain IDs only; using these profiles restores current DPs
-    // without issuing one HTTP request per leaderboard user.
     val profileRows = root.optJSONArray("profiles")
         ?: root.optJSONObject("profiles")?.optJSONArray("profiles")
         ?: root.optJSONObject("users")?.optJSONArray("users") ?: JSONArray()
@@ -555,7 +761,6 @@ private suspend fun loadZyoraLeaderboardFromXml(tab: String, period: String): Zy
         }
         return null
     }
-    // Period countdown must continue even when there are no gift rows.
     val calendar = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("Asia/Kolkata")).apply {
         set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0)
         set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
@@ -590,8 +795,6 @@ private suspend fun loadZyoraLeaderboardFromXml(tab: String, period: String): Zy
             ?: row.optString("recipientAliases").takeIf { it.isNotBlank() }.orEmpty()
         val receivedKinds = setOf("received", "receive", "gift_received", "giftreceived", "gift-received", "receiver")
         val sentKinds = setOf("sent", "send", "gift_sent", "giftsent", "gift-sent", "sender")
-        // Older XML snapshots may omit kind or use type/giftType; a recipient ID
-        // still identifies a valid Charm row.
         if (tab == "charm" && kind in sentKinds) continue
         if (tab == "charm" && kind.isNotBlank() && kind !in receivedKinds && recipientId.isBlank()) continue
         if (tab == "charm" && recipientId.isBlank()) continue
@@ -687,12 +890,8 @@ private suspend fun loadZyoraLeaderboardFromXml(tab: String, period: String): Zy
 
 private suspend fun loadZyoraLeaderboard(tab: String, period: String): ZyoraLeaderboardData =
     withContext(Dispatchers.IO) {
-        // Prefer the MongoDB-backed leaderboard API. The XML mirror is only a
-        // snapshot and can lag a committed transfer; it must not win over live data.
         val encodedTab = URLEncoder.encode(tab, "UTF-8")
         val encodedPeriod = URLEncoder.encode(period, "UTF-8")
-        // The Home podium and full Leaderboard screen share the same
-        // account-independent read snapshot and in-flight refresh coordinator.
         val root = ZyoraDataCache.getJson(
             context = appContext(),
             key = "home-leaderboard:$tab:$period",
@@ -743,13 +942,7 @@ private suspend fun loadZyoraLeaderboard(tab: String, period: String): ZyoraLead
                     rank = item.optInt("rank", 0).takeIf { it > 0 } ?: (index + 1)
                 )
             }
-            // The global leaderboard endpoint resolves all user levels from its
-            // single batched MongoDB profile lookup. Per-row Level API fallbacks
-            // multiplied one screen refresh into up to 50 extra HTTP requests and
-            // caused avoidable timeouts/429s on weak networks.
             val levelResolvedRows = rows
-            // Keep the backend's explicit rank positions. If rank 1 is absent from a
-            // partial response, never promote rank 2/3 into the missing podium slot.
             val byRank = levelResolvedRows.associateBy { it.rank.takeIf { rank -> rank > 0 } ?: (levelResolvedRows.indexOf(it) + 1) }
             val maxRank = byRank.keys.maxOrNull()?.coerceAtMost(100) ?: 0
             val rankedRows = if (maxRank == 0) rows else (1..maxRank).map { rank ->
@@ -758,11 +951,14 @@ private suspend fun loadZyoraLeaderboard(tab: String, period: String): ZyoraLead
                     isRoom = isRoomTab
                 )
             }
-            // The production backend resolves every row from the canonical MongoDB
-            // profile and returns the authoritative level. Avoid one extra HTTP request
-            // per leaderboard user; this keeps the screen responsive on mobile networks.
         ZyoraLeaderboardData(rankedRows, root.optLong("endsAt"))
     }
+
+private suspend fun fetchLeaderboardTabData(tab: String, period: String): ZyoraLeaderboardData? =
+    runCatching {
+        if (tab == "charm") loadZyoraLeaderboard(tab, period)
+        else loadZyoraLeaderboardFromXml(tab, period)
+    }.getOrNull()
 
 private suspend fun loadZyoraOwnRoom(ownUserIds: Set<String>, ownName: String): ZyoraOwnRoom? =
     withContext(Dispatchers.IO) {
@@ -872,12 +1068,109 @@ private fun leaderboardFlag(country: String): String = when (country.trim().lowe
     else -> ""
 }
 
+// STABLE PER-USER ROW (Sirf wahi user recompose hoga jo + / - ya update hua hai)
+@Composable
+private fun LeaderboardListRow(
+    user: ZyoraRank,
+    displayRank: Int,
+    tab: String,
+    raw: String,
+    onOpenProfile: (RoomUser) -> Unit
+) {
+    val resolvedAvatarUrl = remember(user.image, raw) { leaderboardAvatarUrl(user.image, raw) }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 14.dp)
+            .clickable(enabled = tab != "room") {
+                onOpenProfile(
+                    RoomUser(
+                        id = user.id,
+                        uid = user.id,
+                        accountId = user.id,
+                        name = user.name,
+                        image = user.image,
+                        gender = user.gender,
+                        country = user.country
+                    )
+                )
+            },
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = "$displayRank",
+            color = Color(0xFFE7B865),
+            fontSize = 18.sp,
+            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+            modifier = Modifier.width(32.dp),
+            textAlign = TextAlign.Center
+        )
+        Spacer(Modifier.width(6.dp))
+        LeaderboardRealAvatar(
+            model = resolvedAvatarUrl,
+            contentDescription = "Avatar",
+            modifier = Modifier
+                .size(44.dp)
+                .clip(RoundedCornerShape(50))
+                .border(1.5.dp, Color(0x33FFFFFF), RoundedCornerShape(50)),
+            contentScale = ContentScale.Crop,
+        )
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = leaderboardShortName(user.name),
+                    color = Color.White,
+                    fontSize = 14.sp,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.width(6.dp))
+                if (tab == "room") {
+                    Text(leaderboardFlag(user.country), fontSize = 14.sp)
+                } else if (user.gender.isNotBlank()) {
+                    Box(
+                        Modifier
+                            .size(20.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(if (user.gender.equals("female", true)) Color(0xFFFF5874) else Color(0xFF3B82F6)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CustomGenderIcon(user.gender.equals("female", true), Modifier.size(10.dp))
+                    }
+                }
+            }
+            if (tab != "room") {
+                Spacer(Modifier.height(4.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    LeaderboardLevelBadge(level = user.level, raw = raw)
+                }
+            }
+        }
+        Spacer(Modifier.width(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = leaderboardCoinText(user.coins),
+                color = Color(0xFFE7B865),
+                fontSize = 14.sp,
+                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
+            )
+            Spacer(Modifier.width(4.dp))
+            AsyncImage(
+                model = raw + "file_00000000e56882119c217d508b6733dc.png",
+                contentDescription = "Coins Icon",
+                modifier = Modifier.size(16.dp),
+                contentScale = ContentScale.Fit
+            )
+        }
+    }
+}
+
 @Composable
 fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(RoomUser)->Unit = {}) {
     val context = LocalContext.current
     var tab by remember { mutableStateOf(initialTab) }
-    // Leaderboard is kept mounted between visits; re-apply the Home card target
-    // whenever a new category is requested so the previous tab cannot persist.
     LaunchedEffect(initialTab) {
         tab = when (initialTab.lowercase()) {
             "charm" -> "charm"
@@ -892,14 +1185,23 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
         onDispose { unsubscribe() }
     }
     var showRules by remember { mutableStateOf(false) }
-    // Keep each tab/period result warm while users switch between leaderboard tabs.
-    // A cached tab renders immediately; background refreshes update it when complete.
-    var leaderboardCache by remember { mutableStateOf<Map<String, ZyoraLeaderboardData>>(emptyMap()) }
+
+    // Warm in-memory + disk cache so screen doesn't reload again & again
+    var leaderboardCache by remember { mutableStateOf(LeaderboardSmartCache.snapshot()) }
+    var initialPreloadReady by remember {
+        mutableStateOf(LeaderboardSmartCache.initialSplashCompleted && LeaderboardSmartCache.hasAllTabs("daily"))
+    }
+    var showSplashLoading by remember {
+        mutableStateOf(!LeaderboardSmartCache.initialSplashCompleted)
+    }
+    var splashProgress by remember {
+        mutableFloatStateOf(if (LeaderboardSmartCache.hasAllTabs("daily")) 0.45f else 0.14f)
+    }
+
     val leaderboardKey = "$tab|$period"
     val cachedLeaderboard = leaderboardCache[leaderboardKey]
     val leaderboardRows = cachedLeaderboard?.rows.orEmpty()
     val leaderboardEndsAt = cachedLeaderboard?.endsAt ?: 0L
-    val showLeaderboardLoading = cachedLeaderboard == null
     var leaderboardNow by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var ownRoom by remember { mutableStateOf<ZyoraOwnRoom?>(null) }
 
@@ -926,8 +1228,6 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
     }
     val ownName = authPrefs.getString("name", authPrefs.getString("displayName", "You")).orEmpty().ifBlank { "You" }
     val ownGender = authPrefs.getString("gender", "Male").orEmpty().ifBlank { "Male" }
-    // Prefer the signed-in user's current leaderboard profile image. Older
-    // sessions may have saved the DP under any of the profile image aliases.
     val ownProfileAvatar = sequenceOf(
         "image", "dp", "photo", "photoURL", "photoUrl", "avatar", "avatarUrl",
         "profileImage", "profileImageUrl", "profile_image", "imageUrl", "picture"
@@ -948,8 +1248,6 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
     val ownAvatarSource = ownLeaderboardAvatar.takeIf {
         it.isNotBlank() && !it.equals("null", true) && !it.equals("undefined", true)
     } ?: ownProfileAvatar
-    // Resolve relative API paths against the configured active Zyora backend,
-    // never against the raw GitHub asset directory.
     val ownAvatar = leaderboardAvatarUrl(ownAvatarSource, raw)
 
     val savedRoomId = remember(authPrefs) {
@@ -967,8 +1265,6 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
 
     LaunchedEffect(ownUserIds, ownName, liveRefreshSignal) {
         val fetched = runCatching { loadZyoraOwnRoomFromXml(ownUserIds, ownName) }.getOrNull()
-        // Keep the current room card untouched when a mirror refresh contains
-        // the same room; only publish a real room change to Compose.
         if (fetched != null && fetched != ownRoom) ownRoom = fetched
     }
 
@@ -1014,33 +1310,129 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
         ownCoins
     }
 
-    LaunchedEffect(tab, period, liveRefreshSignal) {
-        // Fetch once on entry/selection, then refresh only when the backend
-        // broadcasts a confirmed leaderboard change over Socket.IO.
-        val requestedKey = "$tab|$period"
-        val latest = runCatching {
-            // Charm must use the canonical leaderboard endpoint because it
-            // includes legacy received_gifts rows as well as current room/chat
-            // ledgers. Those legacy receipts are not part of the XML mirror.
-            if (tab == "charm") loadZyoraLeaderboard(tab, period)
-            else loadZyoraLeaderboardFromXml(tab, period)
-        }.getOrNull()
-        if (latest != null) {
-            // Snapshot refreshes are additive/reconciliatory, not a reason to
-            // rebuild the leaderboard UI. Keep the existing rows and image cells
-            // alive unless the authoritative rows or period end actually changed.
-            val previous = leaderboardCache[requestedKey]
-            if (previous != latest) {
-                leaderboardCache = leaderboardCache + (requestedKey to latest)
+    // SMART INITIAL PRELOAD: Honour + Charm + Room teeno ka data aane par hi splash hatayega.
+    // Agar cache mein pehle se data hai toh splash super fast complete hoga, aur background me sirf diff sync hoga.
+    LaunchedEffect(Unit) {
+        val hydrated = withContext(Dispatchers.IO) {
+            LeaderboardSmartCache.hydrateFromDiskIfNeeded(context)
+        }
+        if (hydrated.isNotEmpty()) {
+            leaderboardCache = hydrated
+        }
+
+        val preloadPeriod = period
+        val requiredTabs = listOf("honour", "charm", "room")
+        val allCachedNow = LeaderboardSmartCache.hasAllTabs(preloadPeriod)
+
+        if (LeaderboardSmartCache.initialSplashCompleted && allCachedNow) {
+            // Session mein already loaded hai: dobara loading bilkul nahi dikhani
+            showSplashLoading = false
+            initialPreloadReady = true
+            // Silent incremental background sync (+ / - only)
+            coroutineScope {
+                requiredTabs.forEach { t ->
+                    launch {
+                        val latest = fetchLeaderboardTabData(t, preloadPeriod)
+                        if (latest != null) {
+                            val key = "$t|$preloadPeriod"
+                            val (merged, changed) = LeaderboardSmartCache.putIfChanged(context, key, latest)
+                            if (changed) {
+                                leaderboardCache = leaderboardCache + (key to merged)
+                            }
+                        }
+                    }
+                }
             }
-        } else if (requestedKey !in leaderboardCache) {
-            // Do not publish a fake empty snapshot on a transient mirror failure.
-            // Keep the loading state only for the first successful snapshot.
+        } else if (allCachedNow) {
+            // Disk cache se data ready hai -> Fast smooth loading splash!
+            splashProgress = 0.62f
+            delay(80L)
+            splashProgress = 1f
+            delay(130L)
+            LeaderboardSmartCache.initialSplashCompleted = true
+            showSplashLoading = false
+            initialPreloadReady = true
+            // Background mein silent incremental sync (+ / - only)
+            coroutineScope {
+                requiredTabs.forEach { t ->
+                    launch {
+                        val latest = fetchLeaderboardTabData(t, preloadPeriod)
+                        if (latest != null) {
+                            val key = "$t|$preloadPeriod"
+                            val (merged, changed) = LeaderboardSmartCache.putIfChanged(context, key, latest)
+                            if (changed) {
+                                leaderboardCache = leaderboardCache + (key to merged)
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            // Fresh load: teeno (Honour, Charm, Room) parallel fetch honge, sab aane par hi splash hatega
+            showSplashLoading = true
+            splashProgress = 0.16f
+            var doneCount = 0
+            coroutineScope {
+                val smoothTicker = launch {
+                    while (doneCount < requiredTabs.size && splashProgress < 0.88f) {
+                        delay(180L)
+                        val cap = when (doneCount) {
+                            0 -> 0.34f
+                            1 -> 0.62f
+                            else -> 0.88f
+                        }
+                        if (splashProgress < cap) {
+                            splashProgress = (splashProgress + 0.04f).coerceAtMost(cap)
+                        }
+                    }
+                }
+                val jobs = requiredTabs.map { t ->
+                    async {
+                        val latest = fetchLeaderboardTabData(t, preloadPeriod)
+                        if (latest != null) {
+                            val key = "$t|$preloadPeriod"
+                            val (merged, changed) = LeaderboardSmartCache.putIfChanged(context, key, latest)
+                            if (changed) {
+                                leaderboardCache = leaderboardCache + (key to merged)
+                            }
+                        }
+                        doneCount++
+                        splashProgress = when (doneCount) {
+                            1 -> maxOf(splashProgress, 0.45f)
+                            2 -> maxOf(splashProgress, 0.78f)
+                            else -> 1f
+                        }
+                    }
+                }
+                jobs.forEach { it.await() }
+                smoothTicker.cancel()
+            }
+            splashProgress = 1f
+            delay(150L)
+            LeaderboardSmartCache.initialSplashCompleted = true
+            showSplashLoading = false
+            initialPreloadReady = true
         }
     }
-    // The XML snapshot arrives over raw WebSocket and refreshes from Redis
-    // Pub/Sub notifications. This page does not fetch leaderboard data over HTTP
-    // and does not create a Socket.IO connection.
+
+    // INCREMENTAL REFRESH & TAB/PERIOD SWITCH (Kabhi poora reload/rewrite ya splash dobara nahi chalayega)
+    var lastHandledRefreshKey by remember { mutableStateOf("$tab|$period|0") }
+    LaunchedEffect(tab, period, liveRefreshSignal, initialPreloadReady) {
+        if (!initialPreloadReady) return@LaunchedEffect
+        val signature = "$tab|$period|$liveRefreshSignal"
+        val requestedKey = "$tab|$period"
+        if (signature == lastHandledRefreshKey && requestedKey in leaderboardCache) return@LaunchedEffect
+        lastHandledRefreshKey = signature
+
+        val latest = fetchLeaderboardTabData(tab, period)
+        if (latest != null) {
+            val (merged, changed) = LeaderboardSmartCache.putIfChanged(context, requestedKey, latest)
+            if (changed) {
+                leaderboardCache = leaderboardCache + (requestedKey to merged)
+            }
+        }
+    }
+
     LaunchedEffect(Unit) {
         while (true) { leaderboardNow = System.currentTimeMillis(); delay(1000) }
     }
@@ -1461,7 +1853,9 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
                                 )
                             }
 
-                            val remainingUsers = leaderboardRows.drop(3).take(47).filter { it.id.isNotBlank() }
+                            val remainingUsers = remember(leaderboardRows) {
+                                leaderboardRows.drop(3).take(47).filter { it.id.isNotBlank() }
+                            }
 
                             // EMPTY STATE CHECK (Agar 4 se leke 50 tak koi na ho)
                             if (remainingUsers.isEmpty()) {
@@ -1483,77 +1877,17 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
                                     )
                                 }
                             } else {
-                                // DATA STATE (Normal List)
+                                // DATA STATE (Keyed per user ID: sirf + / - / updated row render hogi)
                                 remainingUsers.forEachIndexed { index, user ->
-                                    val i = index
-                                    val resolvedAvatarUrl = leaderboardAvatarUrl(user.image, raw)
-                                        
-
-                                    Row(
-                                        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 14.dp).clickable(enabled = tab != "room") { onOpenProfile(RoomUser(id = user.id, uid = user.id, accountId = user.id, name = user.name, image = user.image, gender = user.gender, country = user.country)) },
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            text = "${user.rank.takeIf { it > 0 } ?: (i + 4)}",
-                                            color = Color(0xFFE7B865),
-                                            fontSize = 18.sp,
-                                            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-                                            modifier = Modifier.width(32.dp),
-                                            textAlign = TextAlign.Center
+                                    val displayRank = user.rank.takeIf { it > 0 } ?: (index + 4)
+                                    key(user.id) {
+                                        LeaderboardListRow(
+                                            user = user,
+                                            displayRank = displayRank,
+                                            tab = tab,
+                                            raw = raw,
+                                            onOpenProfile = onOpenProfile
                                         )
-                                        Spacer(Modifier.width(6.dp))
-                                        LeaderboardRealAvatar(
-                                            model = resolvedAvatarUrl,
-                                            contentDescription = "Avatar",
-                                            modifier = Modifier
-                                                .size(44.dp)
-                                                .clip(RoundedCornerShape(50))
-                                                .border(1.5.dp, Color(0x33FFFFFF), RoundedCornerShape(50)),
-                                            contentScale = ContentScale.Crop,
-                                        )
-                                        Spacer(Modifier.width(12.dp))
-                                        Column(Modifier.weight(1f)) {
-                                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                                Text(
-                                                    text = leaderboardShortName(user.name),
-                                                    color = Color.White,
-                                                    fontSize = 14.sp,
-                                                    fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                                Spacer(Modifier.width(6.dp))
-                                                if (tab == "room") {
-                                                    Text(leaderboardFlag(user.country), fontSize = 14.sp)
-                                                } else if (user.gender.isNotBlank()) {
-                                                    Box(Modifier.size(20.dp).clip(RoundedCornerShape(50)).background(if (user.gender.equals("female", true)) Color(0xFFFF5874) else Color(0xFF3B82F6)), contentAlignment = Alignment.Center) {
-                                                        CustomGenderIcon(user.gender.equals("female", true), Modifier.size(10.dp))
-                                                    }
-                                                }
-                                            }
-                                            if (tab != "room") {
-                                                Spacer(Modifier.height(4.dp))
-                                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                                    LeaderboardLevelBadge(level = user.level, raw = raw)
-                                                }
-                                            }
-                                        }
-                                        Spacer(Modifier.width(8.dp))
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Text(
-                                                text = leaderboardCoinText(user.coins),
-                                                color = Color(0xFFE7B865),
-                                                fontSize = 14.sp,
-                                                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
-                                            )
-                                            Spacer(Modifier.width(4.dp))
-                                            AsyncImage(
-                                                model = raw + "file_00000000e56882119c217d508b6733dc.png",
-                                                contentDescription = "Coins Icon",
-                                                modifier = Modifier.size(16.dp),
-                                                contentScale = ContentScale.Fit
-                                            )
-                                        }
                                     }
                                 }
                             }
@@ -1648,9 +1982,13 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
             }
         }
 
-        if (showLeaderboardLoading) {
-            ZyoraLoadingCard(
-                loading = true,
+        // SAME-TO-SAME WHITE SPLASH LOADING PAGE (3-dot ZyoraLoadingCard hata diya)
+        AnimatedVisibility(
+            visible = showSplashLoading,
+            exit = fadeOut(animationSpec = tween(durationMillis = 180))
+        ) {
+            LeaderboardSplashLoadingPage(
+                progress = splashProgress,
                 modifier = Modifier.fillMaxSize()
             )
         }
