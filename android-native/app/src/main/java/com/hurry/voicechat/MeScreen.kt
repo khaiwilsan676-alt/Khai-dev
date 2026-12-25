@@ -145,8 +145,14 @@ fun MeScreen(onOpen: (String) -> Unit = {}, onPublicProfile: (RoomProfileUser) -
             return@LaunchedEffect
         }
         val snapshots = withContext(Dispatchers.IO) {
-            identities.mapNotNull { identity ->
-                SocialFollowApi.snapshot(context, identity, identity)
+            val primary = identities.firstOrNull()?.let { SocialFollowApi.snapshot(context, it, it) }
+            if (primary != null && (primary.followers > 0 || primary.followingCount > 0)) {
+                listOf(primary)
+            } else {
+                val legacy = identities.drop(1).firstNotNullOfOrNull { identity ->
+                    SocialFollowApi.snapshot(context, identity, identity)
+                }
+                listOfNotNull(primary, legacy)
             }
         }
         if (snapshots.isNotEmpty()) {
