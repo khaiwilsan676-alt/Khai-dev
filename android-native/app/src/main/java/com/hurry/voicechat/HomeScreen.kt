@@ -824,12 +824,14 @@ fun HomeScreen(
         filteredRoomsPrepared = true
     }
 
-    LaunchedEffect(selectedTab, rooms, filteredRoomsPrepared, leaderboardAvatarsReady) {
-        if (selectedTab != HurryTab.HOME) return@LaunchedEffect
-        // The first batch can legitimately contain fewer than six live rooms.
-        // Keep the startup splash visible until room data and all three daily
-        // Honour/Charm/Room avatar sets are ready (cache or refreshed server data).
-        if (rooms != null && filteredRoomsPrepared && leaderboardAvatarsReady) ZyoraStartupSplashState.homeReady = true
+    LaunchedEffect(selectedTab) {
+        if (selectedTab == HurryTab.HOME) {
+            // Never hold the signed-in UI behind optional room/leaderboard snapshots.
+            // Render cached/empty states immediately; Socket.IO fills them in as
+            // acknowledgements arrive. A missing leaderboard ACK must not leave
+            // the post-login three-dot splash visible indefinitely.
+            ZyoraStartupSplashState.homeReady = true
+        }
     }
 
     // Append the next six cards when the user approaches the end of the current batch.
