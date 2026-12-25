@@ -2410,3 +2410,10 @@ Current documentation does not certify that all historical features are build-, 
 - Network refresh remains enabled when no confirmed snapshot exists, the cache expires, or a manual refresh is requested. Incremental sync and periodic full reconciliation behavior are unchanged. UI, room ordering, Socket.IO presence, and Agora behavior are unchanged.
 - Production backend for current implementation: `https://zyora-group-voice-chat.onrender.com`. Historical backend URLs elsewhere in this handoff are historical references only and must not be used for new configuration.
 - Verification: backend tests in the embedded backend mirror pass (11/11). Native Android compilation and device-level cold-start/request-count verification remain pending because this execution environment has no Java runtime/Android SDK. Separate `Zyora-Server` repository access was unavailable in this session; no separate-backend changes are claimed.
+
+
+## 2026-12-25 — Event-driven Family leaderboard refresh
+- Android `Family.kt`: removed the 30-second leaderboard HTTP polling loop. The page restores its selected-period snapshot from the existing local cache, then refreshes from MongoDB only on Socket.IO reconnect, family membership changes, or a debounced `family_leaderboard_updated` event. Socket listeners and pending refresh work are cleaned up with the page lifecycle.
+- Backend `server.js`: after a successful MongoDB family contribution increment from a room gift, publish `family_leaderboard_updated` with the family ID, period and committed weekly total. Failed/no-op contribution updates do not emit.
+- MongoDB remains the durable source of truth; Redis and the existing family cache remain unchanged. The event is an invalidation signal, not a replacement for the authoritative leaderboard API.
+- Validation still required: backend syntax/CI, Android build, and two-account live family leaderboard/reconnect tests. Not yet deployed.
