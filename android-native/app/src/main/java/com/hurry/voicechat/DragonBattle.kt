@@ -1930,13 +1930,10 @@ private fun DragonBattleMainOverlay(
             balance = 0L
             walletReady = false
         } else {
-            var canonical: Long? = null
-            repeat(2) { attempt ->
-                if (canonical == null) {
-                    canonical = fetchDragonWallet(dragonWalletUserId)
-                    if (canonical == null && attempt == 0) delay(600L)
-                }
-            }
+            val canonical = runCatching {
+                SocketIOConfig.requestGameWallet(dragonGameSocket, "game_wallet_snapshot", JSONObject().put("userId", dragonWalletUserId))
+                    .optLong("balance", -1L).takeIf { it >= 0L }
+            }.getOrNull()
             if (canonical != null) {
                 walletPendingDelta = NativeWalletPending.delta(context, dragonWalletUserId)
                 balance = (canonical!! + walletPendingDelta).coerceAtLeast(0L)
