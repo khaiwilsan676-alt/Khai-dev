@@ -552,7 +552,7 @@ fun Level(onBack: () -> Unit = {}) {
                     aliases?.optString(index)?.trim()?.takeIf(String::isNotBlank)?.let(::add)
                 }
             }
-            if (eventIds.any { it in profileLookupIds }) levelRefreshSignal++
+            // profile_gifts_updated is an invalidation-only event; EXP is applied by level_exp_updated without an HTTP re-fetch.
         }
         val levelListener = io.socket.emitter.Emitter.Listener { args ->
             val payload = args.firstOrNull() as? org.json.JSONObject ?: return@Listener
@@ -574,10 +574,9 @@ fun Level(onBack: () -> Unit = {}) {
                 context.getSharedPreferences("hurry_auth", Context.MODE_PRIVATE).edit()
                     .putInt("level", maxOf(liveLevel, zyoraLevelProgress(authoritativeExp).level))
                     .putLong("levelExp", authoritativeExp).apply()
-                levelRefreshSignal++
             }
         }
-        val reconnectListener = io.socket.emitter.Emitter.Listener { levelRefreshSignal++ }
+        val reconnectListener = io.socket.emitter.Emitter.Listener { /* Keep the current snapshot; no reconnect HTTP refresh. */ }
         socket.on("profile_gifts_updated", listener)
         socket.on("level_exp_updated", levelListener)
         socket.on("connect", reconnectListener)
