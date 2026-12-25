@@ -278,15 +278,30 @@ fun RoomSupportContent(bgColor:Color,onShowPopup:(String)->Unit,onBack:()->Unit,
    hasLoaded=true
    liveSocket = SocketIOConfig.createAuthenticatedSocket()
    liveSocket?.on("room_support_updated", updateListener)
+   val contributionListener = Emitter.Listener { args ->
+    val event = args.firstOrNull() as? JSONObject
+    val eventRoomId = event?.optString("roomId").orEmpty()
+    if (eventRoomId.isBlank() || eventRoomId == freshData.roomId) {
+     launch {
+      runCatching { parseRoomSupport(roomSupportRequest("GET",freshToken)) }
+       .onSuccess { latest -> if (latest != data) data = latest }
+     }
+    }
+   }
+   liveSocket?.on("room_cup_updated", contributionListener)
+   liveSocket?.on("room_task_claimed", contributionListener)
    liveSocket?.emit("room_support_subscribe", JSONObject().put("token",freshToken))
+   try { kotlinx.coroutines.awaitCancellation() } finally {
+    liveSocket?.off("room_support_updated", updateListener)
+    liveSocket?.off("room_cup_updated", contributionListener)
+    liveSocket?.off("room_task_claimed", contributionListener)
+    liveSocket?.disconnect()
+    liveSocket?.close()
+   }
   }catch(e:Exception){
    if(!hasLoaded) onShowPopup(e.message?:"Could not load your room")
   }finally{loading=false}
-  try { kotlinx.coroutines.awaitCancellation() } finally {
-   liveSocket?.off("room_support_updated", updateListener)
-   liveSocket?.disconnect()
-   liveSocket?.close()
-  }
+
  }
  Box(Modifier.fillMaxSize()) {
  Column(Modifier.fillMaxSize().verticalScroll(scroll)){
