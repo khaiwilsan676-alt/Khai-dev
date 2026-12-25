@@ -168,10 +168,41 @@ fun LuckyBag(senderId: String, senderName: String, senderImage: String, roomId: 
                 .put("recipients", event.optInt("recipients", claimBagData.optInt("recipients")))
                 .put("claimedTotal", claimRows.sumOf { it.optLong("amount", 0L) })
         }
+        val snapshotListener = io.socket.emitter.Emitter.Listener { args ->
+            val snapshot = args.firstOrNull() as? JSONObject ?: return@Listener
+            if (snapshot.optString("roomId") != roomId) return@Listener
+            val bagId = snapshot.optString("bagId")
+            if (bagId.isBlank()) return@Listener
+            val claims = snapshot.optJSONArray("claims") ?: JSONArray()
+            val rows = (0 until claims.length()).mapNotNull { index ->
+                claims.optJSONObject(index)?.let { source ->
+                    JSONObject(source.toString())
+                        .put("bagId", bagId).put("roomId", roomId)
+                        .put("bagAmount", snapshot.optLong("amount", 0L))
+                        .put("recipients", snapshot.optInt("recipients", 0))
+                        .put("claimedCount", snapshot.optInt("claimedCount", claims.length()))
+                        .put("claimedTotal", snapshot.optLong("claimedTotal", 0L))
+                }
+            }
+            claimBagData = JSONObject(snapshot.toString())
+            claimRows = rows
+            scope.launch(Dispatchers.IO) {
+                val db = NativeIndexDatabase(context)
+                rows.forEach { row -> db.saveLuckyBagClaim(bagId, roomId, row.optString("userId"), row) }
+            }
+        }
+        val connectListener = io.socket.emitter.Emitter.Listener {
+            socket.emit("lucky_bag_snapshot_request", JSONObject().put("roomId", roomId))
+        }
         socket.on("lucky_bag_claimed", listener)
+        socket.on("lucky_bag_snapshot", snapshotListener)
+        socket.on(io.socket.client.Socket.EVENT_CONNECT, connectListener)
         socket.connect()
+        if (socket.connected()) socket.emit("lucky_bag_snapshot_request", JSONObject().put("roomId", roomId))
         onDispose {
             socket.off("lucky_bag_claimed", listener)
+            socket.off("lucky_bag_snapshot", snapshotListener)
+            socket.off(io.socket.client.Socket.EVENT_CONNECT, connectListener)
             socket.disconnect()
             socket.close()
         }
