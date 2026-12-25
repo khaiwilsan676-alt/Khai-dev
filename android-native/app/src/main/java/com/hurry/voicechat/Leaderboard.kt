@@ -66,6 +66,41 @@ import org.json.JSONObject
 import java.net.URL
 import java.util.Locale
 
+// Shared display helpers used by podium, list rows, and the sticky self-rank bar.
+private fun leaderboardShortName(name: String): String {
+    val clean = name.trim()
+    if (clean.length <= 14) return clean
+    return clean.take(13).trimEnd() + "…"
+}
+
+private fun leaderboardFlag(country: String): String {
+    val value = country.trim()
+    if (value.isEmpty()) return ""
+    val code = when {
+        value.length == 2 && value.all { it.isLetter() } -> value.uppercase(Locale.ROOT)
+        else -> Locale.getISOCountries().firstOrNull { iso ->
+            Locale("", iso).getDisplayCountry(Locale.ENGLISH).equals(value, ignoreCase = true)
+        } ?: return ""
+    }
+    if (code.length != 2 || code.any { it !in 'A'..'Z' }) return ""
+    return buildString {
+        code.forEach { letter ->
+            append(String(Character.toChars(0x1F1E6 + (letter.code - 'A'.code))))
+        }
+    }
+}
+
+private fun leaderboardCoinText(coins: Long): String {
+    val amount = coins.coerceAtLeast(0L).toDouble()
+    return when {
+        amount >= 1_000_000_000_000.0 -> String.format(Locale.US, "%.1fT", amount / 1_000_000_000_000.0)
+        amount >= 1_000_000_000.0 -> String.format(Locale.US, "%.1fB", amount / 1_000_000_000.0)
+        amount >= 1_000_000.0 -> String.format(Locale.US, "%.1fM", amount / 1_000_000.0)
+        amount >= 1_000.0 -> String.format(Locale.US, "%.1fK", amount / 1_000.0)
+        else -> coins.coerceAtLeast(0L).toString()
+    }
+}
+
 private object LeaderboardChromaCache {
     val images = object : LruCache<String, ImageBitmap>(16 * 1024) {
         override fun sizeOf(key: String, value: ImageBitmap): Int =
