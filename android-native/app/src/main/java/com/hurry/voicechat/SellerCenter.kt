@@ -1092,8 +1092,9 @@ private fun SellerRechargeFormSection(
                     scope.launch {
                         onIsTransferringChange(true); onStatusMessageChange("")
                         runCatching {
-                            val response = sellerRequest(
-                                "/api/seller/transfer", "POST", JSONObject()
+                            val response = SocketIOConfig.requestAuthenticatedSnapshot(
+                                "seller_coin_transfer",
+                                JSONObject()
                                     .put("senderId", userId)
                                     .put("recipientAccountId", recipient.accountId)
                                     .put("amount", coins)
