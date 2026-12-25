@@ -370,48 +370,9 @@ fun RoomPage(
     }
     var showGift by remember { mutableStateOf(false) }
 
-    // Reconcile the visible wallet with MongoDB on initial load and every
-    // Gift Picker open. A missed Socket.IO update or failed first request must
-    // not leave the picker showing a stale zero while the wallet has coins.
-    LaunchedEffect(canonicalWalletUserId, showGift) {
-        if (canonicalWalletUserId.isBlank() || canonicalWalletUserId == "guest") return@LaunchedEffect
-        val walletPrefs = appContext.getSharedPreferences("zyora_wallet_cache", android.content.Context.MODE_PRIVATE)
-        val latestCachedBalance = walletPrefs.getLong("balance_$canonicalWalletUserId", -1L)
-        if (latestCachedBalance >= 0L) roomWalletBalance = latestCachedBalance
-        val requestGeneration = roomWalletEventGeneration.get()
-
-        val serverBalance = withContext(Dispatchers.IO) {
-            runCatching {
-                val idToken = SocketIOConfig.getFirebaseIdToken() ?: error("Please sign in again.")
-                val encoded = java.net.URLEncoder.encode(canonicalWalletUserId, "UTF-8")
-                val conn = (ZyoraHttpGateway.openConnection("https://zyora-group-voice-chat.onrender.com/api/lucky-bag/wallet/" + encoded) as java.net.HttpURLConnection).apply {
-                    setRequestProperty("Authorization", "Bearer $idToken")
-                    connectTimeout = 10000
-                    readTimeout = 10000
-                    useCaches = false
-                    setRequestProperty("Cache-Control", "no-cache, no-store")
-                }
-                try {
-                    if (conn.responseCode !in 200..299) error("Wallet unavailable")
-                    val payload = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
-                    if (!payload.has("balance") || payload.isNull("balance")) {
-                        error("Wallet response did not include a balance")
-                    }
-                    val parsedBalance = when (val value = payload.opt("balance")) {
-                        is Number -> value.toLong()
-                        is String -> value.toLongOrNull() ?: error("Wallet response contained an invalid balance")
-                        else -> error("Wallet response contained an invalid balance")
-                    }
-                    if (parsedBalance < 0L) error("Wallet response contained a negative balance")
-                    parsedBalance
-                } finally { conn.disconnect() }
-            }.getOrNull()
-        }
-        if (serverBalance != null && roomWalletEventGeneration.get() == requestGeneration) {
-            roomWalletBalance = (serverBalance + NativeWalletPending.delta(appContext, canonicalWalletUserId)).coerceAtLeast(0L)
-            walletPrefs.edit().putLong("balance_$canonicalWalletUserId", roomWalletBalance).apply()
-        }
-    }
+    // Room wallet state is hydrated and kept current through the authenticated
+    // wallet_subscribe / wallet_balance_updated Socket.IO channel. Gift Picker
+    // opens from the shared local snapshot and never triggers a wallet HTTP refresh.
 
     val currentProfileKeys = listOf(currentUser.uid, currentUser.id, currentUser.accountId, accountId).filter { it.isNotBlank() }.distinct()
     var cachedCurrentProfile by remember(currentProfileKeys) { mutableStateOf<JSONObject?>(null) }
@@ -1666,6 +1627,29 @@ fun RoomPage(
                 }
             }
         }
+        val walletBalanceListener = Emitter.Listener { args ->
+            val payload = args.firstOrNull() as? JSONObject ?: return@Listener
+            val ownAliases = setOf(canonicalWalletUserId, accountId, currentUser.uid, currentUser.id)
+                .map { it.trim() }.filter { it.isNotBlank() }.toSet()
+            val eventAliases = listOf(
+                payload.optString("userId"), payload.optString("uid"), payload.optString("accountId")
+            ).map { it.trim() }.filter { it.isNotBlank() }
+            if (eventAliases.none { it in ownAliases }) return@Listener
+            val balance = payload.optLong("balance", -1L)
+            if (balance < 0L) return@Listener
+            val updatedAt = payload.optLong("updatedAt", 0L)
+            mainHandler.post {
+                if (updatedAt > 0L && updatedAt < roomWalletEventAt) return@post
+                if (updatedAt > 0L) roomWalletEventAt = updatedAt
+                roomWalletEventGeneration.incrementAndGet()
+                val visibleBalance = (balance + NativeWalletPending.delta(appContext, canonicalWalletUserId)).coerceAtLeast(0L)
+                roomWalletBalance = visibleBalance
+                appContext.getSharedPreferences("zyora_wallet_cache", android.content.Context.MODE_PRIVATE).edit()
+                    .putLong("balance_$canonicalWalletUserId", visibleBalance)
+                    .putLong("balance_$accountId", visibleBalance)
+                    .apply()
+            }
+        }
         val luckyBagTransactionListener = Emitter.Listener { args ->
             val payload = args.firstOrNull() as? JSONObject ?: return@Listener
             val transactionUserId = payload.optString("userId")
@@ -1721,6 +1705,8 @@ fun RoomPage(
             val reason = payload.optString("reason")
             val balance = payload.optLong("balance", -1L)
             if (balance >= 0L) roomWalletEventGeneration.incrementAndGet()
+            // Restore any optimistic debit from the authenticated canonical snapshot.
+            subscribeRoomWallet()
             mainHandler.post {
                 val failedTransferId = payload.optString("transferId").ifBlank { payload.optString("eventId") }
                 val isPendingLuckyFailure = when {
@@ -2195,6 +2181,15 @@ fun RoomPage(
             }
         }
         var joinMessageSent = false
+        fun subscribeRoomWallet() {
+            if (canonicalWalletUserId.isBlank() || canonicalWalletUserId == "guest") return
+            roomIoScope.launch {
+                val idToken = SocketIOConfig.getFirebaseIdToken() ?: return@launch
+                if (roomSocket.connected()) {
+                    roomSocket.emit("wallet_subscribe", JSONObject().put("token", idToken))
+                }
+            }
+        }
         // Room pages can reuse an already-connected room socket. In that path the
         // server does not emit a new room_vehicle_entry event, so resolve the current
         // user's equipped Bag vehicle directly as a reliable playback fallback.
@@ -2258,6 +2253,7 @@ fun RoomPage(
             // room-entry path and delay the authoritative seat/presence snapshots.
             val joinPayload = JSONObject().put("roomId",roomId).put("userId",currentUser.uid.ifBlank{currentUser.id.ifBlank{accountId}}).put("accountId",accountId).put("roomOwnerId",roomOwner.uid.ifBlank{roomOwner.id.ifBlank{roomOwner.accountId.ifBlank{roomId}}}).put("name",latestRoomDisplayName).put("dp",latestRoomDisplayImage).put("roomName",latestRoomName).put("roomImage",latestRoomImage).put("level", maxOf(canonicalOwnLevel.get(), roomAuthPrefs.getInt("level", 0))).put("suppressEntry", joinMessageSent)
             roomSocket.emit("room_join",joinPayload)
+            subscribeRoomWallet()
             // Optimistically show the joining account immediately; the authoritative
             // room_presence snapshot replaces this seed as soon as the server replies.
             if (accountId.isNotBlank() && accountId != "guest") {
@@ -2320,6 +2316,7 @@ fun RoomPage(
         roomSocket.on("pk_system_message",pkSystemMessageListener)
         roomSocket.on("pk_started",pkStartedRoomListener)
         roomSocket.on("room_seats",seatListener)
+        roomSocket.on("wallet_balance_updated", walletBalanceListener)
         roomSocket.on("coin_transfer_received", luckyGiftReceivedListener)
         roomSocket.on("coin_transfer_failed", coinTransferFailedListener)
         roomSocket.on("room_voice_speaker",voiceSpeakerListener)
@@ -2341,6 +2338,7 @@ fun RoomPage(
         if (roomSocket.connected()) {
             // The retained socket is already a room member. Only refresh snapshots;
             // do not emit room_join or generate another "Enter the Room" event.
+            subscribeRoomWallet()
             roomSocket.emit("room_snapshot_request", JSONObject().put("roomId", roomId))
             if (latestShowChat) roomSocket.emit("room_chat_view", JSONObject().put("roomId", roomId).put("userId", accountId).put("active", true))
         } else {
@@ -2382,6 +2380,7 @@ fun RoomPage(
             roomSocket.off("pk_system_message",pkSystemMessageListener)
             roomSocket.off("pk_started",pkStartedRoomListener)
             roomSocket.off("room_seats",seatListener)
+            roomSocket.off("wallet_balance_updated", walletBalanceListener)
             roomSocket.off("coin_transfer_received", luckyGiftReceivedListener)
             roomSocket.off("coin_transfer_failed", coinTransferFailedListener)
             roomSocket.off("room_voice_speaker",voiceSpeakerListener)
