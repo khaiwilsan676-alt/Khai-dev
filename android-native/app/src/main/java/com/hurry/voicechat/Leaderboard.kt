@@ -1229,6 +1229,20 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
     }
     var period by remember { mutableStateOf("daily") }
     var liveRefreshSignal by remember { mutableIntStateOf(0) }
+    var showRules by remember { mutableStateOf(false) }
+
+    // Warm in-memory + disk cache so screen doesn't reload again & again
+    var leaderboardCache by remember { mutableStateOf(LeaderboardSmartCache.snapshot()) }
+    var initialPreloadReady by remember {
+        mutableStateOf(LeaderboardSmartCache.initialSplashCompleted && LeaderboardSmartCache.hasAllTabs("daily"))
+    }
+    var showSplashLoading by remember {
+        mutableStateOf(!LeaderboardSmartCache.initialSplashCompleted)
+    }
+    var splashProgress by remember {
+        mutableFloatStateOf(if (LeaderboardSmartCache.hasAllTabs("daily")) 0.45f else 0.14f)
+    }
+
     var leaderboardSocket by remember { mutableStateOf<Socket?>(null) }
     var leaderboardSocketConnected by remember { mutableStateOf(false) }
     val latestLeaderboardPeriod = rememberUpdatedState(period)
@@ -1340,20 +1354,6 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
             }
         }
     }
-    var showRules by remember { mutableStateOf(false) }
-
-    // Warm in-memory + disk cache so screen doesn't reload again & again
-    var leaderboardCache by remember { mutableStateOf(LeaderboardSmartCache.snapshot()) }
-    var initialPreloadReady by remember {
-        mutableStateOf(LeaderboardSmartCache.initialSplashCompleted && LeaderboardSmartCache.hasAllTabs("daily"))
-    }
-    var showSplashLoading by remember {
-        mutableStateOf(!LeaderboardSmartCache.initialSplashCompleted)
-    }
-    var splashProgress by remember {
-        mutableFloatStateOf(if (LeaderboardSmartCache.hasAllTabs("daily")) 0.45f else 0.14f)
-    }
-
     val leaderboardKey = "$tab|$period"
     val cachedLeaderboard = leaderboardCache[leaderboardKey]
     val leaderboardRows = cachedLeaderboard?.rows.orEmpty()
