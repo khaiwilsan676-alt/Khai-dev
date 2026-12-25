@@ -387,8 +387,8 @@ fun LuckyBagOpenConfirmCards(
             luckyBagClaimsLoading = true
             val result = runCatching {
                 val snapshot = SocketIOConfig.requestAuthenticatedSnapshot(
-                    "lucky_bag_snapshot_request",
-                    JSONObject().put("roomId", "")
+                    "lucky_bag_details_request",
+                    JSONObject().put("bagId", luckyBagId)
                 )
                 val bag = snapshot.optJSONObject("bag") ?: JSONObject()
                 val array = bag.optJSONArray("claims") ?: org.json.JSONArray()
