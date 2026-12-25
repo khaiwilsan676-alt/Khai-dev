@@ -294,6 +294,8 @@ internal object ProfilePersistence {
     }
 
     suspend fun load(target: TargetUser?): JSONObject? {
+        // All public profile consumers share the authenticated Socket.IO snapshot.
+        // This avoids the legacy per-profile HTTP GET and keeps one cache key.
         return loadPublicProfileBundle(target)?.optJSONObject("user")
             ?: loadPublicProfileBundle(target, forceRefresh = true)?.optJSONObject("user")
     }
