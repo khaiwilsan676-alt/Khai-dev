@@ -473,7 +473,7 @@ fun RoomInfo(
                     }
                 }
                 FallbackAsyncImage(
-                    model = roomData.roomDp.trim().takeIf {
+                    model = liveRoomData.roomDp.trim().takeIf {
                         it.isNotBlank() && it != "null" && it != "undefined" &&
                             !it.equals("/default-avatar.png", true) &&
                             !it.endsWith("/default-avatar.png", true)
@@ -487,22 +487,22 @@ fun RoomInfo(
             }
             Column(Modifier.fillMaxWidth().padding(top = 0.dp, bottom = 6.dp),
                     horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(roomData.roomName.ifBlank { "Room" }, fontSize = 15.sp,
+                    Text(liveRoomData.roomName.ifBlank { "Room" }, fontSize = 15.sp,
                         fontWeight = FontWeight.SemiBold, color = Color.White, maxLines = 1)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         val topVipId = ownerVipId.takeIf { ownerVipBadge && it.matches(Regex("\\d{1,20}")) }
-                        val topDisplayId = topVipId ?: roomData.roomId
+                        val topDisplayId = topVipId ?: liveRoomData.roomId
                         if (topVipId != null) {
                             AsyncImage(model="https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/IMG_20261101_125212.png",
                                 contentDescription="VIP ID Badge",
                                 modifier=Modifier.height(16.dp).widthIn(min=22.dp,max=30.dp), contentScale=ContentScale.Fit)
                             Text(topVipId,fontSize=10.sp,color=Color.White.copy(alpha=.60f))
-                        } else if (roomData.roomId in setOf("100002","100003","500002","500003","500004","500005")) {
+                        } else if (liveRoomData.roomId in setOf("100002","100003","500002","500003","500004","500005")) {
                             AsyncImage(model="https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/IMG_20261101_125212.png",
                                 contentDescription="Purple ID Badge",
                                 modifier=Modifier.height(16.dp).widthIn(min=22.dp,max=30.dp), contentScale=ContentScale.Fit)
-                            Text(roomData.roomId,fontSize=10.sp,color=Color.White.copy(alpha=.60f))
-                        } else Text("ID: "+roomData.roomId,fontSize=10.sp,color=Color.White.copy(alpha=.60f))
+                            Text(liveRoomData.roomId,fontSize=10.sp,color=Color.White.copy(alpha=.60f))
+                        } else Text("ID: "+liveRoomData.roomId,fontSize=10.sp,color=Color.White.copy(alpha=.60f))
                         IconButton(onClick={onCopyId(topDisplayId)},modifier=Modifier.size(24.dp)) {
                             Icon(Icons.Default.ContentCopy,contentDescription="Copy ID",
                                 tint=Color.White.copy(alpha=.70f),modifier=Modifier.size(14.dp))
@@ -578,7 +578,7 @@ fun RoomInfo(
 
                     Column {
                         Text("Announcement",fontSize=12.sp,fontWeight=FontWeight.Medium,color=Color(0xFF9CA3AF))
-                        Text(roomData.roomAnnouncement.ifBlank{"—"},Modifier.padding(top=2.dp),
+                        Text(liveRoomData.roomAnnouncement.ifBlank{"—"},Modifier.padding(top=2.dp),
                             fontSize=12.sp,color=Color.White.copy(alpha=.90f))
                     }
                 }
@@ -691,9 +691,9 @@ fun RoomInfo(
         }
         if (showRoomReport) {
             UserReport(
-                targetName = roomData.roomName,
-                targetImage = roomData.roomDp,
-                targetId = roomData.roomId,
+                targetName = liveRoomData.roomName,
+                targetImage = liveRoomData.roomDp,
+                targetId = liveRoomData.roomId,
                 onDismiss = { showRoomReport = false }
             )
         }
