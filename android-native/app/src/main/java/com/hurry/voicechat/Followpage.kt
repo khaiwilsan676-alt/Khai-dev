@@ -264,7 +264,7 @@ fun OtherSocialPages(type: String, onBack: () -> Unit, onOpenProfile: (RoomUser)
                 }
                 loading = rows.isEmpty()
                 try {
-                    rows = SocialFollowApi.list(context, myId, type.lowercase(), forceRefresh = true)
+                    rows = SocialFollowApi.list(context, myId, type.lowercase(), forceRefresh = false)
                     listError = withContext(Dispatchers.IO) { SocialFollowApi.listFailed(context, myId, type.lowercase()) }
                 } finally {
                     loading = false
@@ -294,15 +294,16 @@ fun OtherSocialPages(type: String, onBack: () -> Unit, onOpenProfile: (RoomUser)
                         else -> false
                     }
                     if (affected) followScope.launch {
-                        // Update the visible list from the Redis-backed live event
-                        // first; reconcile with the canonical API in the background.
+                        // The event carries the committed relationship and profile row.
+                        // Apply it to the local snapshot directly; never follow a live
+                        // Socket.IO event with another HTTP list request.
                         val immediate = withContext(Dispatchers.IO) {
                             SocialFollowApi.applyFollowEvent(context, myId, type.lowercase(), event)
                         }
-                        if (immediate != null) rows = immediate
-                        val refreshed = SocialFollowApi.list(context, myId, type.lowercase(), forceRefresh = true)
-                        rows = refreshed
-                        listError = SocialFollowApi.listFailed(context, myId, type.lowercase())
+                        if (immediate != null) {
+                            rows = immediate
+                            listError = false
+                        }
                     }
                 }
                 socket.on("follow_updated", listener)
