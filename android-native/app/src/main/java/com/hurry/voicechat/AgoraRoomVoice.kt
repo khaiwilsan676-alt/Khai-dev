@@ -46,6 +46,7 @@ fun AgoraRoomVoice(
     roomId: String,
     roomSocket: Socket?,
     canPublish: Boolean,
+    hasActiveSpeaker: Boolean,
     playbackEnabled: Boolean = true,
     onSpeakingChanged: (Boolean) -> Unit = {}
 ) {
@@ -59,6 +60,7 @@ fun AgoraRoomVoice(
         if (canPublish && !hasMicPermission) micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
     }
     val latestCanPublish = rememberUpdatedState(canPublish)
+    val latestHasActiveSpeaker = rememberUpdatedState(hasActiveSpeaker)
     val latestPlaybackEnabled = rememberUpdatedState(playbackEnabled)
     val latestMicPermission = rememberUpdatedState(hasMicPermission)
     val latestSpeakingChanged = rememberUpdatedState(onSpeakingChanged)
@@ -68,7 +70,7 @@ fun AgoraRoomVoice(
 
     // Seat occupancy and mute state can change while the room remains open.
     // Sync the role on those changes without restarting the Agora engine.
-    LaunchedEffect(canPublish, hasMicPermission, playbackEnabled, roomSocket, roomId) {
+    LaunchedEffect(canPublish, hasActiveSpeaker, hasMicPermission, playbackEnabled, roomSocket, roomId) {
         refreshAgoraRole?.invoke()
     }
 
@@ -154,6 +156,17 @@ fun AgoraRoomVoice(
         }
 
         requestTokenAndSync = request@{
+            // No RTC engine/channel while the room has no unmuted occupied seat.
+            // A seated local publisher or any remote active speaker keeps RTC live;
+            // off-seat members join as audience only while there is audio to hear.
+            if (alive.get() && !latestCanPublish.value && !latestHasActiveSpeaker.value) {
+                if (channelJoined.compareAndSet(true, false)) {
+                    runCatching { engine.get()?.leaveChannel() }
+                }
+                joinedAsPublisher.set(null)
+                latestSpeakingChanged.value(false)
+                return@request
+            }
             if (!alive.get() || !roomSocket.connected() ||
                 !tokenRequestPending.compareAndSet(false, true)
             ) {
@@ -198,7 +211,7 @@ fun AgoraRoomVoice(
                             activeEngine.enableAudioVolumeIndication(200, 3, true)
                             activeEngine.setAudioProfile(
                                 Constants.AUDIO_PROFILE_SPEECH_STANDARD,
-                                Constants.AUDIO_SCENARIO_CHATROOM
+                                Constants.AUDIO_SCENARIO_GAME_STREAMING
                             )
                         }
 
