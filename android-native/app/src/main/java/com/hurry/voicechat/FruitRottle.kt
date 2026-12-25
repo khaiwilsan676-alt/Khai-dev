@@ -3295,7 +3295,7 @@ fun FruitRottle(onClose: () -> Unit = {}) {
         if (walletUserId.isBlank()) return@LaunchedEffect
         runCatching {
             withContext(Dispatchers.IO) {
-                SocketIOConfig.requestGameWallet(fruitGameSocket, "game_wallet_snapshot", JSONObject().put("userId", walletUserId))
+                SocketIOConfig.requestGameWallet(fruitGameSocket, "game_wallet_snapshot", JSONObject().put("userId", walletUserId)).optLong("balance", -1L).also { check(it >= 0L) { "Wallet snapshot returned invalid balance" } }
 
             }
         }.onSuccess { balance ->
