@@ -536,8 +536,6 @@ fun Level(onBack: () -> Unit = {}) {
             )
         )
     }
-    var levelRefreshSignal by remember { mutableIntStateOf(0) }
-
     DisposableEffect(profileLookupIds) {
         if (profileLookupId.isBlank()) return@DisposableEffect onDispose { }
         val socket = io.socket.client.IO.socket(SocketIOConfig.BASE_URL)
@@ -552,7 +550,8 @@ fun Level(onBack: () -> Unit = {}) {
                     aliases?.optString(index)?.trim()?.takeIf(String::isNotBlank)?.let(::add)
                 }
             }
-            if (eventIds.any { it in profileLookupIds } && payload.has("levelExp")) {
+            val matches = eventIds.any { it in profileLookupIds }
+            if (matches && payload.has("levelExp")) {
                 val liveExp = payload.optLong("levelExp", 0L).coerceAtLeast(0L)
                 val liveLevel = payload.optInt("level", 0).coerceIn(0, 100)
                 val authoritativeExp = maxOf(liveExp, zyoraLevelExpAtStart(liveLevel))
@@ -571,9 +570,7 @@ fun Level(onBack: () -> Unit = {}) {
         }
     }
 
-    // Level data refreshes only on initial entry and matching Socket.IO gift/EXP events.
-
-    LaunchedEffect(profileLookupId, levelRefreshSignal) {
+    LaunchedEffect(profileLookupId) {
         if (profileLookupId.isNotBlank()) {
                 val profile = withContext(Dispatchers.IO) {
                     runCatching {

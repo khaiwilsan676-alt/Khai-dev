@@ -74,11 +74,14 @@ fun RoomDailyCupTotal(roomId: String, roomSocket: Socket? = null) {
                 totalDayKey = todayKey
                 total = 0L
             }
-            // Apply the committed gift delta directly; do not re-fetch the contribution API.
-            total = (total + payload.optLong("totalCoins", 0L).coerceAtLeast(0L))
+            // Apply the committed gift delta locally; never issue an HTTP refresh for a live event.
+            val delta = payload.optLong("amount", 0L).coerceAtLeast(0L)
+            if (delta > 0L) total += delta
         }
         roomSocket?.on("room_cup_updated", listener)
-        onDispose { roomSocket?.off("room_cup_updated", listener) }
+        onDispose {
+            roomSocket?.off("room_cup_updated", listener)
+        }
     }
     LaunchedEffect(roomId) {
         val latest = withContext(Dispatchers.IO) {
@@ -164,8 +167,9 @@ fun RoomCupSheet(roomId:String,userId:String,userName:String,userImage:String,on
             if (payload.optString("roomId") != roomId) return@Listener
             val senderId = payload.optString("senderId").trim()
             val amount = payload.optLong("amount", 0L).coerceAtLeast(0L)
+            // Ignore incomplete legacy notifications. New contribution events carry
+            // the committed sender delta and update this list directly without HTTP.
             if (senderId.isBlank() || amount <= 0L) return@Listener
-            // Ignore malformed events; committed gift deltas arrive with sender details.
             val aliasesJson = payload.optJSONArray("senderAliases")
             val aliases = buildSet {
                 add(senderId)
@@ -203,7 +207,9 @@ fun RoomCupSheet(roomId:String,userId:String,userName:String,userImage:String,on
             if (userId in aliases || mine?.id?.let { it in aliases } == true) mine = updated
         }
         roomSocket?.on("room_cup_updated", listener)
-        onDispose { roomSocket?.off("room_cup_updated", listener) }
+        onDispose {
+            roomSocket?.off("room_cup_updated", listener)
+        }
     }
     
     LaunchedEffect(roomId,period) {
