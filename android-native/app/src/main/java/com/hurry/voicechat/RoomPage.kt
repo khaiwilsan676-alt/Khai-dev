@@ -718,8 +718,15 @@ fun RoomPage(
     }
     var followed by remember{mutableStateOf(false)}
     var followedRoomUsers by remember(roomId) { mutableStateOf<List<RoomInfoFollower>>(emptyList()) }
-    // Followers and this user's followed state are hydrated by room_snapshot
-    // and patched by room_follow_updated. No per-open HTTP list/status reads.
+    // Followers are requested over the room socket only when Room Info opens.
+    // This avoids sending a potentially large follower list on every room join.
+    LaunchedEffect(roomId, showInfo) {
+        if (!showInfo) return@LaunchedEffect
+        roomSocketRef.value?.takeIf { it.connected() }?.emit(
+            "room_followers_snapshot_request",
+            JSONObject().put("roomId", roomId)
+        )
+    }
     val roomEffectsPrefs = remember { appContext.getSharedPreferences("hurry_room_tools", android.content.Context.MODE_PRIVATE) }
     val entryEffectPrefKey = "entry_effect_$accountId"
     val giftEffectPrefKey = "gift_effect_$accountId"
@@ -1963,22 +1970,8 @@ fun RoomPage(
             presenceListener.call(arrayOf(JSONObject(payload.toString()).put("users", payload.optJSONArray("users") ?: JSONArray())))
             seatListener.call(arrayOf(JSONObject(payload.toString()).put("seats", payload.optJSONArray("seats") ?: JSONArray())))
             val roomData = payload.optJSONObject("room")
-            val followersArray = payload.optJSONArray("followers")
-                ?: roomData?.optJSONArray("roomFollow") ?: JSONArray()
-            val resolvedFollowers = (0 until followersArray.length()).mapNotNull { index ->
-                val item = followersArray.optJSONObject(index) ?: return@mapNotNull null
-                val id = item.optString("userId").trim()
-                if (id.isBlank()) return@mapNotNull null
-                RoomInfoFollower(
-                    id,
-                    item.optString("followerName").ifBlank { "User" },
-                    item.optString("followerImage"),
-                    item.optString("followerCountry")
-                )
-            }.distinctBy { it.accountId }
             mainHandler.post {
-                followedRoomUsers = resolvedFollowers
-                followed = payload.optBoolean("followed", resolvedFollowers.any { it.accountId == accountId })
+                followed = payload.optBoolean("followed", followed)
                 if (roomData != null) {
                     val name = roomData.optString("name", roomData.optString("roomName", "")).trim()
                     if (name.isNotBlank() && name != "null") roomName = name
@@ -2012,6 +2005,26 @@ fun RoomPage(
                         }.distinct()
                     }
                 }
+            }
+        }
+        val roomFollowersSnapshotListener = Emitter.Listener { args ->
+            val payload = args.firstOrNull() as? JSONObject ?: return@Listener
+            if (payload.optString("roomId") != roomId || payload.optBoolean("error")) return@Listener
+            val followers = payload.optJSONArray("followers") ?: JSONArray()
+            val updated = (0 until followers.length()).mapNotNull { index ->
+                val item = followers.optJSONObject(index) ?: return@mapNotNull null
+                val id = item.optString("userId").trim()
+                if (id.isBlank()) return@mapNotNull null
+                RoomInfoFollower(
+                    id,
+                    item.optString("followerName").ifBlank { "User" },
+                    item.optString("followerImage"),
+                    item.optString("followerCountry")
+                )
+            }.distinctBy { it.accountId }
+            mainHandler.post {
+                followedRoomUsers = updated
+                followed = payload.optBoolean("followed", updated.any { it.accountId == accountId })
             }
         }
         val roomFollowListener = Emitter.Listener { args ->
@@ -2264,6 +2277,7 @@ fun RoomPage(
             }
         }
         roomSocket.on("room_settings_updated",settingsListener)
+        roomSocket.on("room_followers_snapshot", roomFollowersSnapshotListener)
         roomSocket.on("room_public_message_blocked", roomPublicMessageBlockedListener)
         roomSocket.on("room_join_blocked", roomJoinBlockedListener)
         roomSocket.on("room_follow_updated", roomFollowListener)
@@ -2322,6 +2336,7 @@ fun RoomPage(
             roomSocket.off("room_voice_speaker",voiceSpeakerListener)
             mainHandler.post { activeVoiceSpeakerIds.clear() }
             roomSocket.off("room_settings_updated",settingsListener)
+            roomSocket.off("room_followers_snapshot", roomFollowersSnapshotListener)
             roomSocket.off("room_public_message_blocked", roomPublicMessageBlockedListener)
             roomSocket.off("room_join_blocked", roomJoinBlockedListener)
             roomSocket.off("room_follow_updated", roomFollowListener)
