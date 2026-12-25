@@ -543,14 +543,12 @@ private fun WalletNativePage(onBack: () -> Unit, initialTab: Int, onChat: (Strin
         mutableStateOf(walletCachePrefs.getLong("diamonds_$walletUserId", walletCachePrefs.getLong("diamonds_$walletAccountId", 0L)).coerceAtLeast(0L))
     }
     // In-flight HTTP snapshots must never replace a newer local cache update.
-    var walletEventGeneration by remember(walletUserId) { mutableIntStateOf(0) }
     DisposableEffect(walletCachePrefs, walletUserId, walletAccountId) {
         val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { prefs, key ->
             if (key == "balance_$walletUserId" || key == "balance_$walletAccountId" ||
                 key == "diamonds_$walletUserId" || key == "diamonds_$walletAccountId") {
                 val cachedCoins = prefs.getLong("balance_$walletUserId", prefs.getLong("balance_$walletAccountId", coins)).coerceAtLeast(0L)
                 val cachedDiamonds = prefs.getLong("diamonds_$walletUserId", prefs.getLong("diamonds_$walletAccountId", diamonds)).coerceAtLeast(0L)
-                walletEventGeneration += 1
                 coins = (cachedCoins + NativeWalletPending.delta(context, walletUserId)).coerceAtLeast(0L)
                 diamonds = cachedDiamonds
             }
@@ -576,7 +574,6 @@ private fun WalletNativePage(onBack: () -> Unit, initialTab: Int, onChat: (Strin
             val updatedAt = payload.optLong("updatedAt", 0L).coerceAtLeast(0L)
             val currentVersion = walletCachePrefs.getLong("wallet_version_$walletUserId", 0L)
             if (updatedAt > 0L && updatedAt < currentVersion) return@Listener
-            walletEventGeneration += 1
             val pendingCoins = NativeWalletPending.delta(context, walletUserId)
             walletCachePrefs.edit()
                 .putLong("balance_$walletUserId", balance)
@@ -598,7 +595,12 @@ private fun WalletNativePage(onBack: () -> Unit, initialTab: Int, onChat: (Strin
             }
         }
         val connectListener = Emitter.Listener {
-            liveSocket?.emit("wallet_subscribe", JSONObject().put("token", walletToken))
+            scope.launch {
+                walletToken = SocketIOConfig.getFirebaseIdToken().orEmpty()
+                if (walletToken.isNotBlank()) {
+                    liveSocket?.emit("wallet_subscribe", JSONObject().put("token", walletToken))
+                }
+            }
         }
         val connectionJob = scope.launch {
             walletToken = SocketIOConfig.getFirebaseIdToken().orEmpty()
@@ -643,7 +645,6 @@ private fun WalletNativePage(onBack: () -> Unit, initialTab: Int, onChat: (Strin
             val nextBaseCoins = (nextCoins - pendingGameDelta).coerceAtLeast(0L)
 
             // 1. Hand-to-hand instant UI update + clear inputs
-            walletEventGeneration += 1
             coins = nextCoins
             diamonds = nextDiamonds
             din = ""
