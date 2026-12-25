@@ -1782,7 +1782,7 @@ fun StorePage(onBack: () -> Unit = {}, initialView: String = "store", userId: St
     // Authenticated Socket.IO inventory and wallet snapshots keep Store/Bag current.
     DisposableEffect(storeInventoryUserId, isActive) {
         if (storeInventoryUserId.isBlank() || !isActive) return@DisposableEffect onDispose { }
-        val socket = io.socket.client.IO.socket(SocketIOConfig.BASE_URL, IO.Options().apply { transports = arrayOf("websocket"); reconnection = true })
+        val socket = io.socket.client.IO.socket(SocketIOConfig.BASE_URL, io.socket.client.IO.Options().apply { transports = arrayOf("websocket"); reconnection = true })
         val applyInventory = io.socket.emitter.Emitter.Listener { args ->
             val event = args.firstOrNull() as? JSONObject ?: return@Listener
             val eventUserId = event.optString("userId")
