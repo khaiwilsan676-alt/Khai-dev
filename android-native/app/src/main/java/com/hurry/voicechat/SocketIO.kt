@@ -6,13 +6,10 @@ import io.socket.client.Socket
 import io.socket.client.Ack
 import io.socket.emitter.Emitter
 import kotlinx.coroutines.withTimeout
-import io.socket.client.Ack
 import org.json.JSONObject
-import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
-import org.json.JSONObject
 
 /**
  * Single source of truth for the native Android Socket.IO server URL.
