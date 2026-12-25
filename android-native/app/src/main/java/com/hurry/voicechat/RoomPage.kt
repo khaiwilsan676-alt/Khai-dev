@@ -757,6 +757,7 @@ fun RoomPage(
     }
     var showChat by remember{mutableStateOf(false)}
     val latestShowChat by rememberUpdatedState(showChat)
+    val latestShowInfo by rememberUpdatedState(showInfo)
     var showMessageSheet by remember{mutableStateOf(false)}
     val roomUnreadPrefs = remember { appContext.getSharedPreferences("zyora_unread_messages", android.content.Context.MODE_PRIVATE) }
     var roomHasUnreadMessages by remember(accountId) {
@@ -2248,6 +2249,7 @@ fun RoomPage(
                 }
             }
             roomSocket.emit("room_snapshot_request",JSONObject().put("roomId",roomId))
+            if (latestShowInfo) roomSocket.emit("room_followers_snapshot_request", JSONObject().put("roomId", roomId))
         }
         roomSocket.on("room_snapshot", roomSnapshotListener)
         roomSocket.on("room_presence",presenceListener)
@@ -2290,6 +2292,7 @@ fun RoomPage(
             // do not emit room_join or generate another "Enter the Room" event.
             subscribeRoomWallet()
             roomSocket.emit("room_snapshot_request", JSONObject().put("roomId", roomId))
+            if (latestShowInfo) roomSocket.emit("room_followers_snapshot_request", JSONObject().put("roomId", roomId))
             if (latestShowChat) roomSocket.emit("room_chat_view", JSONObject().put("roomId", roomId).put("userId", accountId).put("active", true))
         } else {
             roomSocket.connect()
