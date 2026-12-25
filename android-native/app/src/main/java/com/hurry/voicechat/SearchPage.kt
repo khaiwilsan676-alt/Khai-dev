@@ -109,82 +109,95 @@ fun SearchPage(onBack:()->Unit={},onOpenProfile:(RoomProfileUser)->Unit={},onOpe
         }
         if (cached != null) searchResultCache.remove(cacheKey)
         if (requestToken == requestId) { searching=true; hasSearched=true }
-        val fetched=withContext(Dispatchers.IO) {
+        val fetched = withContext(Dispatchers.IO) {
             runCatching {
-                val encoded=URLEncoder.encode(q,"UTF-8")
-                val endpoint = if (tab == "Room") "https://zyora-group-voice-chat.onrender.com/api/rooms?search=$encoded&limit=50" else "https://zyora-group-voice-chat.onrender.com/api/users?search=$encoded&searchMode=exact"
-                val conn=ZyoraHttpGateway.openConnection(endpoint)
-                conn.connectTimeout=6000; conn.readTimeout=6500
-                conn.setRequestProperty("Accept", "application/json")
-                conn.setRequestProperty("Cache-Control", "no-cache")
-                try {
-                    val status=conn.responseCode
-                    if (status == HttpURLConnection.HTTP_NOT_FOUND) return@runCatching emptyList<SearchUserNative>()
-                    val stream=if(status in 200..299) conn.inputStream else conn.errorStream
-                    val body=stream?.bufferedReader()?.use{it.readText()}.orEmpty()
-                    if(status !in 200..299) throw java.io.IOException("User search failed: HTTP $status")
-                    val root=body.trim()
-                    val arr=if(root.startsWith("[")) JSONArray(root) else {
-                        val o=JSONObject(root)
-                        val data=o.optJSONObject("data")
+                if (tab == "Room") {
+                    // Room search remains on its existing route; user-ID search
+                    // below is a WebSocket-only request.
+                    val encoded = URLEncoder.encode(q, "UTF-8")
+                    val endpoint = "https://zyora-group-voice-chat.onrender.com/api/rooms?search=$encoded&limit=50"
+                    val conn = ZyoraHttpGateway.openConnection(endpoint)
+                    conn.connectTimeout = 6000
+                    conn.readTimeout = 6500
+                    try {
+                        val status = conn.responseCode
+                        if (status == HttpURLConnection.HTTP_NOT_FOUND) return@runCatching emptyList<SearchUserNative>()
+                        val body = (if (status in 200..299) conn.inputStream else conn.errorStream)
+                            ?.bufferedReader()?.use { it.readText() }.orEmpty()
+                        if (status !in 200..299) throw java.io.IOException("Room search failed: HTTP $status")
+                        JSONObject().put("raw", body)
+                    } finally { conn.disconnect() }
+                } else {
+                    SocketIOConfig.requestAuthenticatedSnapshot(
+                        "user_id_search",
+                        JSONObject().put("accountId", q)
+                    )
+                }.let { response ->
+                    val root = if (response.has("raw")) response.optString("raw") else response.toString()
+                    val parsed = root.trim()
+                    val arr = if (parsed.startsWith("[")) JSONArray(parsed) else {
+                        val o = JSONObject(parsed)
+                        val data = o.optJSONObject("data")
                         if (tab == "Room") o.optJSONArray("rooms") ?: o.optJSONArray("results") ?: JSONArray()
                         else o.optJSONArray("users") ?: o.optJSONArray("results") ?: data?.optJSONArray("users") ?: JSONArray().apply {
-                            (o.optJSONObject("user") ?: data?.optJSONObject("user"))?.let{put(it)}
+                            (o.optJSONObject("user") ?: data?.optJSONObject("user"))?.let { put(it) }
                         }
                     }
-                    val list= mutableListOf<SearchUserNative>(); val seen=mutableSetOf<String>()
-                    for(i in 0 until arr.length()) {
-                        val u=arr.optJSONObject(i) ?: continue
-                        val id=u.optString("id").takeUnless{it=="null"}.orEmpty()
-                            .ifBlank{u.optString("uid").takeUnless{it=="null"}.orEmpty()}
-                            .ifBlank{u.optString("appLongId").takeUnless{it=="null"}.orEmpty()}
-                            .ifBlank{u.optString("_id").takeUnless{it=="null"}.orEmpty()}
-                        // Public Zyora account number is distinct from Firebase UID/internal document ID.
-                        // Never substitute the internal UID as the visible/searchable account number.
-                        val acc=sequenceOf(
+                    val list = mutableListOf<SearchUserNative>()
+                    val seen = mutableSetOf<String>()
+                    for (i in 0 until arr.length()) {
+                        val u = arr.optJSONObject(i) ?: continue
+                        val id = u.optString("id").takeUnless { it == "null" }.orEmpty()
+                            .ifBlank { u.optString("uid").takeUnless { it == "null" }.orEmpty() }
+                            .ifBlank { u.optString("appLongId").takeUnless { it == "null" }.orEmpty() }
+                            .ifBlank { u.optString("_id").takeUnless { it == "null" }.orEmpty() }
+                        val acc = sequenceOf(
                             "accountId", "accountNumber", "displayAccountNumber",
                             "displayUserNumber", "zyoraId", "hurryId", "publicUserId",
                             "appId", "userNumber", "Account Number", "Account ID"
                         ).map { key -> u.optString(key, "").trim() }
-                            .firstOrNull { it.isNotBlank() && it != "null" && it != "undefined" }
-                            .orEmpty()
+                            .firstOrNull { it.isNotBlank() && it != "null" && it != "undefined" }.orEmpty()
                         if (tab == "Room") {
-                            val roomId = u.optString("roomId").takeUnless{it=="null"}.orEmpty()
-                                .ifBlank{u.optString("accountId").takeUnless{it=="null"}.orEmpty()}
-                                .ifBlank{u.optString("id").takeUnless{it=="null"}.orEmpty()}
-                            val roomAccountId = u.optString("accountId").takeUnless{it=="null"}.orEmpty().ifBlank{roomId}
-                            val roomName = u.optString("roomName").takeUnless{it=="null"}.orEmpty()
-                                .ifBlank{u.optString("name").takeUnless{it=="null"}.orEmpty().ifBlank{"Room"}}
-                            val rawRoomImage = sequenceOf("dp","image","roomDp","roomImage","avatarUrl","profileImage")
-                                .map{u.optString(it,"").trim()}
-                                .firstOrNull{it.isNotEmpty() && it!="null" && it!="undefined"}.orEmpty()
+                            val roomId = u.optString("roomId").takeUnless { it == "null" }.orEmpty()
+                                .ifBlank { u.optString("accountId").takeUnless { it == "null" }.orEmpty() }
+                                .ifBlank { u.optString("id").takeUnless { it == "null" }.orEmpty() }
+                            val roomAccountId = u.optString("accountId").takeUnless { it == "null" }.orEmpty().ifBlank { roomId }
+                            val roomName = u.optString("roomName").takeUnless { it == "null" }.orEmpty()
+                                .ifBlank { u.optString("name").takeUnless { it == "null" }.orEmpty().ifBlank { "Room" } }
+                            val rawRoomImage = sequenceOf("dp", "image", "roomDp", "roomImage", "avatarUrl", "profileImage")
+                                .map { u.optString(it, "").trim() }
+                                .firstOrNull { it.isNotEmpty() && it != "null" && it != "undefined" }.orEmpty()
                             val roomImage = when {
-                                rawRoomImage.startsWith("data:image/",true) || rawRoomImage.isBlank() ->
-                                    "https://zyora-group-voice-chat.onrender.com/api/rooms/image?roomId=${URLEncoder.encode(roomId,"UTF-8")}"
+                                rawRoomImage.startsWith("data:image/", true) || rawRoomImage.isBlank() ->
+                                    "https://zyora-group-voice-chat.onrender.com/api/rooms/image?roomId=${URLEncoder.encode(roomId, "UTF-8")}"
                                 rawRoomImage.startsWith("/") -> "https://zyora-group-voice-chat.onrender.com$rawRoomImage"
                                 else -> rawRoomImage
                             }
                             if (roomId.isBlank() || !seen.add(roomId)) continue
-                            if (!roomId.equals(q,true) && !roomAccountId.equals(q,true)) continue
-                            list.add(SearchUserNative(id = roomId, accountId = roomAccountId, name = roomName, country = sequenceOf("countryName", "country", "countryCode").map { u.optString(it, "").trim() }.firstOrNull { it.isNotBlank() && it != "null" }.orEmpty(), image = roomImage, bio = "", isRoom = true, locked = u.optBoolean("isLocked", false)))
+                            if (!roomId.equals(q, true) && !roomAccountId.equals(q, true)) continue
+                            list.add(SearchUserNative(
+                                id = roomId, accountId = roomAccountId, name = roomName,
+                                country = sequenceOf("countryName", "country", "countryCode").map { u.optString(it, "").trim() }.firstOrNull { it.isNotBlank() && it != "null" }.orEmpty(),
+                                image = roomImage, bio = "", isRoom = true, locked = u.optBoolean("isLocked", false)
+                            ))
                             continue
                         }
-                        if(acc.isBlank() || !seen.add(acc)) continue
-                        // User search is by the public Zyora account number only.
-                        // A matching Firebase UID/internal ID must never make another account appear.
-                        if (!acc.equals(q, true)) continue
-                        list.add(SearchUserNative(id.ifBlank{acc},acc,
-                            u.optString("name").takeUnless{it=="null"}.orEmpty().ifBlank{u.optString("displayName").ifBlank{u.optString("userName","User")}},
+                        if (acc.isBlank() || !seen.add(acc) || !acc.equals(q, true)) continue
+                        list.add(SearchUserNative(
+                            id.ifBlank { acc }, acc,
+                            u.optString("name").takeUnless { it == "null" }.orEmpty()
+                                .ifBlank { u.optString("displayName").ifBlank { u.optString("userName", "User") } },
                             sequenceOf("countryName", "country", "countryCode").map { u.optString(it, "").trim() }.firstOrNull { it.isNotBlank() && it != "null" }.orEmpty(),
-                            sequenceOf("image","photo","photoURL","photoUrl","avatar","avatarUrl","profileImageUrl","profileImage","profile_image").map { key -> u.optString(key, "").trim() }.firstOrNull { it.isNotBlank() && it != "null" } ?: "",
-                            u.optString("bio",""),
-                            u.optString("gender", ""),
+                            sequenceOf("image", "photo", "photoURL", "photoUrl", "avatar", "avatarUrl", "profileImageUrl", "profileImage", "profile_image")
+                                .map { key -> u.optString(key, "").trim() }.firstOrNull { it.isNotBlank() && it != "null" } ?: "",
+                            u.optString("bio", ""), u.optString("gender", ""),
                             coverPhoto = sequenceOf("coverPhoto", "background", "backgroundImage", "profileBackground", "profileBg")
                                 .map { u.optString(it, "").trim() }
-                                .firstOrNull { it.isNotBlank() && it != "null" && it != "undefined" }.orEmpty()))
+                                .firstOrNull { it.isNotBlank() && it != "null" && it != "undefined" }.orEmpty()
+                        ))
                     }
                     list
-                } finally { conn.disconnect() }
+                }
             }.getOrNull()
         }
         if (requestToken == requestId) {
