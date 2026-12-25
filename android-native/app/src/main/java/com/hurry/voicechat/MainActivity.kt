@@ -491,10 +491,7 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
                 )
             }.getOrNull()
             // Room access is authorized by the authenticated Socket.IO session; no HTTP fallback.
-            // A live kick may arrive while this asynchronous join check is still in flight.
- may arrive while this asynchronous join check is still in flight.
-            // Never let its late HTTP response replace the Got it acknowledgement with
-            // the compact restriction popup.
+            // Never let a late authorization response replace the live kick acknowledgement.
             if (roomKickNotice != null) return@launch
             if (access == null) {
                 roomBlockedPopup = JSONObject().put("checkFailed", true)
