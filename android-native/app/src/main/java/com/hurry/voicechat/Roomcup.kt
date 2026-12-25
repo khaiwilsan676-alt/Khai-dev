@@ -30,8 +30,6 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -96,47 +94,6 @@ fun RoomDailyCupTotal(roomId: String, roomSocket: Socket? = null) {
             roomSocket?.off("room_cup_updated", listener)
             roomSocket?.off("room_cup_snapshot", snapshotListener)
         }
-    }
-    LaunchedEffect(roomId) {
-        val latest = withContext(Dispatchers.IO) {
-            runCatching {
-                // Always read the authoritative MongoDB contribution endpoint.
-                // A non-empty XML mirror may still be an older snapshot and must
-                // never mask a newer committed contribution total.
-                val encodedRoom = java.net.URLEncoder.encode(roomId, "UTF-8")
-                val connection = ZyoraHttpGateway.openConnection("${SocketIOConfig.BASE_URL}/api/rooms/$encodedRoom/contributions?period=daily&_=${System.currentTimeMillis()}") as HttpURLConnection
-                connection.connectTimeout = 8_000
-                connection.readTimeout = 10_000
-                // This endpoint is live contribution data. Never let an HTTP cache
-                // turn a stale/304 response into a zero-value replacement.
-                connection.useCaches = false
-                connection.setRequestProperty("Cache-Control", "no-cache, no-store")
-                connection.setRequestProperty("Pragma", "no-cache")
-                try {
-                    val status = connection.responseCode
-                    if (status == HttpURLConnection.HTTP_NOT_MODIFIED || status !in 200..299) null
-                    else {
-                        val json = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
-                        // Server total includes every sender, not just the Top 20 leaderboard.
-                        json.optLong("totalRoomCoins", 0L).coerceAtLeast(0L)
-                    }
-                } finally {
-                    connection.disconnect()
-                }
-            }.getOrNull()
-        }
-        // A failed/304 request is not a real zero. Also protect the displayed
-        // running daily total from a temporarily stale/partial response (for
-        // example, a response containing only the latest 305-coin gift).
-        // Permit a lower value only after the IST daily reset.
-        val todayKey = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
-            timeZone = TimeZone.getTimeZone("Asia/Kolkata")
-        }.format(Date())
-        if (todayKey != totalDayKey) {
-            totalDayKey = todayKey
-            total = 0L
-        }
-        if (latest != null) total = latest
     }
     Text(
         // Room header uses compact K/M/B formatting for the complete daily sent-gift coin total.
@@ -256,52 +213,9 @@ fun RoomCupSheet(roomId:String,userId:String,userName:String,userImage:String,on
         }
     }
     
-    LaunchedEffect(roomId,period) {
-        val data=withContext(Dispatchers.IO) { runCatching {
-            // The contribution API is MongoDB-backed and returns canonical sender
-            // profiles/levels. Do not let a stale XML snapshot replace this result.
-            val r=java.net.URLEncoder.encode(roomId,"UTF-8")
-            val u=java.net.URLEncoder.encode(userId,"UTF-8")
-            val c=ZyoraHttpGateway.openConnection("${SocketIOConfig.BASE_URL}/api/rooms/$r/contributions?period=$period&userId=$u&_=${System.currentTimeMillis()}") as HttpURLConnection
-            c.connectTimeout=8000; c.readTimeout=10000
-            c.useCaches = false
-            c.setRequestProperty("Cache-Control", "no-cache, no-store")
-            c.setRequestProperty("Pragma", "no-cache")
-            try {
-                if(c.responseCode !in 200..299) null else {
-                    val j=JSONObject(c.inputStream.bufferedReader().use{it.readText()})
-                    fun parse(o:JSONObject): CupEntry {
-                        fun firstNonBlank(vararg keys: String): String =
-                            keys.asSequence().map { o.optString(it, "").trim() }
-                                .firstOrNull { it.isNotBlank() && it != "null" && !it.equals("undefined", true) }.orEmpty()
-                        return CupEntry(
-                            firstNonBlank("userId", "accountId", "uid", "id"),
-                            firstNonBlank("name", "displayName", "userName").ifBlank { "User" },
-                            firstNonBlank("image", "dp", "avatar", "avatarUrl", "photoURL", "photoUrl", "profileImage", "imageUrl"),
-                            o.optLong("coins", o.optLong("amount", 0L)),
-                            o.optInt("rank"),
-                            zyoraPublicLevel(o).coerceAtLeast(0),
-                            firstNonBlank("gender", "sex"),
-                            o.optLong("giftCount", o.optLong("count", o.optLong("quantity", 0L)))
-                        )
-                    }
-                    val a=j.optJSONArray("leaderboard")
-                    val rawEntries=(0 until (a?.length()?:0)).mapNotNull{a?.optJSONObject(it)?.let(::parse)}
-                    // The Room Cup endpoint resolves all contributor levels in one
-                    // MongoDB profile query. Do not fan out one Level API request per
-                    // Lv.0 row (up to 100 requests every 20 seconds on a legacy room).
-                    // A zero is retained only when MongoDB has no saved level for that user.
-                    val levelEntries = rawEntries
-                    val resolvedMine = j.optJSONObject("currentUser")?.let(::parse)
-                    levelEntries to resolvedMine
-                }
-            } finally { c.disconnect() }
-        }.getOrNull() }
-        if (data != null) { entries=data.first; mine=data.second }
-        loading=false
-    }
-    
-    val clock=remember{SimpleDateFormat("HH:mm",Locale.getDefault()).apply{timeZone=TimeZone.getTimeZone("GMT+05:30")}}
+    // Contribution rows and current-user totals arrive from room_cup_snapshot;
+    // committed gift deltas are applied from room_cup_updated. No HTTP refresh.
+        val clock=remember{SimpleDateFormat("HH:mm",Locale.getDefault()).apply{timeZone=TimeZone.getTimeZone("GMT+05:30")}}
     var now by remember{mutableStateOf(clock.format(Date()))}
     LaunchedEffect(Unit){while(true){now=clock.format(Date());kotlinx.coroutines.delay(30000)}}
     
