@@ -63,40 +63,8 @@ fun MeScreen(onOpen: (String) -> Unit = {}, onPublicProfile: (RoomProfileUser) -
     var cdKeyBusy by remember { mutableStateOf(false) }
     val cdKeyScope = rememberCoroutineScope()
 
-    // Restore Apply/Exchange from the server, so uninstalling/reinstalling
-    // the app cannot reset an already-issued key back to Apply.
-    LaunchedEffect(uid) {
-        if (uid.isBlank()) return@LaunchedEffect
-        val statusResult = withContext(Dispatchers.IO) {
-            runCatching {
-                val firebaseUser = FirebaseAuth.getInstance().currentUser
-                val token = if (firebaseUser != null) {
-                    Tasks.await(firebaseUser.getIdToken(false), 30, TimeUnit.SECONDS).token
-                } else {
-                    prefs.getString("idToken", null)
-                }?.takeIf { it.isNotBlank() } ?: error("No auth token")
-                val connection = (ZyoraHttpGateway.openConnection("https://zyora-group-voice-chat.onrender.com/api/cd-key/status") as HttpURLConnection).apply {
-                    requestMethod = "GET"
-                    connectTimeout = 10000
-                    readTimeout = 15000
-                    setRequestProperty("Authorization", "Bearer $token")
-                    setRequestProperty("Cache-Control", "no-store")
-                }
-                val response = connection.responseCode
-                val stream = if (response in 200..299) connection.inputStream else connection.errorStream
-                val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
-                connection.disconnect()
-                val json = JSONObject(body)
-                if (response !in 200..299 || !json.optBoolean("success")) error("CD-Key status unavailable")
-                json.optBoolean("alreadyIssued")
-            }
-        }
-        if (statusResult.getOrNull() == true) {
-            prefs.edit().putBoolean("cd_key_apply_used_$uid", true).apply()
-            cdKeyAction = "Exchange"
-        }
-    }
-
+    // CD-Key status is restored from the authenticated Home Socket.IO snapshot
+    // and kept in local prefs; no repeated status GET.
     SideEffect {
         var currentContext: Context = context
         while (currentContext !is Activity && currentContext is ContextWrapper) {
@@ -161,211 +129,18 @@ fun MeScreen(onOpen: (String) -> Unit = {}, onPublicProfile: (RoomProfileUser) -
     var followCountsReady by remember(uid) { mutableStateOf(false) }
     val visitorIdentityAliases = remember(visitorUserId, uid) { setOf(visitorUserId, uid, prefs.getString("id", "").orEmpty()).filter { it.isNotBlank() }.toSet() }
     LaunchedEffect(visitorUserId) {
-        if (visitorUserId.isNotBlank()) {
-            val cachedSnapshot = withContext(Dispatchers.IO) {
-                SocialFollowApi.cachedSnapshot(context, visitorUserId)
-            }
-            cachedSnapshot?.let {
-                fansCount=it.followers
-                followingCount=it.followingCount
-                friendsCount=it.friends
-                followCountsReady=true
-            }
-            try {
-                SocialFollowApi.snapshot(context, visitorUserId, visitorUserId)?.let {
-                    fansCount=it.followers
-                    followingCount=it.followingCount
-                    friendsCount=it.friends
-                    followCountsReady=true
-                }
-            } finally {
-                followCountsReady = true
-            }
-        } else {
-            followCountsReady = true
-        }
-    }
-    val followScope = rememberCoroutineScope()
-    DisposableEffect(visitorUserId) {
-        if (visitorUserId.isBlank()) return@DisposableEffect onDispose { }
-        val socket = IO.socket(SocketIOConfig.BASE_URL, IO.Options().apply { transports=arrayOf("websocket"); reconnection=true })
-        val refresh: suspend () -> Unit = {
-            SocialFollowApi.snapshot(context, visitorUserId, visitorUserId)?.let {
-                fansCount=it.followers; followingCount=it.followingCount; friendsCount=it.friends; followCountsReady=true
-            }
-        }
-        val followListener = Emitter.Listener { args ->
-            val event = args.firstOrNull() as? JSONObject ?: return@Listener
-            val targetMatches = event.optString("targetUid") in visitorIdentityAliases ||
-                (event.optJSONArray("targetAliases")?.let { aliases ->
-                    (0 until aliases.length()).any { visitorIdentityAliases.contains(aliases.optString(it)) }
-                } ?: false)
-            val followerMatches = event.optString("followerId") in visitorIdentityAliases ||
-                (event.optJSONArray("followerAliases")?.let { aliases ->
-                    (0 until aliases.length()).any { visitorIdentityAliases.contains(aliases.optString(it)) }
-                } ?: false)
-            if (targetMatches || followerMatches) followScope.launch {
-                // Socket callbacks run off the Compose thread. Apply the committed
-                // server counts on the main coroutine without another blocking GET.
-                if (targetMatches && event.has("followers")) {
-                    fansCount = event.optInt("followers").coerceAtLeast(0)
-                }
-                if (followerMatches && event.has("followingCount")) {
-                    followingCount = event.optInt("followingCount").coerceAtLeast(0)
-                }
-                if (followerMatches && event.has("friends")) {
-                    friendsCount = event.optInt("friends").coerceAtLeast(0)
-                } else if (targetMatches && event.has("targetFriends")) {
-                    friendsCount = event.optInt("targetFriends").coerceAtLeast(0)
-                }
-                followCountsReady = true
-                val snapshot = SocialFollowSnapshot(
-                    followers = fansCount,
-                    followingCount = followingCount,
-                    friends = friendsCount
-                )
-                withContext(Dispatchers.IO) {
-                    SocialFollowApi.cacheSnapshot(context, visitorUserId, snapshot)
-                }
-            }
-        }
-        val visitorListener = Emitter.Listener { args ->
-            val event = args.firstOrNull() as? JSONObject ?: return@Listener
-            val visitor = event.optJSONObject("visitor") ?: return@Listener
-            val profileAliases = event.optJSONArray("profileAliases")
-            val matchesCurrentProfile = visitorIdentityAliases.contains(event.optString("profileId")) ||
-                event.optString("profileId") == visitorUserId ||
-                (0 until (profileAliases?.length() ?: 0)).any { index ->
-                    visitorIdentityAliases.contains(profileAliases?.optString(index).orEmpty()) ||
-                        profileAliases?.optString(index).orEmpty() == visitorUserId
-                }
-            if (!matchesCurrentProfile || visitor.optString("id").isBlank()) return@Listener
-            followScope.launch {
-                val count = withContext(Dispatchers.IO) {
-                    val historyKey = "visitor_history:" + visitorUserId + ":received"
-                    val db = NativeIndexDatabase(context)
-                    val root = db.loadProfile(historyKey) ?: JSONObject().put("visitors", org.json.JSONArray())
-                    val previous = root.optJSONArray("visitors") ?: org.json.JSONArray()
-                    val visitorId = visitor.optString("id")
-                    val now = event.optLong("lastViewedAt", System.currentTimeMillis())
-                    val next = org.json.JSONArray()
-                    var matched = false
-                    for (index in 0 until previous.length()) {
-                        val old = previous.optJSONObject(index) ?: continue
-                        if (old.optString("id") == visitorId) {
-                            next.put(JSONObject(old.toString())
-                                .put("name", visitor.optString("name", old.optString("name", "User")))
-                                .put("avatar", visitor.optString("avatar", old.optString("avatar")))
-                                .put("gender", visitor.optString("gender", old.optString("gender")))
-                                .put("lastViewedAt", now)
-                                .put("viewCount", old.optInt("viewCount", 1).coerceAtLeast(1) + 1))
-                            matched = true
-                        } else if (next.length() < 19) next.put(old)
-                    }
-                    if (!matched) next.put(0, JSONObject()
-                        .put("id", visitorId).put("name", visitor.optString("name", "User"))
-                        .put("avatar", visitor.optString("avatar")).put("gender", visitor.optString("gender"))
-                        .put("lastViewedAt", now).put("viewCount", 1))
-                    db.saveProfile(historyKey, JSONObject().put("visitors", next))
-                    listOf("received").sumOf { type ->
-                        val entries = db.loadProfile("visitor_history:" + visitorUserId + ":" + type)?.optJSONArray("visitors") ?: org.json.JSONArray()
-                        (0 until entries.length()).sumOf { index -> entries.optJSONObject(index)?.optInt("viewCount", 1)?.coerceAtLeast(1) ?: 0 }
-                    }
-                }
-                visitorCount = count
-            }
-        }
-        val sellerStatusListener = Emitter.Listener { args ->
-            val event = args.firstOrNull() as? JSONObject ?: return@Listener
-            val targetIds = listOf(
-                event.optString("uid"), event.optString("userId"),
-                event.optString("accountId"), event.optString("accountNumber")
-            ).filter { it.isNotBlank() }.toSet()
-            val currentIds = listOf(uid, visitorUserId, account, savedAccount)
-                .filter { it.isNotBlank() }.toSet()
-            if (targetIds.isEmpty() || targetIds.none { it in currentIds }) return@Listener
-            val active = event.optBoolean("active", false)
-            followScope.launch {
-                sellerCenterActive = active
-                val updatedProfile = JSONObject((cachedProfile ?: JSONObject()).toString())
-                    .put("coinSellerTag", active)
-                    .put("coinSeller", active)
-                    .put("sellerTag", active)
-                cachedProfile = updatedProfile
-                withContext(Dispatchers.IO) {
-                    val profileDb = NativeIndexDatabase(context)
-                    profileDb.saveProfileIfChanged(uid, updatedProfile)
-                    if (visitorUserId.isNotBlank() && visitorUserId != uid) {
-                        profileDb.saveProfileIfChanged(visitorUserId, updatedProfile)
-                    }
-                }
-            }
-        }
-        val register = Emitter.Listener {
-            socket.emit("register", JSONObject().put("userId", uid.ifBlank { visitorUserId }).put("accountId", visitorUserId).put("deviceName", "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}").put("deviceId", context.getSharedPreferences("hurry_auth", android.content.Context.MODE_PRIVATE).getString("deviceId", "").orEmpty()))
-        }
-        socket.on("follow_updated", followListener)
-        socket.on("profile_follow_updated", followListener)
-        socket.on("profile_visitor_updated", visitorListener)
-        socket.on("seller_center_status_updated", sellerStatusListener)
-        socket.on(Socket.EVENT_CONNECT, register)
-        socket.connect()
-        if (socket.connected()) socket.emit("register", JSONObject().put("userId", uid.ifBlank { visitorUserId }).put("accountId", visitorUserId).put("deviceName", "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}").put("deviceId", context.getSharedPreferences("hurry_auth", android.content.Context.MODE_PRIVATE).getString("deviceId", "").orEmpty()))
-        onDispose {
-            socket.off("follow_updated", followListener)
-            socket.off("profile_follow_updated", followListener)
-            socket.off("profile_visitor_updated", visitorListener)
-            socket.off("seller_center_status_updated", sellerStatusListener)
-            socket.off(Socket.EVENT_CONNECT, register)
-            socket.disconnect()
-            socket.close()
-        }
-    }
-    LaunchedEffect(visitorUserId) {
         if (visitorUserId.isBlank()) {
             visitorCount = 0
         } else {
-            val historyKey = "visitor_history:" + visitorUserId + ":received"
             val cachedTotal = withContext(Dispatchers.IO) {
                 val db = NativeIndexDatabase(context)
-                listOf("received").sumOf { type ->
-                    val entries = db.loadProfile("visitor_history:" + visitorUserId + ":" + type)?.optJSONArray("visitors") ?: org.json.JSONArray()
-                    (0 until entries.length()).sumOf { index -> entries.optJSONObject(index)?.optInt("viewCount", 1)?.coerceAtLeast(1) ?: 0 }
+                val entries = db.loadProfile("visitor_history:" + visitorUserId + ":received")
+                    ?.optJSONArray("visitors") ?: org.json.JSONArray()
+                (0 until entries.length()).sumOf { index ->
+                    entries.optJSONObject(index)?.optInt("viewCount", 1)?.coerceAtLeast(1) ?: 0
                 }
             }
-            if (cachedTotal > visitorCount) visitorCount = cachedTotal
-            val rows = withContext(Dispatchers.IO) {
-                val localDb = NativeIndexDatabase(context)
-                var total = 0
-                listOf("received").forEach { type ->
-                    val remoteRows = runCatching {
-                        val url = URL("https://zyora-group-voice-chat.onrender.com/api/profile-visitors?userId=" +
-                            java.net.URLEncoder.encode(visitorUserId, "UTF-8") + "&type=" + type)
-                        val connection = (ZyoraHttpGateway.openConnection(url) as HttpURLConnection).apply {
-                            connectTimeout = 7000; readTimeout = 8000; requestMethod = "GET"
-                            setRequestProperty("Cache-Control", "no-cache")
-                        }
-                        try {
-                            if (connection.responseCode !in 200..299) error("Visitor history unavailable")
-                            val root = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
-                            root.optJSONArray("visitors")
-                        } finally { connection.disconnect() }
-                    }.getOrNull()
-                    val cachedRows = localDb.loadProfile("visitor_history:" + visitorUserId + ":" + type)?.optJSONArray("visitors")
-                    val acceptedRemoteRows = remoteRows?.takeIf { it.length() > 0 || cachedRows == null || cachedRows.length() == 0 }
-                    val entries = acceptedRemoteRows ?: cachedRows ?: org.json.JSONArray()
-                    if (acceptedRemoteRows != null) {
-                        localDb.saveProfile("visitor_history:" + visitorUserId + ":" + type,
-                            JSONObject().put("visitors", acceptedRemoteRows).put("updatedAt", System.currentTimeMillis()))
-                    }
-                    total += (0 until entries.length()).sumOf { index ->
-                        entries.optJSONObject(index)?.optInt("viewCount", 1)?.coerceAtLeast(1) ?: 0
-                    }
-                }
-                total
-            }
-            if (rows > 0 || cachedTotal == 0) visitorCount = rows
-            else visitorCount = maxOf(visitorCount, cachedTotal)
+            visitorCount = cachedTotal
         }
     }
     val phone = prefs.getString("phone", "") ?: ""
