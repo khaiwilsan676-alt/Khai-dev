@@ -196,55 +196,10 @@ internal object ProfilePersistence {
     }
 
     suspend fun loadLevelProfile(target: TargetUser?): JSONObject? = withContext(Dispatchers.IO) {
-        val uid = listOf(target?.uid, target?.id).firstOrNull { !it.isNullOrBlank() && it != "—" }.orEmpty().trim()
-        val accountId = listOf(target?.accountId, target?.displayAccountNumber).firstOrNull { !it.isNullOrBlank() && it != "—" }.orEmpty().trim()
-        if (uid.isBlank() && accountId.isBlank()) return@withContext null
-        val query = buildList {
-            if (uid.isNotBlank()) add("uid=" + URLEncoder.encode(uid, "UTF-8"))
-            if (accountId.isNotBlank()) add("accountId=" + URLEncoder.encode(accountId, "UTF-8"))
-        }.joinToString("&")
-        val json = ZyoraDataCache.getJson(
-            context = appContext(),
-            key = "level-profile:$query",
-            maxAgeMs = 15_000L
-        ) {
-            var lastError: Throwable? = null
-            repeat(2) { attempt ->
-                val result = runCatching {
-                    val connection = (URL("$API/api/level/profile?$query").openConnection() as HttpURLConnection).apply {
-                        requestMethod = "GET"
-                        connectTimeout = 10000
-                        readTimeout = 20000
-                        setRequestProperty("Accept", "application/json")
-                        setRequestProperty("Cache-Control", "no-store, no-cache")
-                        setRequestProperty("Pragma", "no-cache")
-                    }
-                    try {
-                        val status = connection.responseCode
-                        val stream = if (status in 200..299) connection.inputStream else connection.errorStream
-                        val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
-                        if (status in 200..299 && body.isNotBlank()) {
-                            val user = JSONObject(body).optJSONObject("user")
-                                ?: throw IllegalStateException("Level API returned an empty user snapshot")
-                            JSONObject().put("user", user)
-                        } else {
-                            val message = runCatching { JSONObject(body).optString("error") }.getOrNull()
-                                ?.takeIf { it.isNotBlank() } ?: "Level API failed (HTTP $status)"
-                            if (status == 408 || status == 429 || status >= 500) throw java.io.IOException(message)
-                            null
-                        }
-                    } finally {
-                        connection.disconnect()
-                    }
-                }
-                if (result.isSuccess) return@getJson result.getOrNull()
-                lastError = result.exceptionOrNull()
-                if (attempt == 0) kotlinx.coroutines.delay(650L)
-            }
-            android.util.Log.w("ZyoraLevel", "Level profile API failed after retry", lastError)
-            null
-        }
-        json?.optJSONObject("user")
+        // Level/EXP is part of the authenticated MongoDB-backed public profile
+        // bundle. Reuse its Socket.IO snapshot instead of issuing a separate
+        // HTTP GET to /api/level/profile or retrying after an artificial delay.
+        loadPublicProfileBundle(target, forceRefresh = true)?.optJSONObject("user")
     }
 
     /**
@@ -281,10 +236,8 @@ internal object ProfilePersistence {
     }
 
     suspend fun load(target: TargetUser?): JSONObject? {
-        // All public profile consumers share the authenticated Socket.IO snapshot.
-        // This avoids the legacy per-profile HTTP GET and keeps one cache key.
+        // One authenticated Socket.IO snapshot; no duplicate forced refresh.
         return loadPublicProfileBundle(target)?.optJSONObject("user")
-            ?: loadPublicProfileBundle(target, forceRefresh = true)?.optJSONObject("user")
     }
 
     fun updateCache(context: Context, keys: List<String>, fields: Map<String, String>) {
