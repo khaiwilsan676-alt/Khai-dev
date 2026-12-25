@@ -332,14 +332,16 @@ fun RoomProfile(
                 if (matchesViewer) isFollowing = event.optBoolean("isFollowing", event.optString("action") == "follow")
                 if (event.has("followers")) followersCount = event.optInt("followers")
                 followStateVersion++
-                kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
-                    SocialFollowApi.cacheSnapshot(
-                        context, targetFollowId,
-                        SocialFollowSnapshot(
-                            followers = event.optInt("followers", followersCount.coerceAtLeast(0)),
-                            isFollowing = event.optBoolean("isFollowing", event.optString("action") == "follow")
+                if (matchesViewer) {
+                    kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
+                        SocialFollowApi.cacheSnapshot(
+                            context, targetFollowId,
+                            SocialFollowSnapshot(
+                                followers = event.optInt("followers", followersCount.coerceAtLeast(0)),
+                                isFollowing = event.optBoolean("isFollowing", event.optString("action") == "follow")
+                            )
                         )
-                    )
+                    }
                 }
             }
         }
