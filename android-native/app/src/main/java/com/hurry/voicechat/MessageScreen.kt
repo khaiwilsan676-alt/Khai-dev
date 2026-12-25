@@ -251,26 +251,22 @@ private fun resolveChatAvatar(value: String): String {
 /** Fetch the canonical, latest profile independently of the cached conversation preview. */
 private suspend fun fetchLatestChatProfile(peerId: String): JSONObject? = withContext(Dispatchers.IO) {
     if (peerId.isBlank() || peerId.startsWith("hurry_")) return@withContext null
-    val encoded = java.net.URLEncoder.encode(peerId, "UTF-8")
     val root = ZyoraDataCache.getJson(
         context = appContext(),
         key = "chat-peer-profile:$peerId",
         maxAgeMs = 60_000L
     ) {
-        val connection = (java.net.URL("https://zyora-group-voice-chat.onrender.com/api/users?uid=$encoded&accountId=$encoded")
-            .openConnection() as java.net.HttpURLConnection).apply {
-            requestMethod = "GET"
-            connectTimeout = 6000
-            readTimeout = 8000
-            setRequestProperty("Accept", "application/json")
-        }
-        try {
-            if (connection.responseCode !in 200..299) return@getJson null
-            val body = connection.inputStream.bufferedReader().use { it.readText() }
-            JSONObject(body)
-        } finally {
-            connection.disconnect()
-        }
+        val response = SocketIOConfig.requestDefaultSocket(
+            "search_users",
+            JSONObject().put("query", peerId)
+        )
+        if (!response.optBoolean("ok", true) || response.has("error")) return@getJson null
+        val users = response.optJSONArray("users") ?: org.json.JSONArray()
+        val peer = (0 until users.length()).mapNotNull { users.optJSONObject(it) }
+            .firstOrNull { user ->
+                listOf("uid", "id", "accountId").any { key -> user.optString(key).trim() == peerId }
+            } ?: users.optJSONObject(0)
+        peer?.let { JSONObject().put("user", it) }
     }
     root?.optJSONObject("user") ?: root?.optJSONArray("users")?.optJSONObject(0)
 }
