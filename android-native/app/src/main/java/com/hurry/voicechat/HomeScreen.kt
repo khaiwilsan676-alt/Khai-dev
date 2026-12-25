@@ -199,16 +199,18 @@ private object NativeLeaderboardAvatarCache {
     var refreshInFlight: Boolean = false
 
     fun hydrate(context: Context) {
-        if (avatars.isNotEmpty()) return
         runCatching {
             val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             listOf("honour", "charm", "room").forEach { category ->
+                // Fill only missing categories; a partial in-memory refresh must not
+                // prevent the other saved leaderboards from being restored.
+                if (avatars[category]?.size == 3) return@forEach
                 val raw = prefs.getString(category, null) ?: return@forEach
                 val saved = JSONArray(raw)
                 val values = (0 until saved.length()).map { saved.optString(it).trim() }
                 if (values.size == 3 && values.all { it.isNotBlank() }) avatars[category] = values
             }
-            lastRefreshAt = prefs.getLong("last_refresh_at", 0L)
+            if (lastRefreshAt <= 0L) lastRefreshAt = prefs.getLong("last_refresh_at", 0L)
         }
     }
 
@@ -1625,6 +1627,7 @@ private fun HurryCategoryCard(
     modifier: Modifier = Modifier,
     onClick: () -> Unit = {}
 ) {
+    val context = LocalContext.current
     Box(modifier.height(92.dp).clip(RoundedCornerShape(16.dp)).clickable { onClick() }) {
         Image(painter = painterResource(id = bg), contentDescription = label, modifier = Modifier.fillMaxSize().offset(y = 1.dp).graphicsLayer { val s = if (label.equals("Honour", true)) 1.08f else 1.02f; scaleX = s; scaleY = s }, contentScale = ContentScale.Fit)
         Text(text = label.uppercase(), modifier = Modifier.fillMaxWidth().padding(top = 16.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center, fontSize = 11.sp, fontWeight = FontWeight.Black, color = Color.White)
@@ -1639,7 +1642,6 @@ private fun HurryCategoryCard(
                     if (avatar.isBlank()) {
                         DefaultUserAvatarIcon(modifier = avatarModifier)
                     } else {
-                        val context = LocalContext.current
                         val avatarRequest = remember(avatar, context) {
                             coil3.request.ImageRequest.Builder(context)
                                 .data(avatar)
