@@ -307,8 +307,7 @@ export const saveMasterWalletHistory = async (record: any): Promise<void> => {
     const transaction = db.transaction(MASTER_WALLET_STORE, "readwrite");
     const normalized = { id: String(record.id), userId: String(record.userId), accountId: String(record.accountId || ""), name: String(record.name || "User"), avatar: String(record.avatar || ""), destinationWallet: record.destinationWallet === "coins" ? "coins" : "seller", amount: Number(record.amount), timestamp: Number(record.timestamp || Date.now()), status: "completed" };
     transaction.objectStore(MASTER_WALLET_STORE).put(normalized);
-    publishOwnerSharedRecord("transferHistory", normalized);
-    transaction.oncomplete = () => resolve();
+    // Master Wallet history is intentionally device-local IndexedDB data.\n    transaction.oncomplete = () => resolve();
     transaction.onerror = () => reject(transaction.error);
     transaction.onabort = () => reject(transaction.error || new Error("History save aborted"));
   });
