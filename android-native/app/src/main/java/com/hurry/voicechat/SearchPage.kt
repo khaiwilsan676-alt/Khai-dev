@@ -205,7 +205,7 @@ fun SearchPage(onBack:()->Unit={},onOpenProfile:(RoomProfileUser)->Unit={},onOpe
         val q = query.trim()
         if (q.length < 4 || q.length > 12) { results=emptyList(); hasSearched=false; searching=false; return@LaunchedEffect }
         // Small debounce lets rapid typing settle; a newer query cancels this effect.
-        delay(90L)
+        delay(40L)
         if (token != requestId) return@LaunchedEffect
         performSearch(q, token)
     }
