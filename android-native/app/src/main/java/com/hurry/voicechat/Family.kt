@@ -66,6 +66,11 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.zIndex
 import coil3.compose.AsyncImage
 import com.google.firebase.auth.FirebaseAuth
+import io.socket.client.IO
+import io.socket.client.Socket
+import io.socket.emitter.Emitter
+import kotlinx.coroutines.Job
+import org.json.JSONObject
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
@@ -182,15 +187,54 @@ fun Family(onBack: () -> Unit, onOpenFamily: (String) -> Unit = {}) {
     var topFamilies by remember { mutableStateOf<List<FamilyRecord>>(emptyList()) }
     var myFamilyRecord by remember { mutableStateOf<FamilyRecord?>(null) }
     LaunchedEffect(context, rankingPeriod) {
-        // Restore the selected week's last known ranking immediately, then refresh from MongoDB.
-        val cached = withContext(Dispatchers.IO) { FamilyProfileApi.cachedLeaderboard(context, rankingPeriod) }
-        topFamilies = cached
-        while (true) {
-            runCatching { FamilyProfileApi.leaderboard(rankingPeriod) }.onSuccess { latest ->
-                topFamilies = latest
-                withContext(Dispatchers.IO) { FamilyProfileApi.saveLeaderboardCache(context, latest, rankingPeriod) }
+        // Restore the selected week's last known ranking instantly; live data arrives by socket.
+        topFamilies = withContext(Dispatchers.IO) {
+            FamilyProfileApi.cachedLeaderboard(context, rankingPeriod)
+        }
+    }
+
+    val currentRankingPeriod by rememberUpdatedState(rankingPeriod)
+    DisposableEffect(context) {
+        val socket = IO.socket(SocketIOConfig.BASE_URL, IO.Options().apply {
+            transports = arrayOf("websocket")
+            reconnection = true
+            reconnectionAttempts = Int.MAX_VALUE
+        })
+        var refreshJob: Job? = null
+        val refreshLeaderboard = {
+            refreshJob?.cancel()
+            refreshJob = scope.launch {
+                // Coalesce bursts of family gifts into one authoritative leaderboard read.
+                delay(350L)
+                runCatching { FamilyProfileApi.leaderboard(currentRankingPeriod) }
+                    .onSuccess { latest ->
+                        topFamilies = latest
+                        withContext(Dispatchers.IO) {
+                            FamilyProfileApi.saveLeaderboardCache(context, latest, currentRankingPeriod)
+                        }
+                    }
             }
-            delay(30000)
+        }
+        val leaderboardListener = Emitter.Listener { args ->
+            val payload = args.firstOrNull() as? JSONObject ?: JSONObject()
+            val eventPeriod = payload.optString("period", "this_week")
+            if (eventPeriod == currentRankingPeriod) refreshLeaderboard()
+        }
+        val membershipListener = Emitter.Listener { refreshLeaderboard() }
+        val connectListener = Emitter.Listener { refreshLeaderboard() }
+
+        socket.on("family_leaderboard_updated", leaderboardListener)
+        socket.on("family_members_updated", membershipListener)
+        socket.on(Socket.EVENT_CONNECT, connectListener)
+        socket.connect()
+
+        onDispose {
+            refreshJob?.cancel()
+            socket.off("family_leaderboard_updated", leaderboardListener)
+            socket.off("family_members_updated", membershipListener)
+            socket.off(Socket.EVENT_CONNECT, connectListener)
+            socket.disconnect()
+            socket.close()
         }
     }
 
