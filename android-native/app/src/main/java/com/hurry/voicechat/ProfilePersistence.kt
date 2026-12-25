@@ -286,6 +286,45 @@ internal object ProfilePersistence {
         root?.optJSONObject("user") ?: root?.optJSONArray("users")?.optJSONObject(0)
     }
 
+    suspend fun loadPublicProfileBundle(target: TargetUser?): JSONObject? = withContext(Dispatchers.IO) {
+        val uid = listOf(target?.uid, target?.id)
+            .firstOrNull { !it.isNullOrBlank() && it != "—" }.orEmpty().trim()
+        val accountId = listOf(target?.accountId, target?.displayAccountNumber)
+            .firstOrNull { !it.isNullOrBlank() && it != "—" }.orEmpty().trim()
+        if (uid.isBlank() && accountId.isBlank()) return@withContext null
+        val identityKey = listOf(uid, accountId).filter { it.isNotBlank() }.distinct().sorted().joinToString("|")
+        val query = buildList {
+            if (uid.isNotBlank()) add("uid=" + URLEncoder.encode(uid, "UTF-8"))
+            if (accountId.isNotBlank()) add("accountId=" + URLEncoder.encode(accountId, "UTF-8"))
+            add("search=" + URLEncoder.encode(accountId.ifBlank { uid }, "UTF-8"))
+            add("publicProfileBundle=true")
+        }.joinToString("&")
+        val root = ZyoraDataCache.getJson(
+            context = appContext(),
+            key = "public-profile-bundle:$identityKey",
+            maxAgeMs = 15_000L
+        ) {
+            val connection = (URL("$API/api/users?$query").openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 12_000
+                readTimeout = 20_000
+                setRequestProperty("Accept", "application/json")
+                setRequestProperty("Cache-Control", "no-cache")
+            }
+            try {
+                val status = connection.responseCode
+                val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+                val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                if (status !in 200..299 || body.isBlank()) null else JSONObject(body)
+            } finally {
+                connection.disconnect()
+            }
+        } ?: return@withContext null
+        val user = root.optJSONObject("user") ?: root.optJSONArray("users")?.optJSONObject(0)
+            ?: return@withContext null
+        JSONObject(user.toString()).put("_publicProfileInventory", root.optJSONArray("inventory") ?: JSONArray())
+    }
+
     fun updateCache(context: Context, keys: List<String>, fields: Map<String, String>) {
         val db = NativeIndexDatabase(context)
         val uniqueKeys = keys.filter { it.isNotBlank() }.distinct()
