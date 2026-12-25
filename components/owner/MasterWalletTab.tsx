@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import { Search, Send } from 'lucide-react';
-import { apiUrl } from '@/src/lib/api';
+import socket from '@/src/lib/socket';
 import {
   ownerUserImageUrl,
   loadMasterWalletHistory,
@@ -46,66 +46,29 @@ export default function MasterWalletTab({
   useEffect(() => {
     let active = true;
     loadMasterWalletHistory()
-      .then(async (rows) => {
-        if (!active) return;
-        setMasterWalletHistory(rows);
-        // Older transferHistory rows may predate avatar capture. Resolve missing
-        // DPs from the canonical user profile endpoint and persist the result
-        // back into the same Owner Panel IndexedDB history.
-        const missingAvatarRows = rows.filter(
-          (item) => !String(item.avatar || '').trim() && String(item.accountId || item.userId || '').trim()
-        );
-        const uniqueIds = [...new Set(missingAvatarRows.map((item) => String(item.accountId || item.userId).trim()))];
-        const profiles = new Map<string, string>();
-        await Promise.all(
-          uniqueIds.map(async (accountId) => {
-            try {
-              const response = await fetch(apiUrl('/api/users?accountId=' + encodeURIComponent(accountId)), {
-                cache: 'no-store',
-                headers: { Accept: 'application/json' },
-              });
-              if (!response.ok) return;
-              const data = await response.json();
-              const user = (Array.isArray(data?.users) ? data.users : data?.user ? [data.user] : [])[0];
-              const avatar = ownerUserImageUrl(
-                user?.image ||
-                  user?.dp ||
-                  user?.photo ||
-                  user?.photoURL ||
-                  user?.photoUrl ||
-                  user?.avatar ||
-                  user?.avatarUrl ||
-                  user?.profileImage ||
-                  user?.profileImageUrl ||
-                  user?.profile_image ||
-                  user?.imageUrl ||
-                  user?.picture ||
-                  ''
-              );
-              if (avatar && avatar !== '/default-avatar.png') profiles.set(accountId, avatar);
-            } catch (error) {
-              console.warn('Master wallet avatar refresh failed for', accountId, error);
-            }
-          })
-        );
-        if (!active || profiles.size === 0) return;
-        const refreshed = await Promise.all(
-          rows.map(async (item) => {
-            const accountId = String(item.accountId || item.userId || '').trim();
-            const avatar = String(item.avatar || '').trim() || profiles.get(accountId) || '';
-            if (avatar && avatar !== item.avatar) {
-              const updated = { ...item, avatar };
-              await saveMasterWalletHistory(updated);
-              return updated;
-            }
-            return item;
-          })
-        );
-        if (active) setMasterWalletHistory(refreshed);
-      })
+      .then((rows) => { if (active) setMasterWalletHistory(rows); })
       .catch((error) => console.error('Master wallet history load failed:', error));
+
+    const onMasterWalletUpdate = async (payload: any) => {
+      const row = payload?.record;
+      if (!row?.id || !row?.userId || !Number.isSafeInteger(Number(row.amount))) return;
+      try {
+        await saveMasterWalletHistory(row);
+        if (!active) return;
+        setMasterWalletHistory((current) => {
+          const next = [row, ...current.filter((item) => String(item.id) !== String(row.id))]
+            .sort((a, b) => Number(b.timestamp || 0) - Number(a.timestamp || 0));
+          return next;
+        });
+      } catch (error) {
+        console.error('Master wallet live history persistence failed:', error);
+      }
+    };
+    socket.on('owner_master_wallet_updated', onMasterWalletUpdate);
+    if (!socket.connected) socket.connect();
     return () => {
       active = false;
+      socket.off('owner_master_wallet_updated', onMasterWalletUpdate);
     };
   }, [setMasterWalletHistory]);
 
@@ -120,39 +83,17 @@ export default function MasterWalletTab({
     setMasterWalletSearching(true);
     const timer = window.setTimeout(async () => {
       try {
-        const response = await fetch(apiUrl('/api/users?q=' + encodeURIComponent(term)), {
-          cache: 'no-store',
-          headers: { Accept: 'application/json' },
+        if (!ownerSessionToken) throw new Error('Owner session expired. Please sign in again.');
+        const data: any = await socket.timeout(10000).emitWithAck('owner_master_wallet_search', {
+          ownerToken: ownerSessionToken,
+          query: term,
         });
-        const data = await response.json();
-        if (!response.ok) throw new Error(data?.error || 'User search failed');
-        const rows = Array.isArray(data?.users) ? data.users : data?.user ? [data.user] : [];
-        if (active)
-          setMasterWalletResults(
-            rows
-              .map((user: any) => ({
-                uid: String(user.uid || user.id || user.appLongId || user._id || ''),
-                accountId: String(
-                  user.accountId ||
-                    user.accountNumber ||
-                    user.displayAccountNumber ||
-                    user.displayUserNumber ||
-                    user.id ||
-                    user.uid ||
-                    ''
-                ),
-                name: String(user.name || user.displayName || user.userName || 'User'),
-                image: String(
-                  user.image || user.dp || user.avatar || user.photoURL || user.photoUrl || user.profileImage || user.picture || ''
-                ),
-                isSeller: Boolean(user.coinSellerTag || user.coinSeller || user.sellerTag),
-              }))
-              .filter((user: any) => user.uid && user.accountId)
-          );
+        if (!data?.ok) throw new Error(data?.error || 'User search failed');
+        if (active) setMasterWalletResults(Array.isArray(data.users) ? data.users : []);
       } catch (error) {
         if (active) {
           setMasterWalletResults([]);
-          console.error('Master wallet user search failed:', error);
+          console.error('Master wallet Socket.IO user search failed:', error);
         }
       } finally {
         if (active) setMasterWalletSearching(false);
@@ -349,34 +290,16 @@ export default function MasterWalletTab({
               }
               setMasterWalletTransferring(true);
               try {
+                if (!ownerSessionToken) throw new Error('Owner session expired. Please sign in again.');
                 const transferId = `master_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
-                const response = await fetch(apiUrl('/api/seller/transfer'), {
-                  method: 'POST',
-                  headers: {
-                    'Content-Type': 'application/json',
-                    Accept: 'application/json',
-                    Authorization: `Bearer ${ownerSessionToken}`,
-                  },
-                  body: JSON.stringify({
-                    transferId,
-                    recipientAccountId: masterWalletSelectedUser.accountId,
-                    amount,
-                    masterWallet: true,
-                    destinationWallet: masterWalletDestination,
-                  }),
+                const data: any = await socket.timeout(15000).emitWithAck('owner_master_wallet_transfer', {
+                  ownerToken: ownerSessionToken,
+                  transferId,
+                  recipientAccountId: masterWalletSelectedUser.accountId,
+                  amount,
+                  destinationWallet: masterWalletDestination,
                 });
-                const responseText = await response.text();
-                let data: any;
-                try {
-                  data = JSON.parse(responseText);
-                } catch {
-                  throw new Error(
-                    responseText.trim().startsWith('<')
-                      ? 'Zyora server returned an HTML error. Please wait for the backend deployment to finish and retry.'
-                      : 'Invalid server response. Please retry.'
-                  );
-                }
-                if (!response.ok || !data?.success) throw new Error(data?.error || 'Coin transfer failed');
+                if (!data?.ok) throw new Error(data?.error || 'Coin transfer failed');
                 await saveMasterWalletHistory({
                   id: transferId,
                   userId: masterWalletSelectedUser.uid,
@@ -385,7 +308,7 @@ export default function MasterWalletTab({
                   avatar: masterWalletSelectedUser.image,
                   destinationWallet: masterWalletDestination,
                   amount,
-                  timestamp: data.transfer?.completedAt || Date.now(),
+                  timestamp: data.transfer?.completedAt || data.record?.timestamp || Date.now(),
                 });
                 setMasterWalletHistory(await loadMasterWalletHistory());
                 setHistoryPage(1);
