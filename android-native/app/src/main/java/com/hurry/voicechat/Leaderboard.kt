@@ -63,9 +63,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import org.json.JSONArray
 import org.json.JSONObject
-import java.net.HttpURLConnection
 import java.net.URL
-import java.net.URLEncoder
 import java.util.Locale
 
 private object LeaderboardChromaCache {
@@ -769,115 +767,7 @@ private suspend fun loadZyoraOwnRoomFromXml(userIds: Set<String>, userName: Stri
     return null
 }
 
-private suspend fun loadZyoraOwnRoom(ownUserIds: Set<String>, ownName: String): ZyoraOwnRoom? =
-    withContext(Dispatchers.IO) {
-        if (ownUserIds.isEmpty() && ownName.isBlank()) return@withContext null
-        val primaryUserId = ownUserIds.firstOrNull().orEmpty()
-        val endpoints = buildList {
-            add("${SocketIOConfig.BASE_URL}/api/rooms")
-            if (primaryUserId.isNotBlank()) {
-                add("${SocketIOConfig.BASE_URL}/api/room/my?userId=${URLEncoder.encode(primaryUserId, "UTF-8")}")
-            }
-        }
-        for (endpoint in endpoints) {
-            val found = runCatching {
-                val connection = (ZyoraHttpGateway.openConnection(endpoint) as HttpURLConnection).apply {
-                    connectTimeout = 8000
-                    readTimeout = 10000
-                    useCaches = false
-                    setRequestProperty("Cache-Control", "no-cache, no-store")
-                    setRequestProperty("Pragma", "no-cache")
-                }
-                try {
-                    if (connection.responseCode !in 200..299) return@runCatching null
-                    val body = connection.inputStream.bufferedReader().use { it.readText() }.trim()
-                    if (body.isBlank()) return@runCatching null
-                    val roomList = mutableListOf<JSONObject>()
-                    if (body.startsWith("[")) {
-                        val arr = JSONArray(body)
-                        for (i in 0 until arr.length()) {
-                            arr.optJSONObject(i)?.let { roomList.add(it) }
-                        }
-                    } else {
-                        val obj = JSONObject(body)
-                        val arr = obj.optJSONArray("rooms")
-                            ?: obj.optJSONArray("data")
-                            ?: obj.optJSONArray("list")
-                        if (arr != null) {
-                            for (i in 0 until arr.length()) {
-                                arr.optJSONObject(i)?.let { roomList.add(it) }
-                            }
-                        } else {
-                            val single = obj.optJSONObject("room") ?: obj.optJSONObject("data") ?: obj
-                            if (single.has("roomId") || single.has("name") || single.has("_id")) {
-                                roomList.add(single)
-                            }
-                        }
-                    }
-                    val matched = roomList.firstOrNull { room ->
-                        val ownerObj = room.optJSONObject("owner") ?: room.optJSONObject("host")
-                        val rOwnerIds = buildSet {
-                            listOf("ownerId", "hostId", "creatorId", "userId", "ownerUid", "hostUid", "uid").forEach { k ->
-                                room.optString(k).takeIf { it.isNotBlank() }?.let { add(it) }
-                            }
-                            ownerObj?.let { o ->
-                                listOf("userId", "id", "_id", "uid").forEach { k ->
-                                    o.optString(k).takeIf { it.isNotBlank() }?.let { add(it) }
-                                }
-                            }
-                        }
-                        val rOwnerName = listOf("ownerName", "hostName", "creatorName")
-                            .firstNotNullOfOrNull { k -> room.optString(k).takeIf { it.isNotBlank() } }
-                            ?: ownerObj?.optString("name").orEmpty()
-                        val rId = room.optString("roomId").ifBlank { room.optString("id").ifBlank { room.optString("_id") } }
-                        rOwnerIds.any { it in ownUserIds } ||
-                            (rId.isNotBlank() && rId in ownUserIds) ||
-                            (ownName.isNotBlank() && rOwnerName.equals(ownName, ignoreCase = true))
-                    } ?: return@runCatching null
 
-                    val rId = matched.optString("roomId").ifBlank { matched.optString("id").ifBlank { matched.optString("_id") } }
-                    val rName = matched.optString("name").ifBlank { matched.optString("roomName").ifBlank { matched.optString("title") } }
-                    val rImage = listOf("image", "avatar", "cover", "roomImage", "dp", "icon")
-                        .firstNotNullOfOrNull { k -> matched.optString(k).takeIf { it.isNotBlank() } }.orEmpty()
-                    val rCountry = matched.optString("country")
-                    if (rId.isBlank() && rName.isBlank()) null else ZyoraOwnRoom(rId, rName, rImage, rCountry)
-                } finally {
-                    connection.disconnect()
-                }
-            }.getOrNull()
-            if (found != null) return@withContext found
-        }
-        null
-    }
-
-private fun leaderboardShortName(name: String): String =
-    if (name.length > 9) name.take(9) + "..." else name
-
-private fun leaderboardCoinText(value: Long): String = when {
-    value >= 1_000_000_000 -> String.format(Locale.US, "%.1fB", value / 1_000_000_000.0)
-    value >= 1_000_000 -> String.format(Locale.US, "%.1fM", value / 1_000_000.0)
-    value >= 1_000 -> String.format(Locale.US, "%.1fK", value / 1_000.0)
-    else -> value.toString()
-}
-
-private fun leaderboardFlag(country: String): String = when (country.trim().lowercase(Locale.ROOT)) {
-    "india" -> "🇮🇳"
-    "singapore" -> "🇸🇬"
-    "saudi arabia", "saudi" -> "🇸🇦"
-    "united states", "usa", "us" -> "🇺🇸"
-    "united kingdom", "uk" -> "🇬🇧"
-    "pakistan" -> "🇵🇰"
-    "bangladesh" -> "🇧🇩"
-    "nepal" -> "🇳🇵"
-    "indonesia" -> "🇮🇩"
-    "philippines" -> "🇵🇭"
-    "thailand" -> "🇹🇭"
-    "malaysia" -> "🇲🇾"
-    "uae", "united arab emirates" -> "🇦🇪"
-    else -> ""
-}
-
-// STABLE PER-USER ROW (Sirf wahi user recompose hoga jo + / - ya update hua hai)
 @Composable
 private fun LeaderboardListRow(
     user: ZyoraRank,
