@@ -580,6 +580,14 @@ fun HomeScreen(
                     val payload = args.firstOrNull() as? JSONObject ?: return@Listener
                     applyLeaderboardSnapshot(payload)
                 }
+                val leaderboardUpdatedListener = Emitter.Listener { args ->
+                    val event = args.firstOrNull() as? JSONObject ?: return@Listener
+                    // Room gifts are delivered as leaderboard_snapshot_updated pushes.
+                    // Keep the legacy reconciliation only for non-room profile changes.
+                    if (event.optString("roomId").isBlank()) {
+                        requestHomeLeaderboardSnapshots()
+                    }
+                }
                 val leaderboardResetListener = Emitter.Listener { args ->
                     // Reset is an explicit lifecycle event: immediately show the
                     // built-in fallback avatars, then accept fresh Socket.IO rankings.
@@ -700,6 +708,7 @@ fun HomeScreen(
                 socket.on("home_following_changed", homeFollowingChangedListener)
                 socket.on("daily_checkin_updated", dailyCheckinUpdatedListener)
                 socket.on("leaderboard_snapshot_updated", leaderboardSnapshotListener)
+                socket.on("leaderboard_updated", leaderboardUpdatedListener)
                 socket.on("leaderboard_daily_reset", leaderboardResetListener)
                 socket.on("global_room_presence", presenceListener)
                 socket.on("room_catalogue_upsert", catalogueUpsertListener)
@@ -714,6 +723,7 @@ fun HomeScreen(
                     socket.off("home_following_changed", homeFollowingChangedListener)
                     socket.off("daily_checkin_updated", dailyCheckinUpdatedListener)
                     socket.off("leaderboard_snapshot_updated", leaderboardSnapshotListener)
+                    socket.off("leaderboard_updated", leaderboardUpdatedListener)
                     socket.off("leaderboard_daily_reset", leaderboardResetListener)
                     socket.off("global_room_presence", presenceListener)
                     socket.off("room_catalogue_upsert", catalogueUpsertListener)
