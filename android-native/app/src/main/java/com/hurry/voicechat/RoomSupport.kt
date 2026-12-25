@@ -157,17 +157,17 @@ private suspend fun roomSupportToken():String {
  }
 }
 private suspend fun roomSupportRequest(method:String,token:String,body:JSONObject?=null):JSONObject {
-  if(method=="GET") {
-   val snapshot=SocketIOConfig.requestAuthenticatedSnapshot(
-    "room_support_snapshot_request", JSONObject().put("token",token)
-   )
-   if(!snapshot.optBoolean("success",false)) throw IllegalStateException(snapshot.optString("error").ifBlank{"Room Support unavailable"})
-   return snapshot
+  val event = if (method == "GET") "room_support_snapshot_request" else "room_support_add_partner_request"
+  val payload = JSONObject().put("token", token)
+  if (body != null) {
+    val accountId = body.optString("accountId", body.optString("userId", ""))
+    payload.put("accountId", accountId)
   }
-  return withContext(Dispatchers.IO) {
-   val c=(URL("https://zyora-group-voice-chat.onrender.com/api/room-support/partner").openConnection() as HttpURLConnection).apply{requestMethod="POST";connectTimeout=15000;readTimeout=30000;useCaches=false;setRequestProperty("Authorization","Bearer "+token);setRequestProperty("Accept","application/json");setRequestProperty("Content-Type","application/json; charset=utf-8")}
-   try{if(body!=null)c.outputStream.use{it.write(body.toString().toByteArray(Charsets.UTF_8))};val code=c.responseCode;val raw=(if(code in 200..299)c.inputStream else c.errorStream)?.bufferedReader()?.use{it.readText()}.orEmpty();val j=if(raw.isBlank())JSONObject()else JSONObject(raw);if(code !in 200..299||!j.optBoolean("success",false))throw IllegalStateException(j.optString("error").ifBlank{"Room Support request failed ("+code+")"});j}finally{c.disconnect()}
+  val snapshot = SocketIOConfig.requestAuthenticatedSnapshot(event, payload)
+  if (!snapshot.optBoolean("success", snapshot.optBoolean("ok", false))) {
+    throw IllegalStateException(snapshot.optString("error").ifBlank { "Room Support request failed" })
   }
+  return snapshot
 }
 
 
