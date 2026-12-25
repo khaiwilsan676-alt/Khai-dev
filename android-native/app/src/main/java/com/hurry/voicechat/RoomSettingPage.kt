@@ -496,51 +496,71 @@ fun RoomSettingPage(
             }
         }.getOrDefault(emptyList()))
     }
+    fun applyOwnedRoomThemes(items: JSONArray) {
+        val refreshed = (0 until items.length()).mapNotNull { index ->
+            val item = items.optJSONObject(index) ?: return@mapNotNull null
+            val id = item.optString("itemId")
+            val expiry = item.optLong("expiresAt")
+            if (item.optString("tab") == "Theme" && id.isNotBlank() &&
+                item.optString("status", "active") != "pending" &&
+                (expiry == 0L || expiry > System.currentTimeMillis())) {
+                val image = item.optString("image")
+                val resolvedImage = when {
+                    image.startsWith("data:image/") || image.startsWith("https://") || image.startsWith("http://") -> image
+                    image.isNotBlank() -> STORE_THEME_ASSET_BASE + image
+                    else -> ""
+                }
+                if (resolvedImage.isNotBlank()) RoomThemeChoice(id, item.optString("name", id), resolvedImage, expiry) else null
+            } else null
+        }
+        storeRoomThemes = refreshed
+        val cache = JSONArray()
+        refreshed.forEach { theme ->
+            cache.put(JSONObject().put("id", theme.id).put("name", theme.name)
+                .put("image", theme.image).put("expiresAt", theme.expiresAt))
+        }
+        settingsCachePrefs.edit().putString("themes_$currentUserId", cache.toString()).apply()
+    }
     LaunchedEffect(currentUserId, sheet == "theme") {
         if (currentUserId.isBlank() || sheet != "theme") return@LaunchedEffect
-        val refreshed = withContext(Dispatchers.IO) {
-            runCatching {
-                val encoded = java.net.URLEncoder.encode(currentUserId, "UTF-8")
-                val conn = (URL("$SETTINGS_API/api/store/inventory/$encoded").openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 6000
-                    readTimeout = 8000
-                    setRequestProperty("Accept", "application/json")
-                    setRequestProperty("Cache-Control", "no-cache, no-store")
-                    setRequestProperty("Pragma", "no-cache")
-                }
-                try {
-                    if (conn.responseCode !in 200..299) error("Inventory unavailable")
-                    val root = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
-                    val arr = root.optJSONArray("items") ?: JSONArray()
-                    (0 until arr.length()).mapNotNull { index ->
-                        val item = arr.optJSONObject(index) ?: return@mapNotNull null
-                        val id = item.optString("itemId")
-                        val expiry = item.optLong("expiresAt")
-                        if (item.optString("tab") == "Theme" && id.isNotBlank() && expiry > System.currentTimeMillis()) {
-                            val image = item.optString("image")
-                            val resolvedImage = when {
-                                image.startsWith("data:image/") || image.startsWith("https://") || image.startsWith("http://") -> image
-                                image.isNotBlank() -> STORE_THEME_ASSET_BASE + image
-                                else -> ""
-                            }
-                            if (resolvedImage.isNotBlank()) RoomThemeChoice(id, item.optString("name", id), resolvedImage, expiry) else null
-                        } else null
-                    }
-                } finally { conn.disconnect() }
-            }.getOrNull()
+        val cachedInventory = withContext(Dispatchers.IO) {
+            loadNativeStoreInventorySnapshot(context, currentUserId) ?: JSONArray()
         }
-        // Show cached owned themes immediately; replace them only after a valid server response.
-        if (refreshed != null) {
-            storeRoomThemes = refreshed
-            val cache = JSONArray()
-            refreshed.forEach { theme ->
-                cache.put(JSONObject().put("id", theme.id).put("name", theme.name)
-                    .put("image", theme.image).put("expiresAt", theme.expiresAt))
+        applyOwnedRoomThemes(cachedInventory)
+    }
+    DisposableEffect(currentUserId, sheet == "theme") {
+        if (currentUserId.isBlank() || sheet != "theme") return@DisposableEffect onDispose { }
+        val socket = IO.socket(SocketIOConfig.BASE_URL)
+        val inventoryListener = Emitter.Listener { args ->
+            val payload = args.firstOrNull() as? JSONObject ?: return@Listener
+            val eventUserId = payload.optString("userId")
+            if (eventUserId.isNotBlank() && eventUserId != currentUserId) return@Listener
+            val items = payload.optJSONArray("items") ?: return@Listener
+            val snapshot = JSONArray(items.toString())
+            scope.launch {
+                applyOwnedRoomThemes(snapshot)
+                scope.launch(Dispatchers.IO) { writeNativeStoreInventoryCache(context, currentUserId, snapshot) }
             }
-            settingsCachePrefs.edit().putString("themes_$currentUserId", cache.toString()).apply()
+        }
+        val connectListener = Emitter.Listener {
+            scope.launch {
+                val token = SocketIOConfig.getFirebaseIdToken() ?: return@launch
+                socket.emit("store_inventory_subscribe",
+                    JSONObject().put("userId", currentUserId).put("token", token))
+            }
+        }
+        socket.on("store_inventory_snapshot", inventoryListener)
+        socket.on("store_inventory_updated", inventoryListener)
+        socket.on(Socket.EVENT_CONNECT, connectListener)
+        socket.connect()
+        onDispose {
+            socket.off("store_inventory_snapshot", inventoryListener)
+            socket.off("store_inventory_updated", inventoryListener)
+            socket.off(Socket.EVENT_CONNECT, connectListener)
+            socket.disconnect()
+            socket.close()
         }
     }
-
     val themeItems = remember(storeRoomThemes) {
         roomThemeChoices + storeRoomThemes
     }
