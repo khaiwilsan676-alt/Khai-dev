@@ -113,7 +113,6 @@ fun BagPage(onBack: () -> Unit = {}) {
         socket.on("store_inventory_updated", applyInventory)
         socket.on(io.socket.client.Socket.EVENT_CONNECT, connect)
         socket.connect()
-        if (socket.connected()) connect.call()
         onDispose {
             socket.off("store_inventory_snapshot", applyInventory)
             socket.off("store_inventory_updated", applyInventory)
