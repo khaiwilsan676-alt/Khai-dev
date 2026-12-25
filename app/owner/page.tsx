@@ -638,8 +638,8 @@ export default function StaffPanel() {
           throw socketError;
         }
 
-        // An empty JSON list is a valid empty state. Do not retry the same
-        // unavailable XML endpoint or keep the Owner screen in a retry loop.
+        // An empty MongoDB Socket.IO snapshot is a valid empty state.
+        // Keep the last known list visible if the socket is temporarily unavailable.
         if (rawUsers.length) {
           fetchedList = rawUsers.map((u: any, index: number) => ({
             id: String(u._id || u.id || u.uid || index + 1),
