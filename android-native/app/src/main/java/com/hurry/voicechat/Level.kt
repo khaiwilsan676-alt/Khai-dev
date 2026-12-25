@@ -541,19 +541,6 @@ fun Level(onBack: () -> Unit = {}) {
     DisposableEffect(profileLookupIds) {
         if (profileLookupId.isBlank()) return@DisposableEffect onDispose { }
         val socket = io.socket.client.IO.socket(SocketIOConfig.BASE_URL)
-        val listener = io.socket.emitter.Emitter.Listener { args ->
-            val payload = args.firstOrNull() as? org.json.JSONObject ?: return@Listener
-            val aliases = payload.optJSONArray("recipientAliases")
-            val eventIds = buildSet {
-                listOf("recipientId", "userId", "accountId", "uid", "id").forEach { key ->
-                    payload.optString(key).trim().takeIf(String::isNotBlank)?.let(::add)
-                }
-                for (index in 0 until (aliases?.length() ?: 0)) {
-                    aliases?.optString(index)?.trim()?.takeIf(String::isNotBlank)?.let(::add)
-                }
-            }
-            // profile_gifts_updated is an invalidation-only event; EXP is applied by level_exp_updated without an HTTP re-fetch.
-        }
         val levelListener = io.socket.emitter.Emitter.Listener { args ->
             val payload = args.firstOrNull() as? org.json.JSONObject ?: return@Listener
             val aliases = payload.optJSONArray("aliases")
@@ -565,8 +552,7 @@ fun Level(onBack: () -> Unit = {}) {
                     aliases?.optString(index)?.trim()?.takeIf(String::isNotBlank)?.let(::add)
                 }
             }
-            val matches = eventIds.any { it in profileLookupIds }
-            if (matches && payload.has("levelExp")) {
+            if (eventIds.any { it in profileLookupIds } && payload.has("levelExp")) {
                 val liveExp = payload.optLong("levelExp", 0L).coerceAtLeast(0L)
                 val liveLevel = payload.optInt("level", 0).coerceIn(0, 100)
                 val authoritativeExp = maxOf(liveExp, zyoraLevelExpAtStart(liveLevel))
@@ -576,15 +562,10 @@ fun Level(onBack: () -> Unit = {}) {
                     .putLong("levelExp", authoritativeExp).apply()
             }
         }
-        val reconnectListener = io.socket.emitter.Emitter.Listener { /* Keep the current snapshot; no reconnect HTTP refresh. */ }
-        socket.on("profile_gifts_updated", listener)
         socket.on("level_exp_updated", levelListener)
-        socket.on("connect", reconnectListener)
         socket.connect()
         onDispose {
-            socket.off("profile_gifts_updated", listener)
             socket.off("level_exp_updated", levelListener)
-            socket.off("connect", reconnectListener)
             socket.disconnect()
             socket.close()
         }
