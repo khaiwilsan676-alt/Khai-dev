@@ -590,9 +590,13 @@ fun HomeScreen(
                             .putLong("sync_at:$checkInUserId", System.currentTimeMillis()).apply()
                     }
                     payload.optJSONObject("cdKey")?.let { cd ->
-                        authPrefs.edit().putBoolean("cd_key_apply_used_$checkInUserId", cd.optBoolean("alreadyIssued")).apply()
+                        authPrefs.edit()
+                            .putBoolean("cd_key_apply_used_$checkInUserId", cd.optBoolean("alreadyIssued"))
+                            .putBoolean("cd_key_apply_used_${authPrefs.getString("uid", "").orEmpty()}", cd.optBoolean("alreadyIssued"))
+                            .apply()
                     }
                     val visitorRows = payload.optJSONArray("visitors") ?: JSONArray()
+                    val visitedRows = payload.optJSONArray("visitedProfiles") ?: JSONArray()
                     roomScope.launch(Dispatchers.IO) {
                         runCatching {
                             val cache = NativeIndexDatabase(context)
@@ -600,6 +604,8 @@ fun HomeScreen(
                                 JSONObject().put("follows", normalized).put("updatedAt", System.currentTimeMillis()))
                             cache.saveProfile("visitor_history:$checkInUserId:received",
                                 JSONObject().put("visitors", visitorRows).put("updatedAt", System.currentTimeMillis()))
+                            cache.saveProfile("visitor_history:$checkInUserId:sent",
+                                JSONObject().put("visitors", visitedRows).put("updatedAt", System.currentTimeMillis()))
                         }
                     }
                 }
