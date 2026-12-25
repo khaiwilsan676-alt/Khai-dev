@@ -172,7 +172,7 @@ fun NativeLoginScreen(onLoginSuccess: () -> Unit) {
                                 else verifyDeviceGoogleAccount(signedInUser, context)
                             }
                             val profileDeferred = async {
-                                fetchExistingUserProfile(signedInUser.optString("localId"))
+                                signedInUser.optJSONObject("profile") ?: JSONObject()
                             }
                             lockDeferred.await() to profileDeferred.await()
                         }
@@ -218,9 +218,7 @@ fun NativeLoginScreen(onLoginSuccess: () -> Unit) {
         error = ""
         if (cachedDeviceBanned == true) {
             triggerBanPill()
-            scope.launch(Dispatchers.IO) {
-                cachedDeviceBanned = checkPreLoginBan(context)
-            }
+            
             return
         }
         scope.launch {
@@ -246,7 +244,7 @@ fun NativeLoginScreen(onLoginSuccess: () -> Unit) {
                             else verifyDeviceGoogleAccount(user, context)
                         }
                         val profileDeferred = async {
-                            fetchExistingUserProfile(user.optString("localId"))
+                            user.optJSONObject("profile") ?: JSONObject()
                         }
                         lockDeferred.await() to profileDeferred.await()
                     }
@@ -358,7 +356,7 @@ fun NativeLoginScreen(onLoginSuccess: () -> Unit) {
                             else verifyDeviceGoogleAccount(signedInUser, context, "Email/Password")
                         }
                         val profileDeferred = async {
-                            fetchExistingUserProfile(signedInUser.optString("localId"))
+                            signedInUser.optJSONObject("profile") ?: JSONObject()
                         }
                         lockDeferred.await() to profileDeferred.await()
                     }
@@ -1811,7 +1809,9 @@ private suspend fun googleBackendSignIn(
             20,
             java.util.concurrent.TimeUnit.SECONDS
         ).token ?: throw IllegalStateException("Could not obtain Firebase sign-in token.")
-        postAuthJson("/api/auth/firebase", JSONObject().put("idToken", firebaseToken))
+        postAuthJson("/api/auth/firebase", JSONObject()
+            .put("idToken", firebaseToken)
+            .put("deviceId", Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID).orEmpty()))
     }
 }
 
@@ -2011,7 +2011,7 @@ private fun syncHurryUser(
         else -> (10000000L + accountHash % 90000000L).toString()
     }
 
-    val existingProfile = preFetchedProfile ?: fetchExistingUserProfile(uid)
+    val existingProfile = preFetchedProfile ?: user.optJSONObject("profile") ?: JSONObject()
 
     val existingAccount = existingProfile.optString("accountId").ifBlank {
         existingProfile.optString("accountNumber").ifBlank { existingProfile.optString("Account Number") }
@@ -2035,33 +2035,8 @@ private fun syncHurryUser(
         .orEmpty()
     val deviceId = Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID).orEmpty()
 
-    val isBanned = runCatching {
-        val banConnection = (URL("$HURRY_API_BASE/api/check-ban").openConnection() as HttpURLConnection).apply {
-            requestMethod = "POST"; connectTimeout = 8000; readTimeout = 8000; doOutput = true
-            setRequestProperty("Content-Type", "application/json")
-        }
-        try {
-            banConnection.outputStream.use {
-                it.write(JSONObject().put("accountId", accountId).put("deviceId", deviceId).toString().toByteArray(Charsets.UTF_8))
-            }
-            val banCode = banConnection.responseCode
-            val banStream = if (banCode in 200..299) banConnection.inputStream else banConnection.errorStream
-            val banJson = runCatching {
-                JSONObject(banStream?.bufferedReader()?.use { it.readText() }.orEmpty())
-            }.getOrDefault(JSONObject())
-            if (banJson.optBoolean("banned")) {
-                val reason = banJson.optString("reason").ifBlank { banJson.optJSONObject("banData")?.optString("description").orEmpty() }
-                throw IllegalStateException("Your account has been banned" + if (reason.isNotBlank()) ": $reason" else ".")
-            }
-            false
-        } finally {
-            banConnection.disconnect()
-        }
-    }.onFailure {
-        if (isBanError(it.message)) throw it
-        android.util.Log.w("ZyoraAuth", "Ban check unavailable; allowing Firebase login and continuing profile sync", it)
-    }.getOrDefault(false)
-    if (isBanned) throw IllegalStateException("This account or device is blocked from signing in.")
+    // Ban enforcement is folded into the authenticated Firebase login response;
+    // do not issue a second /api/check-ban HTTP request here.
 
     val profile = JSONObject()
         .put("id", uid).put("uid", uid).put("appLongId", uid)
@@ -2114,6 +2089,16 @@ private fun syncHurryUser(
         .putString("pendingProfileJson", profile.toString())
         .putBoolean("profileSyncPending", true)
         .apply()
+
+    // Existing profiles are already canonical in MongoDB. Keep their local
+    // session/profile snapshot and do not block login on a redundant profile PUT.
+    if (existingProfile.length() > 0) {
+        authPrefs.edit()
+            .remove("pendingProfileJson")
+            .putBoolean("profileSyncPending", false)
+            .apply()
+        return
+    }
 
     // Official identities are now durably upserted by /api/auth/firebase
     // after Firebase token verification. Avoid a duplicate client-side PUT
