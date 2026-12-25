@@ -1571,54 +1571,6 @@ private fun isBanError(message: String?): Boolean {
         text.contains("device has been banned", ignoreCase = true)
 }
 
-private fun checkPreLoginBan(context: android.content.Context): Boolean {
-    val deviceId = Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID).orEmpty()
-    val prefs = context.getSharedPreferences("hurry_auth", android.content.Context.MODE_PRIVATE)
-    val savedAccountId = prefs.getString("accountId", "").orEmpty()
-        .ifBlank { prefs.getString("registeredGoogleAccountId", "").orEmpty() }
-    if (deviceId.isBlank() && savedAccountId.isBlank()) {
-        warmUpAuthServer()
-        return false
-    }
-    return runCatching {
-        val banConnection = (URL("$HURRY_API_BASE/api/check-ban").openConnection() as HttpURLConnection).apply {
-            requestMethod = "POST"
-            connectTimeout = 6000
-            readTimeout = 6000
-            doOutput = true
-            setRequestProperty("Content-Type", "application/json")
-        }
-        banConnection.outputStream.use {
-            it.write(
-                JSONObject()
-                    .put("accountId", savedAccountId)
-                    .put("deviceId", deviceId)
-                    .toString()
-                    .toByteArray(Charsets.UTF_8)
-            )
-        }
-        val code = banConnection.responseCode
-        val stream = if (code in 200..299) banConnection.inputStream else banConnection.errorStream
-        val json = runCatching {
-            JSONObject(stream?.bufferedReader()?.use { it.readText() }.orEmpty())
-        }.getOrDefault(JSONObject())
-        json.optBoolean("banned", false)
-    }.getOrDefault(false)
-}
-
-private fun warmUpAuthServer() {
-    runCatching {
-        val connection = (URL("$AUTH_API_BASE/").openConnection() as HttpURLConnection).apply {
-            requestMethod = "HEAD"
-            connectTimeout = 4000
-            readTimeout = 4000
-        }
-        val code = connection.responseCode
-        val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-        stream?.use { it.readBytes() }
-    }
-}
-
 private fun findActivity(context: android.content.Context): Activity? {
     var current = context
     while (current is ContextWrapper) {
@@ -1907,33 +1859,7 @@ private fun lookupAccountEmail(accountId: String): String {
         ?: throw IllegalArgumentException("This Zyora account has no linked email. Contact Zyora Support.")
 }
 
-private fun fetchExistingUserProfile(uid: String): JSONObject {
-    if (uid.isBlank()) return JSONObject()
-    return runCatching {
-        val get = (URL("$HURRY_API_BASE/api/users?uid=${java.net.URLEncoder.encode(uid, "UTF-8")}&compact=true").openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"; connectTimeout = 10000; readTimeout = 10000
-            setRequestProperty("Accept", "application/json")
-        }
-        try {
-            val code = get.responseCode
-            val stream = if (code in 200..299) get.inputStream else get.errorStream
-            val response = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
-            if (code !in 200..299 || response.isBlank()) JSONObject()
-            else {
-                val root = JSONObject(response)
-                root.optJSONObject("user")
-                    ?: root.optJSONObject("data")
-                    ?: root.optJSONArray("users")?.optJSONObject(0)
-                    ?: root.optJSONArray("results")?.optJSONObject(0)
-                    ?: if (root.has("name") || root.has("displayName") || root.has("image") || root.has("photo")) root else JSONObject()
-            }
-        } finally {
-            get.disconnect()
-        }
-    }.getOrDefault(JSONObject())
-}
-
-private fun syncHurryUser(
+private private fun syncHurryUser(
     user: JSONObject,
     context: android.content.Context,
     preFetchedProfile: JSONObject? = null
