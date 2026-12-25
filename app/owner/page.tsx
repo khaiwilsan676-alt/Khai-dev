@@ -972,16 +972,13 @@ export default function StaffPanel() {
       // Retain every known Owner-panel user row; delete notifications never wipe the catalogue.
       if (payload?.deleted) return;
       try {
-        const params = new URLSearchParams();
-        if (uid) params.set('uid', uid);
-        if (accountId) params.set('accountId', accountId);
-        const response = await fetch(apiUrl('/api/owner/users?' + params.toString()), {
-          cache: 'no-store',
-          headers: { Accept: 'application/json', Authorization: `Bearer ${ownerSessionToken}` },
+        const data: any = await socket.timeout(10000).emitWithAck('owner_user_snapshot_request', {
+          ownerToken: ownerSessionToken,
+          uid,
+          accountId,
         });
-        if (!response.ok) return;
-        const data = await response.json();
-        const raw = data?.user || (Array.isArray(data?.users) ? data.users[0] : null);
+        if (!data?.ok) return;
+        const raw = data?.user || null;
         if (!raw) return;
         const incoming: any = {
           id: String(raw._id || raw.id || raw.uid || uid || accountId),
