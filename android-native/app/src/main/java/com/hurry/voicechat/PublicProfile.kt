@@ -460,17 +460,6 @@ fun PublicProfileScreen(
     var profileSectionRefreshTick by remember(targetPresenceIds) { mutableIntStateOf(0) }
     var familyRefreshTick by remember(targetPresenceIds) { mutableIntStateOf(0) }
     var followRefreshTick by remember(targetPresenceIds) { mutableIntStateOf(0) }
-    var periodicProfileRefreshTick by remember(targetPresenceIds) { mutableIntStateOf(0) }
-    LaunchedEffect(targetPresenceIds) {
-        if (targetPresenceIds.isEmpty()) return@LaunchedEffect
-        while (true) {
-            // Five-minute safety revalidation; live changes refresh immediately by Socket.IO.
-            kotlinx.coroutines.delay(300_000L)
-            periodicProfileRefreshTick++
-            familyRefreshTick++
-            followRefreshTick++
-        }
-    }
     val followPrefs = remember(context) { context.getSharedPreferences("hurry_auth", Context.MODE_PRIVATE) }
     val myFollowIdentity = followPrefs.getString("accountId", "").orEmpty().ifBlank { followPrefs.getString("uid", "").orEmpty() }
     val targetFollowIdentity = targetUser?.accountId?.takeIf { it.isNotBlank() } ?: targetUser?.uid?.takeIf { it.isNotBlank() } ?: targetUser?.id.orEmpty()
@@ -847,7 +836,7 @@ fun PublicProfileScreen(
         }
     }
 
-    LaunchedEffect(profileRequestTarget?.uid, profileRequestTarget?.id, profileRequestTarget?.accountId, profileCacheKey, periodicProfileRefreshTick) {
+    LaunchedEffect(profileRequestTarget?.uid, profileRequestTarget?.id, profileRequestTarget?.accountId, profileCacheKey) {
         // One combined server read supplies profile, canonical level, received gifts
         // and inventory. Family membership remains its own authorized endpoint.
         val (bundle, ownFamilySnapshot) = kotlinx.coroutines.coroutineScope {
