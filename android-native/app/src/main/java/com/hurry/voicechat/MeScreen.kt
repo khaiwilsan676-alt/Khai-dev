@@ -131,35 +131,6 @@ fun MeScreen(onOpen: (String) -> Unit = {}, onPublicProfile: (RoomProfileUser) -
     // Restore the last known social totals immediately, then reconcile from the
     // authoritative follow graph. Me previously initialized these counters to
     // zero but never populated them, so existing relationships appeared as 0.
-    LaunchedEffect(uid, savedAccount) {
-        if (uid.isBlank()) return@LaunchedEffect
-        val identities = listOf(savedAccount, prefs.getString("accountId", "").orEmpty(), uid)
-            .map { it.trim() }.filter { it.isNotBlank() }.distinct()
-        val cached = withContext(Dispatchers.IO) {
-            identities.firstNotNullOfOrNull { SocialFollowApi.cachedSnapshot(context, it) }
-        }
-        if (cached != null) {
-            fansCount = cached.followers.coerceAtLeast(0)
-            followingCount = cached.followingCount.coerceAtLeast(0)
-            friendsCount = cached.friends.coerceAtLeast(0)
-        }
-        // Query the signed-in account against itself: the endpoint returns that
-        // account's incoming, outgoing and mutual relationship totals.
-        var authoritative: SocialFollowSnapshot? = null
-        for (identity in identities) {
-            authoritative = SocialFollowApi.snapshot(context, identity, identity)
-            if (authoritative != null) break
-        }
-        authoritative?.let { snapshot ->
-            fansCount = snapshot.followers.coerceAtLeast(0)
-            followingCount = snapshot.followingCount.coerceAtLeast(0)
-            friendsCount = snapshot.friends.coerceAtLeast(0)
-            followCountsReady = true
-            withContext(Dispatchers.IO) {
-                identities.forEach { SocialFollowApi.cacheSnapshot(context, it, snapshot) }
-            }
-        }
-    }
     LaunchedEffect(visitorUserId) {
         if (visitorUserId.isBlank()) {
             visitorCount = 0
