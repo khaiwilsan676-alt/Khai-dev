@@ -66,56 +66,63 @@ fun BagPage(onBack: () -> Unit = {}) {
     var loading by remember { mutableStateOf(true) }
     var selectedEntry by remember { mutableStateOf<BagRewardItem?>(null) }
 
-    LaunchedEffect(userId) {
-        if (userId.isBlank()) { loading = false; return@LaunchedEffect }
-        var loaded = false
-        for (attempt in 0 until 3) {
-            val result = runCatching {
-                withContext(Dispatchers.IO) {
-                    val encoded = URLEncoder.encode(userId, "UTF-8")
-                    val connection = (URL("https://zyora-group-voice-chat.onrender.com/api/store/inventory/$encoded").openConnection() as HttpURLConnection).apply {
-                        connectTimeout = 12000
-                        readTimeout = 20000
-                        useCaches = false
-                        setRequestProperty("Cache-Control", "no-cache, no-store")
-                        setRequestProperty("Pragma", "no-cache")
-                    }
-                    try {
-                        if (connection.responseCode !in 200..299) error("Bag inventory unavailable")
-                        val json = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
-                        val array = json.optJSONArray("items") ?: org.json.JSONArray()
-                        buildList {
-                            for (i in 0 until array.length()) {
-                                val item = array.optJSONObject(i) ?: continue
-                                val tab = item.optString("tab")
-                                if (tab == "Avatar Frame" || tab == "Theme" || tab == "Entry") {
-                                    add(BagRewardItem(
-                                        item.optString("itemId"),
-                                        item.optString("name", "Reward"),
-                                        tab,
-                                        item.optString("image"),
-                                        item.optString("video"),
-                                        item.optString("duration"),
-                                        item.optLong("expiresAt", 0L)
-                                    ))
-                                }
-                            }
-                        }
-                    } finally { connection.disconnect() }
+    fun applyBagInventory(array: org.json.JSONArray) {
+        val now = System.currentTimeMillis()
+        rewards = buildList {
+            for (i in 0 until array.length()) {
+                val item = array.optJSONObject(i) ?: continue
+                val tab = item.optString("tab")
+                if ((tab == "Avatar Frame" || tab == "Theme" || tab == "Entry") &&
+                    item.optString("itemId").isNotBlank() &&
+                    (item.optLong("expiresAt") <= 0L || item.optLong("expiresAt") > now) &&
+                    item.optString("status", "active") != "pending") {
+                    add(BagRewardItem(item.optString("itemId"), item.optString("name", "Reward"),
+                        tab, item.optString("image"), item.optString("video"),
+                        item.optString("duration"), item.optLong("expiresAt", 0L)))
                 }
             }
-            if (result.isSuccess) {
-                rewards = result.getOrThrow()
-                loaded = true
-                break
-            }
-            if (attempt < 2) delay(1200L * (attempt + 1))
         }
         loading = false
-        if (!loaded) {
-            Toast.makeText(context, "Bag inventory could not load. Please try again.", Toast.LENGTH_SHORT).show()
+    }
+
+    LaunchedEffect(userId) {
+        if (userId.isBlank()) { loading = false; return@LaunchedEffect }
+        val cached = withContext(Dispatchers.IO) { readNativeStoreInventoryCache(context, userId) }
+        applyBagInventory(cached)
+    }
+
+    DisposableEffect(userId) {
+        if (userId.isBlank()) return@DisposableEffect onDispose { }
+        val socket = io.socket.client.IO.socket(SocketIOConfig.BASE_URL)
+        val applyInventory = io.socket.emitter.Emitter.Listener { args ->
+            val event = args.firstOrNull() as? JSONObject ?: return@Listener
+            val eventUserId = event.optString("userId")
+            if (eventUserId.isNotBlank() && eventUserId != userId) return@Listener
+            val items = event.optJSONArray("items") ?: return@Listener
+            val snapshot = org.json.JSONArray(items.toString())
+            scope.launch(Dispatchers.Main.immediate) { applyBagInventory(snapshot) }
+            scope.launch(Dispatchers.IO) { writeNativeStoreInventoryCache(context, userId, snapshot) }
+        }
+        val connect = io.socket.emitter.Emitter.Listener {
+            scope.launch {
+                val token = SocketIOConfig.getFirebaseIdToken() ?: return@launch
+                socket.emit("store_inventory_subscribe", JSONObject().put("userId", userId).put("token", token))
+            }
+        }
+        socket.on("store_inventory_snapshot", applyInventory)
+        socket.on("store_inventory_updated", applyInventory)
+        socket.on(io.socket.client.Socket.EVENT_CONNECT, connect)
+        socket.connect()
+        if (socket.connected()) connect.call()
+        onDispose {
+            socket.off("store_inventory_snapshot", applyInventory)
+            socket.off("store_inventory_updated", applyInventory)
+            socket.off(io.socket.client.Socket.EVENT_CONNECT, connect)
+            socket.disconnect()
+            socket.close()
         }
     }
+
 
     Column(Modifier.fillMaxSize().background(Color(0xFFF5F6FA))) {
         Row(
