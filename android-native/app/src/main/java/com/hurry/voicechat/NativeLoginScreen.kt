@@ -1810,13 +1810,13 @@ private suspend fun googleBackendSignIn(
         val firebaseCredential = GoogleAuthProvider.getCredential(googleCredential.idToken, null)
         val result = Tasks.await(
             FirebaseAuth.getInstance().signInWithCredential(firebaseCredential),
-            60,
+            20,
             java.util.concurrent.TimeUnit.SECONDS
         )
         val firebaseUser = result.user ?: throw IllegalStateException("Firebase did not return a Google account.")
         val firebaseToken = Tasks.await(
             firebaseUser.getIdToken(false),
-            60,
+            20,
             java.util.concurrent.TimeUnit.SECONDS
         ).token ?: throw IllegalStateException("Could not obtain Firebase sign-in token.")
         postAuthJson("/api/auth/firebase", JSONObject().put("idToken", firebaseToken))
@@ -1836,7 +1836,7 @@ private fun legacyGoogleBackendSignIn(context: android.content.Context, data: an
     val firebaseUser = result.user ?: throw IllegalStateException("Firebase did not return a Google account.")
     val firebaseToken = Tasks.await(
         firebaseUser.getIdToken(false),
-        60,
+        20,
         java.util.concurrent.TimeUnit.SECONDS
     ).token ?: throw IllegalStateException("Could not obtain Firebase sign-in token.")
     return postAuthJson(
@@ -1850,12 +1850,12 @@ private fun legacyGoogleBackendSignIn(context: android.content.Context, data: an
 private fun backendEmailAuth(context: android.content.Context, email: String, password: String, create: Boolean): JSONObject {
     val auth = FirebaseAuth.getInstance()
     val result = if (create) {
-        Tasks.await(auth.createUserWithEmailAndPassword(email, password), 60, java.util.concurrent.TimeUnit.SECONDS)
+        Tasks.await(auth.createUserWithEmailAndPassword(email, password), 20, java.util.concurrent.TimeUnit.SECONDS)
     } else {
-        Tasks.await(auth.signInWithEmailAndPassword(email, password), 60, java.util.concurrent.TimeUnit.SECONDS)
+        Tasks.await(auth.signInWithEmailAndPassword(email, password), 20, java.util.concurrent.TimeUnit.SECONDS)
     }
     val firebaseUser = result.user ?: throw IllegalStateException("Firebase did not return an account.")
-    val token = Tasks.await(firebaseUser.getIdToken(false), 60, java.util.concurrent.TimeUnit.SECONDS).token
+    val token = Tasks.await(firebaseUser.getIdToken(false), 20, java.util.concurrent.TimeUnit.SECONDS).token
         ?: throw IllegalStateException("Could not obtain Firebase sign-in token.")
     return postAuthJson(
         "/api/auth/firebase",
@@ -1870,9 +1870,9 @@ private fun postAuthJson(path: String, payload: JSONObject): JSONObject {
     // Firebase auth writes are idempotent (MongoDB upsert). Retry only transport
     // failures so a brief Render/Mongo pool stall or closed socket does not
     // strand Official accounts on the login screen or duplicate account records.
-    for (attempt in 0 until 3) {
+    for (attempt in 0 until 2) {
         val connection = (URL("$AUTH_API_BASE$path").openConnection() as HttpURLConnection).apply {
-            requestMethod = "POST"; connectTimeout = 20000; readTimeout = 45000; doOutput = true
+            requestMethod = "POST"; connectTimeout = 8000; readTimeout = 12000; doOutput = true
             setRequestProperty("Content-Type", "application/json; charset=utf-8")
             setRequestProperty("Connection", "close")
         }
@@ -1888,7 +1888,7 @@ private fun postAuthJson(path: String, payload: JSONObject): JSONObject {
             return json
         } catch (networkError: java.io.IOException) {
             lastNetworkError = networkError
-            if (attempt < 2) Thread.sleep(500L * (attempt + 1))
+            if (attempt < 1) Thread.sleep(250L)
         } finally {
             connection.disconnect()
         }
@@ -2081,8 +2081,8 @@ private fun syncHurryUser(
 
     val save = (URL("$HURRY_API_BASE/api/users").openConnection() as HttpURLConnection).apply {
         requestMethod = "PUT"
-        connectTimeout = if (isOfficialSupportAccount) 10000 else 20000
-        readTimeout = if (isOfficialSupportAccount) 12000 else 45000
+        connectTimeout = 10000
+        readTimeout = 15000
         doOutput = true
         setRequestProperty("Content-Type", "application/json")
         val firebaseIdToken = user.optString("idToken").trim()
