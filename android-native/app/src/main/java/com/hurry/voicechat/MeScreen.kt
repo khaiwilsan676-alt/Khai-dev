@@ -128,6 +128,33 @@ fun MeScreen(onOpen: (String) -> Unit = {}, onPublicProfile: (RoomProfileUser) -
     var followingCount by remember(uid) { mutableIntStateOf(0) }
     var followCountsReady by remember(uid) { mutableStateOf(false) }
     val visitorIdentityAliases = remember(visitorUserId, uid) { setOf(visitorUserId, uid, prefs.getString("id", "").orEmpty()).filter { it.isNotBlank() }.toSet() }
+    // Restore persisted totals immediately, then reconcile using the canonical
+    // MongoDB follow graph. Older accounts may have edges under either accountId or Firebase UID.
+    LaunchedEffect(uid, visitorUserId) {
+        val identities = listOf(visitorUserId, uid, prefs.getString("id", "").orEmpty())
+            .map { it.trim() }.filter { it.isNotBlank() }.distinct()
+        val cached = withContext(Dispatchers.IO) {
+            identities.mapNotNull { SocialFollowApi.cachedSnapshot(context, it) }
+        }
+        if (cached.isNotEmpty()) {
+            fansCount = cached.maxOf { it.followers }.coerceAtLeast(0)
+            followingCount = cached.maxOf { it.followingCount }.coerceAtLeast(0)
+        }
+        if (identities.isEmpty()) {
+            followCountsReady = true
+            return@LaunchedEffect
+        }
+        val snapshots = withContext(Dispatchers.IO) {
+            identities.mapNotNull { identity ->
+                SocialFollowApi.snapshot(context, identity, identity)
+            }
+        }
+        if (snapshots.isNotEmpty()) {
+            fansCount = snapshots.maxOf { it.followers }.coerceAtLeast(0)
+            followingCount = snapshots.maxOf { it.followingCount }.coerceAtLeast(0)
+        }
+        followCountsReady = true
+    }
     // Restore the last known social totals immediately, then reconcile from the
     // authoritative follow graph. Me previously initialized these counters to
     // zero but never populated them, so existing relationships appeared as 0.
@@ -150,8 +177,10 @@ fun MeScreen(onOpen: (String) -> Unit = {}, onPublicProfile: (RoomProfileUser) -
     val displayPhoto = photo
     // Use the same dedicated MongoDB Level endpoint as the Level page. Local
     // prefs are only a loading fallback and must not override a successful server snapshot.
+    // A legacy local level=1 is a known placeholder, not proof of earned EXP.
+    // Do not display it while MongoDB is loading; confirmed server Lv.0 wins.
     val displayedLevel = (authoritativeLevel.takeIf { it >= 0 }
-        ?: maxOf(zyoraPublicLevel(cachedProfile), prefs.getInt("level", 0))).coerceIn(0, 100)
+        ?: maxOf(zyoraPublicLevel(cachedProfile), prefs.getInt("level", 0).takeIf { it > 1 } ?: 0)).coerceIn(0, 100)
     LaunchedEffect(uid, levelAccountId) {
         if (uid.isBlank() && levelAccountId.isBlank()) return@LaunchedEffect
         val target = TargetUser(
