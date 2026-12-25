@@ -268,6 +268,7 @@ internal object ProfilePersistence {
             if (accountId.isNotBlank()) add("accountId=" + URLEncoder.encode(accountId, "UTF-8"))
             add("search=" + URLEncoder.encode(accountId.ifBlank { uid }, "UTF-8"))
             add("publicProfileBundle=true")
+            if (forceRefresh) add("cacheBust=1")
         }.joinToString("&")
         val root = ZyoraDataCache.getJson(
             context = appContext(),
