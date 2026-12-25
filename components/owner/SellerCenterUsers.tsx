@@ -9,7 +9,7 @@ import {
   Search,
   X,
 } from 'lucide-react';
-import { apiUrl } from '@/src/lib/api';
+import socket from '@/src/lib/socket';
 import { loadMasterWalletHistory } from '@/components/owner/ownerShared';
 
 type SellerUser = {
@@ -76,6 +76,27 @@ async function readApiResponse(response: Response) {
   return data;
 }
 
+async function ownerSocketRequest(ownerSessionToken: string, event: string, payload: Record<string, unknown> = {}) {
+  if (!socket.connected) {
+    await new Promise<void>((resolve, reject) => {
+      const onConnect = () => { cleanup(); resolve(); };
+      const onError = (error: Error) => { cleanup(); reject(error); };
+      const cleanup = () => {
+        socket.off('connect', onConnect);
+        socket.off('connect_error', onError);
+      };
+      socket.once('connect', onConnect);
+      socket.once('connect_error', onError);
+      socket.connect();
+    });
+  }
+  const subscription: any = await socket.timeout(10000).emitWithAck('owner_panel_subscribe', { ownerToken: ownerSessionToken });
+  if (!subscription?.ok) throw new Error(subscription?.error || 'Owner session expired.');
+  const result: any = await socket.timeout(15000).emitWithAck(event, { ownerToken: ownerSessionToken, ...payload });
+  if (!result?.ok) throw new Error(result?.error || 'Socket request failed.');
+  return result;
+}
+
 function formatTransactionTime(value: unknown): string {
   const num = Number(value);
   const date = Number.isFinite(num) && num > 0 ? new Date(num) : new Date(String(value || ''));
@@ -120,11 +141,7 @@ export default function SellerCenterUsers({ ownerSessionToken, onOpenUser }: Sel
       setLoading(true);
       setMessage('');
       try {
-        const response = await fetch(apiUrl('/api/owner/seller-center'), {
-          cache: 'no-store',
-          headers: { Accept: 'application/json', Authorization: `Bearer ${ownerSessionToken}` },
-        });
-        const data = await readApiResponse(response);
+        const data = await ownerSocketRequest(ownerSessionToken, 'owner_seller_center_users_request', { activeOnly: true });
         const rows = Array.isArray(data?.users) ? data.users : [];
         if (!mounted) return;
         setUsers(
@@ -180,11 +197,7 @@ export default function SellerCenterUsers({ ownerSessionToken, onOpenUser }: Sel
       setLoading(true);
       setMessage('');
       try {
-        const response = await fetch(apiUrl(`/api/users?q=${encodeURIComponent(term)}`), {
-          cache: 'no-store',
-          headers: { Accept: 'application/json' },
-        });
-        const data = await readApiResponse(response);
+        const data = await ownerSocketRequest(ownerSessionToken, 'owner_seller_center_users_request', { query: term, activeOnly: false });
         const rows = Array.isArray(data?.users) ? data.users : data?.user ? [data.user] : [];
         if (!mounted) return;
         setUsers(
@@ -236,12 +249,9 @@ export default function SellerCenterUsers({ ownerSessionToken, onOpenUser }: Sel
     setUpdating(user.id);
     setMessage('');
     try {
-      const response = await fetch(apiUrl('/api/owner/seller-center'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: `Bearer ${ownerSessionToken}` },
-        body: JSON.stringify({ uid: user.uid, accountId: user.accountId, active: next }),
+      await ownerSocketRequest(ownerSessionToken, 'owner_seller_center_toggle', {
+        uid: user.uid, accountId: user.accountId, active: next,
       });
-      await readApiResponse(response);
       setUsers((current) =>
         next
           ? current.map((item) => (item.id === user.id ? { ...item, active: true } : item))
@@ -265,18 +275,9 @@ export default function SellerCenterUsers({ ownerSessionToken, onOpenUser }: Sel
     setDashboardError('');
 
     try {
-      const response = await fetch(
-        apiUrl(`/api/seller/wallet/${encodeURIComponent(user.uid || user.accountId)}`),
-        {
-          cache: 'no-store',
-          headers: {
-            Accept: 'application/json',
-            'Cache-Control': 'no-cache',
-            Authorization: `Bearer ${ownerSessionToken}`,
-          },
-        }
-      );
-      const wallet = await readApiResponse(response);
+      const wallet = await ownerSocketRequest(ownerSessionToken, 'owner_seller_wallet_snapshot_request', {
+        userId: user.uid || user.accountId,
+      });
       const sellerWalletBalance = Math.max(
         0,
         Number(wallet?.balance ?? wallet?.sellerBalance ?? wallet?.coins ?? 0)
