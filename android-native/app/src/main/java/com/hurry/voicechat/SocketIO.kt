@@ -3,6 +3,9 @@ package com.hurry.voicechat
 import com.google.firebase.auth.FirebaseAuth
 import io.socket.client.IO
 import io.socket.client.Socket
+import io.socket.client.Ack
+import org.json.JSONObject
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -28,6 +31,22 @@ object SocketIOConfig {
                     }
             }
         }.getOrNull()?.takeIf { it.isNotBlank() }
+    }
+
+    suspend fun requestGameWallet(socket: Socket?, event: String, payload: JSONObject): JSONObject {
+        val active = socket ?: error("Game connection unavailable")
+        return withTimeout(15000L) {
+            suspendCancellableCoroutine { continuation ->
+                val ack = Ack { args ->
+                    if (!continuation.isActive) return@Ack
+                    val result = args.firstOrNull() as? JSONObject
+                    if (result == null) continuation.resumeWithException(IllegalStateException("Invalid game wallet response"))
+                    else if (!result.optBoolean("success")) continuation.resumeWithException(IllegalStateException(result.optString("error", "Game wallet request failed")))
+                    else continuation.resume(result)
+                }
+                active.emit(event, payload, ack)
+            }
+        }
     }
 
     suspend fun createAuthenticatedGameSocket(): Socket? {
