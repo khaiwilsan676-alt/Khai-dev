@@ -50,7 +50,7 @@ object SocialFollowApi {
     suspend fun snapshot(context:Context, userId:String, targetId:String):SocialFollowSnapshot?=withContext(Dispatchers.IO){
         if(userId.isBlank()||targetId.isBlank())return@withContext null
         runCatching {
-            val root=request("/api/follows?targetUid=${enc(targetId)}&followerId=${enc(userId)}&stateOnly=true")
+            val root=SocketIOConfig.requestAuthenticatedCommand("follow_snapshot_request", JSONObject().put("targetUid", targetId).put("followerId", userId))
             val snap=SocialFollowSnapshot(root.optInt("followers"),root.optInt("followingCount"),root.optInt("friends"),root.optBoolean("isFollowing",root.optBoolean("following")))
             saveSnapshot(context,targetId,snap)
             snap
@@ -68,21 +68,9 @@ object SocialFollowApi {
                 .put("followerId", userId)
                 .put("targetUid", targetId)
                 .put("action", if (follow) "follow" else "unfollow")
-            val root = try {
-                request("/api/follows", "POST", body)
-            } catch (firstError: Exception) {
-                // POST is idempotent. Retry once after a transient connection
-                // failure; if both attempts fail, accept reconciliation only
-                // when the server confirms the exact requested relationship.
-                try {
-                    request("/api/follows", "POST", body)
-                } catch (retryError: Exception) {
-                    val reconciled = request("/api/follows?targetUid=${enc(targetId)}&followerId=${enc(userId)}")
-                    val actual = reconciled.optBoolean("isFollowing", reconciled.optBoolean("following", false))
-                    if (!reconciled.optBoolean("success", false) || actual != follow) throw retryError
-                    reconciled
-                }
-            }
+            // Follow/Unfollow is a direct authenticated Socket.IO command.
+            // No HTTP mutation, retry GET, polling, or screen refresh.
+            val root = SocketIOConfig.requestAuthenticatedCommand("follow_mutate", body)
             if (!root.optBoolean("success", false)) error("Follow update was not accepted")
             val confirmed = root.optBoolean("isFollowing", root.optBoolean("following", follow))
             if (confirmed != follow) error("Server did not confirm the requested follow state")
@@ -103,7 +91,7 @@ object SocialFollowApi {
                 isFollowing = previousViewer?.isFollowing ?: false
             ))
             // Apply the committed relationship to all affected local lists now.
-            // Socket events update other devices; the HTTP response updates this one.
+            // The Socket.IO acknowledgement updates this device; follow_updated fans out to peers.
             applyFollowEvent(context, userId, "following", root)
             applyFollowEvent(context, targetId, "fans", root)
             applyFollowEvent(context, userId, "friends", root)
@@ -212,9 +200,9 @@ object SocialFollowApi {
             var pageCount = 0
             while (hasMore && pageCount < 100) {
                 val root = if (type.equals("fans", ignoreCase = true)) {
-                    request("/api/follows?targetUid=${enc(userId)}&limit=100&offset=$offset")
+                    SocketIOConfig.requestAuthenticatedCommand("follow_list_request", JSONObject().put("targetUid", userId).put("limit", 100).put("offset", offset))
                 } else {
-                    var response = request("/api/follows?targetUid=${enc(userId)}&type=${enc(type)}&limit=100&offset=$offset")
+                    var response = SocketIOConfig.requestAuthenticatedCommand("follow_list_request", JSONObject().put("targetUid", userId).put("type", type).put("limit", 100).put("offset", offset))
                     // Some older installs stored the Firebase UID as the follow-edge
                     // identity while the signed-in profile now prefers accountId.
                     // Retry the same Mongo-backed list with the UID only when the
@@ -224,7 +212,7 @@ object SocialFollowApi {
                         val prefs = context.getSharedPreferences("hurry_auth", Context.MODE_PRIVATE)
                         val uid = prefs.getString("uid", "").orEmpty().trim()
                         if (uid.isNotBlank() && uid != userId) {
-                            val uidResponse = request("/api/follows?targetUid=${enc(uid)}&type=${enc(type)}&limit=100&offset=$offset")
+                            val uidResponse = SocketIOConfig.requestAuthenticatedCommand("follow_list_request", JSONObject().put("targetUid", uid).put("type", type).put("limit", 100).put("offset", offset))
                             if ((uidResponse.optJSONArray("rows")?.length() ?: 0) > 0) response = uidResponse
                         }
                     }
