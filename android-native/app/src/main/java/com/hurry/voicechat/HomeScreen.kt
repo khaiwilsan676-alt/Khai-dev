@@ -224,6 +224,13 @@ private object NativeLeaderboardAvatarCache {
                 .apply()
         }
     }
+
+    fun saveRefreshTime(context: Context) {
+        runCatching {
+            context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .edit().putLong("last_refresh_at", lastRefreshAt).apply()
+        }
+    }
 }
 
 // Prevent repeated Daily Check-in GETs when Home is recreated during tab navigation.
@@ -824,6 +831,7 @@ fun HomeScreen(
             }
             if (successfulCategories > 0 && completeDailyAvatarSet) {
                 cache.lastRefreshAt = System.currentTimeMillis()
+                cache.saveRefreshTime(context)
             }
             leaderboardAvatarsReady = completeDailyAvatarSet
         } finally {
