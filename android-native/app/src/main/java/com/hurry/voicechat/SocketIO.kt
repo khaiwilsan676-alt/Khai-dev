@@ -1,7 +1,6 @@
 package com.hurry.voicechat
 
 import com.google.firebase.auth.FirebaseAuth
-import io.socket.client.Ack
 import io.socket.client.IO
 import io.socket.client.Socket
 import org.json.JSONObject
@@ -49,6 +48,11 @@ object SocketIOConfig {
         }
     }
 
+    /**
+     * Request a one-shot authenticated live snapshot over Socket.IO. This is for
+     * read-only application snapshots that the server exposes as acknowledged
+     * events; it deliberately does not create an HTTP fallback or polling loop.
+     */
     suspend fun requestAuthenticatedSnapshot(event: String, payload: JSONObject): JSONObject {
         val token = getFirebaseIdToken() ?: error("Please sign in again.")
         val socket = IO.socket(BASE_URL, IO.Options().apply {
@@ -68,7 +72,9 @@ object SocketIOConfig {
                                 continuation.resumeWithException(
                                     IllegalStateException(response?.optString("error")?.ifBlank { null } ?: "Snapshot request failed")
                                 )
-                            } else continuation.resume(response)
+                            } else {
+                                continuation.resume(response)
+                            }
                         })
                     }
                     socket.once(Socket.EVENT_CONNECT, connectListener)
