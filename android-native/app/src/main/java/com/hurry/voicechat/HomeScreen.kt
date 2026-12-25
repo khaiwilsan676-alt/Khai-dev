@@ -742,32 +742,44 @@ fun HomeScreen(
                                 }
                             } ?: return@runCatching null
                             val rows = response.optJSONArray("leaderboard") ?: org.json.JSONArray()
+                            // Do not treat an empty/failed response as a deletion: retain the
+                            // last confirmed Home snapshot across refreshes and app restarts.
+                            if (rows.length() == 0) return@runCatching null
                             val rankedAvatars = (0 until 3).map { index ->
-                                    val row = rows.optJSONObject(index)
-                                    val image = row?.let { item ->
-                                        sequenceOf("image", "dp", "photoURL", "photoUrl", "avatar", "avatarUrl", "profileImage", "picture")
-                                            .map { key -> item.optString(key, "").trim() }
-                                            .firstOrNull { value ->
-                                                value.isNotBlank() && value != "null" && value != "undefined" &&
-                                                    !value.equals("/default-avatar.png", true) &&
-                                                    !value.equals("default-avatar.png", true)
-                                            }.orEmpty()
-                                    }.orEmpty()
-                                    when {
-                                        image.isBlank() -> ""
-                                        image.startsWith("data:image/", true) -> image
-                                        image.startsWith("http://", true) || image.startsWith("https://", true) ->
-                                            image.replace(Regex("^https?://(?:zyora-group-voice-chat|zyora-server(?:-[a-z0-9]+)?)\\.onrender\\.com", RegexOption.IGNORE_CASE), "https://zyora-group-voice-chat.onrender.com")
-                                        image.startsWith("/") || listOf("api/", "uploads/", "storage/", "profile-images/", "images/").any { image.startsWith(it, true) } ->
-                                            "https://zyora-group-voice-chat.onrender.com/" + image.trimStart('/')
-                                        else -> RAW + image.trimStart('/')
-                                    }
+                                val row = rows.optJSONObject(index)
+                                val image = row?.let { item ->
+                                    sequenceOf("image", "dp", "photoURL", "photoUrl", "avatar", "avatarUrl", "profileImage", "picture")
+                                        .map { key -> item.optString(key, "").trim() }
+                                        .firstOrNull { value ->
+                                            value.isNotBlank() && value != "null" && value != "undefined" &&
+                                                !value.equals("/default-avatar.png", true) &&
+                                                !value.equals("default-avatar.png", true)
+                                        }.orEmpty()
+                                }.orEmpty()
+                                when {
+                                    image.isBlank() -> ""
+                                    image.startsWith("data:image/", true) -> image
+                                    image.startsWith("http://", true) || image.startsWith("https://", true) ->
+                                        image.replace(Regex("^https?://(?:zyora-group-voice-chat|zyora-server(?:-[a-z0-9]+)?)\\.onrender\\.com", RegexOption.IGNORE_CASE), "https://zyora-group-voice-chat.onrender.com")
+                                    image.startsWith("/") || listOf("api/", "uploads/", "storage/", "profile-images/", "images/").any { image.startsWith(it, true) } ->
+                                        "https://zyora-group-voice-chat.onrender.com/" + image.trimStart('/')
+                                    else -> RAW + image.trimStart('/')
                                 }
+                            }
+                            // Only patch changed/confirmed positions. Missing rank slots in a
+                            // short valid response are removals; an empty response above is not.
+                            val oldOrder = cache.avatars[category].orEmpty()
+                            val newOrder = (0 until 3).map { index ->
+                                if (index < rows.length()) rankedAvatars[index].ifBlank { oldOrder.getOrNull(index).orEmpty() }
+                                else ""
+                            }
                             // Rank 1 stays centred; rank 2 left; rank 3 right.
-                            listOf(rankedAvatars[1], rankedAvatars[0], rankedAvatars[2])
+                            listOf(newOrder[1], newOrder[0], newOrder[2])
                         }.getOrNull()
                         if (avatars != null) {
                             withContext(Dispatchers.Main) {
+                                // Update this category snapshot only; never clear other cards
+                                // because one category's request failed or returned no data.
                                 cache.avatars[category] = avatars
                                 successfulCategories++
                             }
