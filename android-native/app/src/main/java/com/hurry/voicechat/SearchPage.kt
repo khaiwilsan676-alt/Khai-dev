@@ -40,9 +40,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URL
-import java.net.URLEncoder
 
 private data class SearchUserNative(val id:String,val accountId:String,val name:String,val country:String,val image:String,val bio:String,val gender:String="",val isRoom:Boolean=false,val locked:Boolean=false,val coverPhoto:String="")
 
@@ -111,27 +108,18 @@ fun SearchPage(onBack:()->Unit={},onOpenProfile:(RoomProfileUser)->Unit={},onOpe
         if (requestToken == requestId) { searching=true; hasSearched=true }
         val fetched=withContext(Dispatchers.IO) {
             runCatching {
-                val encoded=URLEncoder.encode(q,"UTF-8")
-                val endpoint = if (tab == "Room") "https://zyora-group-voice-chat.onrender.com/api/rooms?search=$encoded&limit=50" else "https://zyora-group-voice-chat.onrender.com/api/users?search=$encoded&searchMode=exact"
-                val conn=ZyoraHttpGateway.openConnection(endpoint)
-                conn.connectTimeout=6000; conn.readTimeout=6500
-                conn.setRequestProperty("Accept", "application/json")
-                conn.setRequestProperty("Cache-Control", "no-cache")
-                try {
-                    val status=conn.responseCode
-                    if (status == HttpURLConnection.HTTP_NOT_FOUND) return@runCatching emptyList<SearchUserNative>()
-                    val stream=if(status in 200..299) conn.inputStream else conn.errorStream
-                    val body=stream?.bufferedReader()?.use{it.readText()}.orEmpty()
-                    if(status !in 200..299) throw java.io.IOException("User search failed: HTTP $status")
-                    val root=body.trim()
-                    val arr=if(root.startsWith("[")) JSONArray(root) else {
-                        val o=JSONObject(root)
-                        val data=o.optJSONObject("data")
-                        if (tab == "Room") o.optJSONArray("rooms") ?: o.optJSONArray("results") ?: JSONArray()
-                        else o.optJSONArray("users") ?: o.optJSONArray("results") ?: data?.optJSONArray("users") ?: JSONArray().apply {
-                            (o.optJSONObject("user") ?: data?.optJSONObject("user"))?.let{put(it)}
-                        }
-                    }
+                val response = if (tab == "Room") {
+                    SocketIOConfig.requestDefaultSocket("search_rooms", JSONObject().put("query", q).put("limit", 50))
+                } else {
+                    SocketIOConfig.requestDefaultSocket("search_users", JSONObject().put("query", q))
+                }
+                if (!response.optBoolean("ok", true) || response.has("error")) {
+                    throw java.io.IOException(response.optString("error", "Search unavailable"))
+                }
+                // Search results come from the existing Redis-backed Socket.IO snapshots.
+                // Room IDs are filtered locally from the shared room catalogue.
+                val arr = if (tab == "Room") response.optJSONArray("rooms") ?: JSONArray()
+                    else response.optJSONArray("users") ?: JSONArray()
                     val list= mutableListOf<SearchUserNative>(); val seen=mutableSetOf<String>()
                     for(i in 0 until arr.length()) {
                         val u=arr.optJSONObject(i) ?: continue
@@ -184,7 +172,6 @@ fun SearchPage(onBack:()->Unit={},onOpenProfile:(RoomProfileUser)->Unit={},onOpe
                                 .firstOrNull { it.isNotBlank() && it != "null" && it != "undefined" }.orEmpty()))
                     }
                     list
-                } finally { conn.disconnect() }
             }.getOrNull()
         }
         if (requestToken == requestId) {

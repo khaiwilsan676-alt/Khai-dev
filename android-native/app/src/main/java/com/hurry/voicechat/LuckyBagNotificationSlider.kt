@@ -387,18 +387,15 @@ fun LuckyBagOpenConfirmCards(
             luckyBagClaimsLoading = true
             val result = withContext(Dispatchers.IO) {
                 runCatching {
-                    val connection = (java.net.URL("https://zyora-group-voice-chat.onrender.com/api/lucky-bag/$luckyBagId").openConnection() as java.net.HttpURLConnection).apply {
-                        connectTimeout = 5000; readTimeout = 6000
-                        setRequestProperty("Cache-Control", "no-cache, no-store")
+                    val response = SocketIOConfig.requestDefaultSocket(
+                        "lucky_bag_details_request",
+                        JSONObject().put("bagId", luckyBagId)
+                    )
+                    if (!response.optBoolean("ok") || response.has("error")) {
+                        error(response.optString("error", "Lucky Bag details unavailable"))
                     }
-                    try {
-                        val status = connection.responseCode
-                        val stream = if (status in 200..299) connection.inputStream else connection.errorStream
-                        val json = JSONObject(stream.bufferedReader().use { it.readText() })
-                        if (status !in 200..299) error("Lucky Bag details unavailable")
-                        val array = json.optJSONArray("claims") ?: org.json.JSONArray()
-                        (0 until array.length()).mapNotNull { array.optJSONObject(it) }
-                    } finally { connection.disconnect() }
+                    val array = response.optJSONArray("claims") ?: org.json.JSONArray()
+                    (0 until array.length()).mapNotNull { array.optJSONObject(it) }
                 }
             }
             result.onSuccess { luckyBagClaims = it }

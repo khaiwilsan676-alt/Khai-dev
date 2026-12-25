@@ -221,40 +221,19 @@ internal object ProfilePersistence {
             key = "level-profile:$query",
             maxAgeMs = 15_000L
         ) {
-            var lastError: Throwable? = null
             repeat(2) { attempt ->
                 val result = runCatching {
-                    val connection = (URL("$API/api/level/profile?$query").openConnection() as HttpURLConnection).apply {
-                        requestMethod = "GET"
-                        connectTimeout = 10000
-                        readTimeout = 20000
-                        setRequestProperty("Accept", "application/json")
-                        setRequestProperty("Cache-Control", "no-store, no-cache")
-                        setRequestProperty("Pragma", "no-cache")
-                    }
-                    try {
-                        val status = connection.responseCode
-                        val stream = if (status in 200..299) connection.inputStream else connection.errorStream
-                        val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
-                        if (status in 200..299 && body.isNotBlank()) {
-                            val user = JSONObject(body).optJSONObject("user")
-                                ?: throw IllegalStateException("Level API returned an empty user snapshot")
-                            JSONObject().put("user", user)
-                        } else {
-                            val message = runCatching { JSONObject(body).optString("error") }.getOrNull()
-                                ?.takeIf { it.isNotBlank() } ?: "Level API failed (HTTP $status)"
-                            if (status == 408 || status == 429 || status >= 500) throw java.io.IOException(message)
-                            null
-                        }
-                    } finally {
-                        connection.disconnect()
-                    }
+                    val response = SocketIOConfig.requestDefaultSocket(
+                        "public_profile_bundle_request",
+                        JSONObject().put("uid", uid).put("accountId", accountId)
+                            .put("search", accountId.ifBlank { uid })
+                    )
+                    if (!response.optBoolean("ok") || response.has("error")) null
+                    else response.optJSONObject("bundle")?.optJSONObject("user")?.let { JSONObject().put("user", it) }
                 }
                 if (result.isSuccess) return@getJson result.getOrNull()
-                lastError = result.exceptionOrNull()
                 if (attempt == 0) kotlinx.coroutines.delay(650L)
             }
-            android.util.Log.w("ZyoraLevel", "Level profile API failed after retry", lastError)
             null
         }
         json?.optJSONObject("user")
@@ -275,33 +254,18 @@ internal object ProfilePersistence {
             .firstOrNull { !it.isNullOrBlank() && it != "—" }.orEmpty().trim()
         if (uid.isBlank() && accountId.isBlank()) return@withContext null
         val identityKey = listOf(uid, accountId).filter { it.isNotBlank() }.distinct().sorted().joinToString("|")
-        val query = buildList {
-            if (uid.isNotBlank()) add("uid=" + URLEncoder.encode(uid, "UTF-8"))
-            if (accountId.isNotBlank()) add("accountId=" + URLEncoder.encode(accountId, "UTF-8"))
-            add("search=" + URLEncoder.encode(accountId.ifBlank { uid }, "UTF-8"))
-            add("publicProfileBundle=true")
-            if (forceRefresh) add("cacheBust=1")
-        }.joinToString("&")
         val root = ZyoraDataCache.getJson(
             context = appContext(),
             key = "public-user-profile:bundle:$identityKey",
             maxAgeMs = if (forceRefresh) 0L else 300_000L
         ) {
-            val connection = (ZyoraHttpGateway.openConnection(URL("$API/api/users?$query")) as HttpURLConnection).apply {
-                requestMethod = "GET"
-                connectTimeout = 12000
-                readTimeout = 20000
-                setRequestProperty("Accept", "application/json")
-                if (forceRefresh) setRequestProperty("Cache-Control", "no-cache")
-            }
-            try {
-                val status = connection.responseCode
-                val stream = if (status in 200..299) connection.inputStream else connection.errorStream
-                val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
-                if (status !in 200..299 || body.isBlank()) null else JSONObject(body)
-            } finally {
-                connection.disconnect()
-            }
+            val response = SocketIOConfig.requestDefaultSocket(
+                "public_profile_bundle_request",
+                JSONObject().put("uid", uid).put("accountId", accountId)
+                    .put("search", accountId.ifBlank { uid }).put("forceRefresh", forceRefresh)
+            )
+            if (!response.optBoolean("ok") || response.has("error")) null
+            else response.optJSONObject("bundle")
         }
         root?.takeIf { it.optBoolean("success") && it.optJSONObject("user") != null }
     }
@@ -316,30 +280,18 @@ internal object ProfilePersistence {
             .firstOrNull { !it.isNullOrBlank() && it != "—" }.orEmpty().trim()
         if (uid.isBlank() && accountId.isBlank()) return@withContext null
         val identityKey = listOf(uid, accountId).filter { it.isNotBlank() }.distinct().sorted().joinToString("|")
-        val query = buildList {
-            if (uid.isNotBlank()) add("uid=" + URLEncoder.encode(uid, "UTF-8"))
-            if (accountId.isNotBlank()) add("accountId=" + URLEncoder.encode(accountId, "UTF-8"))
-            add("search=" + URLEncoder.encode(accountId.ifBlank { uid }, "UTF-8"))
-        }.joinToString("&")
         val root = ZyoraDataCache.getJson(
             context = appContext(),
             key = "public-user-profile:$identityKey",
             maxAgeMs = 60_000L
         ) {
-            val connection = (URL("$API/api/users?$query").openConnection() as HttpURLConnection).apply {
-                requestMethod = "GET"
-                connectTimeout = 12000
-                readTimeout = 12000
-                setRequestProperty("Accept", "application/json")
-            }
-            try {
-                val status = connection.responseCode
-                val stream = if (status in 200..299) connection.inputStream else connection.errorStream
-                val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
-                if (status !in 200..299 || body.isBlank()) null else JSONObject(body)
-            } finally {
-                connection.disconnect()
-            }
+            val response = SocketIOConfig.requestDefaultSocket(
+                "public_profile_bundle_request",
+                JSONObject().put("uid", uid).put("accountId", accountId)
+                    .put("search", accountId.ifBlank { uid })
+            )
+            if (!response.optBoolean("ok") || response.has("error")) null
+            else response.optJSONObject("bundle")
         }
         root?.optJSONObject("user") ?: root?.optJSONArray("users")?.optJSONObject(0)
     }
