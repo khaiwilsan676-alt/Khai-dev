@@ -109,7 +109,7 @@ fun SearchPage(onBack:()->Unit={},onOpenProfile:(RoomProfileUser)->Unit={},onOpe
         val fetched=withContext(Dispatchers.IO) {
             runCatching {
                 val response = if (tab == "Room") {
-                    SocketIOConfig.requestDefaultSocket("room_catalogue_snapshot_request", JSONObject())
+                    SocketIOConfig.requestDefaultSocket("search_rooms", JSONObject().put("query", q).put("limit", 50))
                 } else {
                     SocketIOConfig.requestDefaultSocket("search_users", JSONObject().put("query", q))
                 }
