@@ -262,26 +262,6 @@ fun MedalScreen(onBack: () -> Unit) {
         latest.onSuccess { serverMedalInventory = it }
         medalInventoryLoading = false
     }
-    // Inventory changes arrive through the server's targeted Socket.IO event.
-    DisposableEffect(medalUserId) {
-        if (medalUserId.isBlank()) return@DisposableEffect onDispose { }
-        val socket = IO.socket("https://zyora-group-voice-chat.onrender.com")
-        val listener = Emitter.Listener { args ->
-            val payload = args.firstOrNull() as? JSONObject ?: return@Listener
-            val eventUserId = payload.optString("userId").trim()
-            if (eventUserId != medalUserId) return@Listener
-            // The event is an invalidation only; keep the visible snapshot until
-            // the Medal screen is reopened rather than issuing a polling GET.
-        }
-        socket.on("store_inventory_updated", listener)
-        socket.on("connect") { socket.emit("watch_store_inventory", JSONObject().put("userId", medalUserId)) }
-        socket.connect()
-        onDispose {
-            socket.off("store_inventory_updated", listener)
-            socket.disconnect()
-            socket.close()
-        }
-    }
     var activeTab by remember { mutableStateOf("event") }
     var selectedMedal by remember { mutableStateOf<MedalItem?>(null) }
     var activeTier by remember { mutableIntStateOf(0) }
