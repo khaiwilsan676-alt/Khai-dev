@@ -1459,7 +1459,7 @@ fun NativeAvatarFrameOverlay(
 }
 
 @Composable
-fun NativeOwnedFrameShowcase(userId: String, onDataLoaded: ((Boolean) -> Unit)? = null, inventorySnapshot: JSONArray? = null) {
+fun NativeOwnedFrameShowcase(userId: String, onDataLoaded: ((Boolean) -> Unit)? = null, inventorySnapshot: JSONArray? = null, useProvidedSnapshot: Boolean = false) {
     val appContext = LocalContext.current.applicationContext
     var frames by remember(userId) {
         mutableStateOf(readNativeStoreInventoryCache(appContext, userId).let { cached ->
@@ -1468,13 +1468,13 @@ fun NativeOwnedFrameShowcase(userId: String, onDataLoaded: ((Boolean) -> Unit)? 
         })
     }
     val refreshVersion = nativeAvatarFrameRefreshVersions[userId] ?: 0L
-    LaunchedEffect(userId, refreshVersion, inventorySnapshot) {
-        if (userId.isNotBlank() && inventorySnapshot != null) {
+    LaunchedEffect(userId, refreshVersion, inventorySnapshot, useProvidedSnapshot) {
+        if (userId.isNotBlank() && useProvidedSnapshot && inventorySnapshot != null) {
             withContext(Dispatchers.IO) { writeNativeStoreInventoryCache(appContext, userId, inventorySnapshot) }
             frames = (0 until inventorySnapshot.length()).mapNotNull { inventorySnapshot.optJSONObject(it) }
                 .filter { it.optString("tab") == "Avatar Frame" && it.optLong("expiresAt") > System.currentTimeMillis() }
             onDataLoaded?.invoke(frames.isNotEmpty())
-        } else if (userId.isNotBlank()) withContext(Dispatchers.IO) {
+        } else if (userId.isNotBlank() && !useProvidedSnapshot) withContext(Dispatchers.IO) {
             runCatching {
                 val items = loadNativeStoreInventorySnapshot(appContext, userId) ?: error("Inventory unavailable")
                 (0 until items.length()).map { items.getJSONObject(it) }
@@ -1568,7 +1568,7 @@ fun NativeOwnedMedalShowcase(userId: String, onDataLoaded: ((Boolean) -> Unit)? 
             medals = (0 until inventorySnapshot.length()).mapNotNull { inventorySnapshot.optJSONObject(it) }
                 .filter { it.optString("tab") == "Medal" && it.optLong("expiresAt") > System.currentTimeMillis() }
             onDataLoaded?.invoke(medals.isNotEmpty())
-        } else if (userId.isNotBlank()) {
+        } else if (userId.isNotBlank() && !useProvidedSnapshot) {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
                     val items = loadNativeStoreInventorySnapshot(appContext, userId)
