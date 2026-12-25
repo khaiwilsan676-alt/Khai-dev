@@ -190,7 +190,9 @@ fun Family(onBack: () -> Unit, onOpenFamily: (String) -> Unit = {}) {
                 topFamilies = latest
                 withContext(Dispatchers.IO) { FamilyProfileApi.saveLeaderboardCache(context, latest, rankingPeriod) }
             }
-            delay(30000)
+            // Ranking is an aggregate, not live room presence. Refresh on entry/
+            // period change, then use a 5-minute safety check instead of 30s polling.
+            delay(300_000L)
         }
     }
 
