@@ -1379,8 +1379,8 @@ fun SellerLeaderboard(onBack: () -> Unit = {}) {
                         ?: "placeholder_rank_$rank"
                 }
             ) { idx ->
-                val rank = if (idx < 2) idx + 6 else extraSellerRows[idx - 2].first
-                val seller = if (idx < 2) rows.getOrNull(rank - 1) else extraSellerRows[idx - 2].second
+                val rank = idx + 6
+                val seller = rows.getOrNull(rank - 1)
                 SellerRankBannerCard(
                     item = seller,
                     rank = rank
