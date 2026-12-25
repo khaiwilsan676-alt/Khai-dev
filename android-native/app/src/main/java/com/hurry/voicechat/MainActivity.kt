@@ -136,21 +136,11 @@ class MainActivity : ComponentActivity() {
                 // Optional GitHub release polling removed from app startup to avoid an extra Render-independent HTTP request.
             }
             LaunchedEffect(authenticated, profileSetupComplete) {
-                if (authenticated && profileSetupComplete && !getSharedPreferences("hurry_auth", android.content.Context.MODE_PRIVATE).getBoolean("needsProfileSetup", false)) {
-                    // Keep the launch splash visible until Home's room snapshot and the
-                    // Honour/Charm/Room daily avatars are ready. Cached room data still
-                    // renders immediately underneath; the splash loader stays off Home cards.
-                    ZyoraStartupSplashState.homeReady = false
-                    showHomeWarmup = true
-                    // Keep the original splash + blue three-dot loading card visible
-                    // until the first Home room snapshot and all Honour/Charm/Room avatars
-                    // are ready. Do not hide it on an arbitrary timeout.
-                    snapshotFlow { ZyoraStartupSplashState.homeReady }.first { it }
-                    showHomeWarmup = false
-                } else {
-                    showHomeWarmup = false
-                    ZyoraStartupSplashState.homeReady = false
-                }
+                // Never block the authenticated app behind remote room or leaderboard
+                // image readiness. Home renders its persisted room snapshot immediately;
+                // Socket.IO and image refreshes continue independently in the background.
+                showHomeWarmup = false
+                ZyoraStartupSplashState.homeReady = authenticated && profileSetupComplete
             }
             if (showLaunch) {
                 Box(Modifier.fillMaxSize()) {
