@@ -526,8 +526,11 @@ fun HomeScreen(
                     if (rows.length() == 0) return
                     val ranked = (0 until minOf(3, rows.length())).map { index ->
                         val row = rows.optJSONObject(index) ?: JSONObject()
-                        val raw = sequenceOf("image", "dp", "photoURL", "photoUrl", "avatar", "avatarUrl", "profileImage", "picture")
-                            .map { row.optString(it, "").trim() }
+                        val nestedProfile = row.optJSONObject("profile") ?: row.optJSONObject("userData") ?: row.optJSONObject("user")
+                        val raw = sequenceOf("image", "dp", "photoURL", "photoUrl", "avatar", "avatarUrl", "profileImage", "profileImageUrl", "profilePic", "profilePicture", "picture", "userImage", "senderImage",
+                            nestedProfile?.optString("image", "").orEmpty(), nestedProfile?.optString("dp", "").orEmpty(),
+                            nestedProfile?.optString("photoURL", "").orEmpty(), nestedProfile?.optString("avatar", "").orEmpty())
+                            .map { it.trim() }
                             .firstOrNull { it.isNotBlank() && it != "null" && it != "undefined" &&
                                 !it.equals("/default-avatar.png", true) && !it.equals("default-avatar.png", true) }.orEmpty()
                         when {
@@ -562,8 +565,8 @@ fun HomeScreen(
                         leaderboardAvatarsReady = true
                     }
                 }
-                fun requestHomeLeaderboardSnapshots() {
-                    listOf("honour", "charm", "room").forEach { category ->
+                fun requestHomeLeaderboardSnapshots(categories: List<String> = listOf("honour", "charm", "room")) {
+                    categories.filter { it in listOf("honour", "charm", "room") }.forEach { category ->
                         socket.emit("leaderboard_snapshot_request", JSONObject().put("tab", category).put("period", "daily"), Ack { ackArgs ->
                             val result = ackArgs.firstOrNull() as? JSONObject ?: return@Ack
                             if (result.optBoolean("ok")) {
@@ -577,8 +580,15 @@ fun HomeScreen(
                     val payload = args.firstOrNull() as? JSONObject ?: return@Listener
                     applyLeaderboardSnapshot(payload)
                 }
-                val leaderboardUpdatedListener = Emitter.Listener {
-                    requestHomeLeaderboardSnapshots()
+                val leaderboardUpdatedListener = Emitter.Listener { args ->
+                    val event = args.firstOrNull() as? JSONObject
+                    // Room gift commits only affect the Room leaderboard. Avoid
+                    // requesting Honour and Charm snapshots for every room gift.
+                    if (!event?.optString("roomId").isNullOrBlank()) {
+                        requestHomeLeaderboardSnapshots(listOf("room"))
+                    } else {
+                        requestHomeLeaderboardSnapshots()
+                    }
                 }
                 val leaderboardResetListener = Emitter.Listener { args ->
                     // Reset is an explicit lifecycle event: immediately show the
