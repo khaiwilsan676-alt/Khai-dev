@@ -260,6 +260,7 @@ fun RoomSupportContent(bgColor:Color,onShowPopup:(String)->Unit,onBack:()->Unit,
  var token by remember{mutableStateOf("")}
  var loading by remember{mutableStateOf(data.roomId.isBlank())}
  var hasLoaded by remember{mutableStateOf(data.roomId.isNotBlank())}
+ val currentData by rememberUpdatedState(data)
  LaunchedEffect(isVisible){
   if(!isVisible) return@LaunchedEffect
   var liveSocket: Socket? = null
@@ -267,11 +268,11 @@ fun RoomSupportContent(bgColor:Color,onShowPopup:(String)->Unit,onBack:()->Unit,
    val event = args.firstOrNull() as? JSONObject ?: return@Listener
    val incoming = event.optJSONObject("snapshot") ?: event.optJSONObject("data") ?: event
    val merged = if (incoming.has("current") || incoming.has("room") || incoming.has("partners")) incoming else JSONObject()
-     .put("room", JSONObject().put("id", data.roomId).put("name", data.roomName))
-     .put("current", JSONObject().put("visitors", data.visitors).put("roomCoins", data.roomCoins))
-     .put("last", JSONObject().put("visitors", data.lastVisitors).put("roomCoins", data.lastRoomCoins))
-     .put("level", data.level).put("reward", data.reward)
-     .put("lastLevel", data.lastLevel).put("lastReward", data.lastReward)
+     .put("room", JSONObject().put("id", currentData.roomId).put("name", currentData.roomName))
+     .put("current", JSONObject().put("visitors", currentData.visitors).put("roomCoins", currentData.roomCoins))
+     .put("last", JSONObject().put("visitors", currentData.lastVisitors).put("roomCoins", currentData.lastRoomCoins))
+     .put("level", currentData.level).put("reward", currentData.reward)
+     .put("lastLevel", currentData.lastLevel).put("lastReward", currentData.lastReward)
      .put("partners", event.optJSONArray("partners") ?: JSONArray())
    runCatching { parseRoomSupport(merged) }.onSuccess { latest ->
     data=latest
