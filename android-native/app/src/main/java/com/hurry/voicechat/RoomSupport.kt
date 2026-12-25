@@ -56,6 +56,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.launch
 import org.json.JSONObject
+import io.socket.client.Socket
+import io.socket.emitter.Emitter
 import java.net.HttpURLConnection
 import java.net.URL
 import kotlin.coroutines.resume
@@ -255,18 +257,36 @@ fun RoomSupportContent(bgColor:Color,onShowPopup:(String)->Unit,onBack:()->Unit,
  LaunchedEffect(isVisible){
   if(!isVisible) return@LaunchedEffect
   if(!hasLoaded) loading=true
+  var liveSocket: Socket? = null
+  val updateListener = Emitter.Listener { args ->
+   val event = args.firstOrNull() as? JSONObject ?: return@Listener
+   val partners = event.optJSONArray("partners") ?: return@Listener
+   val merged = JSONObject()
+     .put("room", JSONObject().put("id", data.roomId).put("name", data.roomName))
+     .put("current", JSONObject().put("visitors", data.visitors).put("roomCoins", data.roomCoins))
+     .put("last", JSONObject().put("visitors", data.lastVisitors).put("roomCoins", data.lastRoomCoins))
+     .put("level", data.level).put("reward", data.reward)
+     .put("lastLevel", data.lastLevel).put("lastReward", data.lastReward)
+     .put("partners", partners)
+   data = parseRoomSupport(merged)
+  }
   try{
-   // Keep the last good snapshot while the page is hidden. Only the first
-   // entry shows loading; returning from Back does not blank the content.
    val freshToken=roomSupportToken()
    val freshData=parseRoomSupport(roomSupportRequest("GET",freshToken))
    token=freshToken
    if(freshData!=data) data=freshData
    hasLoaded=true
+   liveSocket = SocketIOConfig.createAuthenticatedSocket()
+   liveSocket?.on("room_support_updated", updateListener)
+   liveSocket?.emit("room_support_subscribe", JSONObject().put("token",freshToken))
   }catch(e:Exception){
    if(!hasLoaded) onShowPopup(e.message?:"Could not load your room")
   }finally{loading=false}
-  // No background polling: refresh only on first entry or after an explicit user action.
+  try { kotlinx.coroutines.awaitCancellation() } finally {
+   liveSocket?.off("room_support_updated", updateListener)
+   liveSocket?.disconnect()
+   liveSocket?.close()
+  }
  }
  Box(Modifier.fillMaxSize()) {
  Column(Modifier.fillMaxSize().verticalScroll(scroll)){
