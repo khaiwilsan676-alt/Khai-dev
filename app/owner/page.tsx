@@ -610,125 +610,32 @@ export default function StaffPanel() {
         let createdRoomAccountIds = new Set<string>();
 
         try {
-          // Use the canonical Owner users API first: it joins MongoDB profiles
-          // with auth_accounts so permanent Zyora IDs and Gmail are not omitted.
-          // XML remains a background fallback and is never opened as a page.
-          const pageSize = 50;
-          let offset = 0;
-          let expectedTotal = Number.POSITIVE_INFINITY;
-          let pageCount = 0;
-          while (offset < expectedTotal && pageCount < 1000) {
-            const controller = new AbortController();
-            const timeoutId = window.setTimeout(() => controller.abort(), 20000);
-            try {
-              const response = await fetch(`${ROOM_API_BASE}/api/owner/users?limit=${pageSize}&offset=${offset}`, {
-                method: 'GET',
-                cache: 'no-store',
-                signal: controller.signal,
-                headers: { Accept: 'application/json', 'Cache-Control': 'no-cache', Authorization: `Bearer ${ownerSessionToken}` },
-              });
-              if (!response.ok) throw new Error(`Owner MongoDB users API failed: ${response.status}`);
-              const data = await response.json();
-              const extractUserRows = (value: any, depth = 0): any[] => {
-                if (Array.isArray(value)) return value;
-                if (!value || typeof value !== 'object' || depth > 4) return [];
-                for (const key of ['users', 'results', 'items', 'records']) {
-                  if (Array.isArray(value[key])) return value[key];
-                }
-                for (const key of ['data', 'result', 'payload', 'response']) {
-                  if (value[key] && typeof value[key] === 'object') {
-                    const rows = extractUserRows(value[key], depth + 1);
-                    if (rows.length) return rows;
-                  }
-                }
-                return [];
+          if (!socket.connected) {
+            await new Promise<void>((resolve, reject) => {
+              const onConnect = () => { cleanup(); resolve(); };
+              const onError = (error: Error) => { cleanup(); reject(error); };
+              const cleanup = () => {
+                socket.off('connect', onConnect);
+                socket.off('connect_error', onError);
               };
-              const pageRows = extractUserRows(data);
-              const totalValue = Number(data?.total ?? data?.totalUsers ?? data?.count ?? data?.data?.total ?? data?.meta?.total);
-              if (Number.isFinite(totalValue) && totalValue >= 0) expectedTotal = totalValue;
-              if (offset === 0 && !pageRows.length) {
-                throw new Error(expectedTotal > 0
-                  ? `MongoDB reports ${expectedTotal} users but returned an empty first page.`
-                  : 'MongoDB users API returned no user records.');
-              }
-              rawUsers.push(...pageRows);
-              pageCount += 1;
-              if (pageRows.length < pageSize || data?.hasMore === false) break;
-              offset += pageRows.length;
-              if (!pageRows.length) break;
-            } finally {
-              window.clearTimeout(timeoutId);
-            }
-          }
-          if (expectedTotal !== Number.POSITIVE_INFINITY && rawUsers.length < expectedTotal) {
-            console.warn(`Owner users pagination returned ${rawUsers.length} of ${expectedTotal} MongoDB users.`);
-          }
-          } catch (apiError) {
-            console.warn('Owner users API unavailable; reading XML mirror:', apiError);
-            // The JSON request may have timed out and aborted its controller.
-            // Always give the XML fallback an independent controller so one
-            // failed request cannot cancel the recovery request as well.
-            const xmlController = new AbortController();
-            const xmlTimeoutId = window.setTimeout(() => xmlController.abort(), 20000);
-            let xmlText = '';
-            try {
-              const xmlResponse = await fetch(`${ROOM_API_BASE}/api/owner/users.xml`, {
-                method: 'GET',
-                cache: 'no-store',
-                signal: xmlController.signal,
-                headers: { Accept: 'application/xml, text/xml', 'Cache-Control': 'no-cache', Authorization: `Bearer ${ownerSessionToken}` },
-              });
-              if (!xmlResponse.ok) throw new Error(`Owner users XML failed: ${xmlResponse.status}`);
-              xmlText = await xmlResponse.text();
-            } finally {
-              window.clearTimeout(xmlTimeoutId);
-            }
-            const xml = new DOMParser().parseFromString(xmlText, 'application/xml');
-            if (xml.querySelector('parsererror')) throw new Error('Owner users XML response is invalid.');
-            const usersNode = xml.querySelector('zyora-data > users');
-            if (!usersNode) throw new Error('Owner users XML is missing the users collection.');
-            const readField = (field: Element): any => {
-              const type = field.getAttribute('type') || 'string';
-              const children = Array.from(field.children).filter((child) => child.tagName === 'field');
-              if (type === 'null') return null;
-              if (type === 'array') return children.map(readField);
-              if (type === 'object') return Object.fromEntries(children.map((child) => [child.getAttribute('name') || '', readField(child)]));
-              const value = field.textContent || '';
-              if (type === 'number') return value === '' ? 0 : Number(value);
-              if (type === 'boolean') return value.trim().toLowerCase() === 'true';
-              return value;
-            };
-            const xmlUsers = Array.from(usersNode.children).filter((node) => node.tagName === 'user').map((node) => {
-              const user = Object.fromEntries(Array.from(node.children).filter((field) => field.tagName === 'field').map((field) => [field.getAttribute('name') || '', readField(field)]));
-              if (!user.id && node.getAttribute('id')) user.id = node.getAttribute('id');
-              return user;
+              socket.once('connect', onConnect);
+              socket.once('connect_error', onError);
+              socket.connect();
             });
-            // A later JSON page may fail after earlier pages succeeded. Never
-            // replace those valid MongoDB rows with a partial XML mirror.
-            if (!rawUsers.length) rawUsers = xmlUsers;
-            if (!rawUsers.length && Number(usersNode.getAttribute('total') || 0) > 0) throw new Error('Users XML reports existing users but contains no user records.');
           }
-
-
-        try {
-          const roomsResponse = await fetch(apiUrl('/api/rooms'), {
-            method: 'GET',
-            cache: 'no-store',
-            headers: { Accept: 'application/json' },
+          const subscription: any = await socket.timeout(10000).emitWithAck('owner_panel_subscribe', {
+            ownerToken: ownerSessionToken,
           });
-          if (roomsResponse.ok) {
-            const roomsData = await roomsResponse.json();
-            const roomList = Array.isArray(roomsData?.rooms) ? roomsData.rooms : [];
-            createdRoomAccountIds = new Set(
-              roomList.flatMap((room: any) =>
-                [room.accountId, room.id, room.roomId, room.ownerUid, room.ownerId, room.userId]
-                  .filter(Boolean)
-                  .map((value: any) => String(value))
-              )
-            );
-          }
-        } catch (roomLoadError) {
-          console.warn('Manage Users room ownership lookup failed:', roomLoadError);
+          if (!subscription?.ok) throw new Error(subscription?.error || 'Owner session expired.');
+          const snapshot: any = await socket.timeout(20000).emitWithAck('owner_users_request');
+          if (snapshot?.error) throw new Error(String(snapshot.error));
+          rawUsers = Array.isArray(snapshot?.users) ? snapshot.users : [];
+          createdRoomAccountIds = new Set(
+            (Array.isArray(snapshot?.createdRoomAccountIds) ? snapshot.createdRoomAccountIds : []).map((value: any) => String(value))
+          );
+        } catch (socketError) {
+          console.warn('Owner users Socket.IO snapshot unavailable:', socketError);
+          throw socketError;
         }
 
         // An empty JSON list is a valid empty state. Do not retry the same
