@@ -1661,7 +1661,8 @@ fun PublicProfileScreen(
                                     ?: targetUser?.uid?.takeIf { it.isNotBlank() }
                                     ?: currentUserId,
                                 onDataLoaded = { hasData -> hasVehicle = hasData },
-                                inventorySnapshot = liveProfileTags?.optJSONArray("_publicProfileInventory")
+                                inventorySnapshot = liveProfileTags?.optJSONArray("_publicProfileInventory"),
+                                useProvidedSnapshot = true
                             )
                         }
 
@@ -1687,7 +1688,8 @@ fun PublicProfileScreen(
                                 ?: targetUser?.uid?.takeIf { it.isNotBlank() }
                                 ?: currentUserId,
                             onDataLoaded = { hasData -> hasMedal = hasData },
-                            inventorySnapshot = liveProfileTags?.optJSONArray("_publicProfileInventory")
+                            inventorySnapshot = liveProfileTags?.optJSONArray("_publicProfileInventory"),
+                            useProvidedSnapshot = true
                         )
                         if (!hasMedal) {
                             EmptySectionCard(iconPath = "/public/IMG_20261113_121816.png", text = "No medal yet", profileAsset = profileAsset)
@@ -1710,7 +1712,8 @@ fun PublicProfileScreen(
                                     ?: targetUser?.uid?.takeIf { it.isNotBlank() }
                                     ?: currentUserId,
                                 onDataLoaded = { hasData -> hasFrame = hasData },
-                                inventorySnapshot = liveProfileTags?.optJSONArray("_publicProfileInventory")
+                                inventorySnapshot = liveProfileTags?.optJSONArray("_publicProfileInventory"),
+                                useProvidedSnapshot = true
                             )
                         }
                         
