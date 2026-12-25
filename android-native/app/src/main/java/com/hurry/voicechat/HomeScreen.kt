@@ -612,10 +612,22 @@ fun HomeScreen(
                 fun requestHomeAccountSnapshot() {
                     roomScope.launch {
                         val token = SocketIOConfig.getFirebaseIdToken() ?: return@launch
+                        socket.emit("store_inventory_subscribe", JSONObject().put("userId", checkInUserId).put("token", token))
                         socket.emit("home_account_snapshot_request", JSONObject().put("token", token), Ack { ackArgs ->
                             val result = ackArgs.firstOrNull() as? JSONObject ?: return@Ack
                             if (result.optBoolean("ok")) applyHomeAccountSnapshot(result)
                         })
+                    }
+                }
+                val storeInventoryListener = Emitter.Listener { args ->
+                    val payload = args.firstOrNull() as? JSONObject ?: return@Listener
+                    val eventUserId = payload.optString("userId")
+                    if (eventUserId.isNotBlank() && eventUserId != checkInUserId &&
+                        eventUserId != authPrefs.getString("uid", "").orEmpty()) return@Listener
+                    val items = payload.optJSONArray("items") ?: return@Listener
+                    val snapshot = JSONArray(items.toString())
+                    roomScope.launch(Dispatchers.IO) {
+                        runCatching { writeNativeStoreInventoryCache(context, checkInUserId, snapshot) }
                     }
                 }
                 val homeAccountListener = Emitter.Listener { args ->
@@ -657,6 +669,8 @@ fun HomeScreen(
                 }
                 socket.on("home_banners_updated", homeBannersListener)
                 socket.on("home_account_snapshot", homeAccountListener)
+                socket.on("store_inventory_snapshot", storeInventoryListener)
+                socket.on("store_inventory_updated", storeInventoryListener)
                 socket.on("home_following_changed", homeFollowingChangedListener)
                 socket.on("daily_checkin_updated", dailyCheckinUpdatedListener)
                 socket.on("leaderboard_snapshot_updated", leaderboardSnapshotListener)
@@ -670,6 +684,8 @@ fun HomeScreen(
                 onDispose {
                     socket.off("home_banners_updated", homeBannersListener)
                     socket.off("home_account_snapshot", homeAccountListener)
+                    socket.off("store_inventory_snapshot", storeInventoryListener)
+                    socket.off("store_inventory_updated", storeInventoryListener)
                     socket.off("home_following_changed", homeFollowingChangedListener)
                     socket.off("daily_checkin_updated", dailyCheckinUpdatedListener)
                     socket.off("leaderboard_snapshot_updated", leaderboardSnapshotListener)
