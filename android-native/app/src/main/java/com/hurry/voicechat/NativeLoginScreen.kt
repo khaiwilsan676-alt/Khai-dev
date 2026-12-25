@@ -121,7 +121,6 @@ fun NativeLoginScreen(onLoginSuccess: () -> Unit) {
     var banPillNonce by remember { mutableIntStateOf(0) }
     var showCancelPill by remember { mutableStateOf(false) }
     var cancelPillNonce by remember { mutableIntStateOf(0) }
-    var cachedDeviceBanned by remember { mutableStateOf<Boolean?>(null) }
 
     fun triggerBanPill() {
         error = ""
@@ -198,7 +197,6 @@ fun NativeLoginScreen(onLoginSuccess: () -> Unit) {
                 } catch (t: Throwable) {
                     if (isBanError(t.message)) {
                         FirebaseAuth.getInstance().signOut()
-                        cachedDeviceBanned = true
                         triggerBanPill()
                     } else if (isCancelError(t)) {
                         triggerCancelPill()
@@ -216,24 +214,10 @@ fun NativeLoginScreen(onLoginSuccess: () -> Unit) {
     fun startGoogleLogin() {
         if (loading || googleLoading) return
         error = ""
-        if (cachedDeviceBanned == true) {
-            triggerBanPill()
-            
-            return
-        }
         scope.launch {
             loading = true
             var launchingLegacy = false
             try {
-                // Do not hold the Google credential picker behind the screen-open
-                // ban-check request. The authenticated account/device ban check in
-                // syncHurryUser remains mandatory before login completes, so this
-                // only removes a redundant pre-authentication wait.
-                if (cachedDeviceBanned == true) {
-                    triggerBanPill()
-                    return@launch
-                }
-
                 val user = googleBackendSignIn(context) {
                     googleLoading = true
                 }
@@ -280,7 +264,6 @@ fun NativeLoginScreen(onLoginSuccess: () -> Unit) {
                     legacyGoogleLauncher.launch(GoogleSignIn.getClient(context, options).signInIntent)
                 } else if (isBanError(t.message)) {
                     FirebaseAuth.getInstance().signOut()
-                    cachedDeviceBanned = true
                     triggerBanPill()
                 } else {
                     error = authErrorText(authErrorDetails(t).ifBlank { "Google sign-in failed. Please try again." })
@@ -502,14 +485,6 @@ fun NativeLoginScreen(onLoginSuccess: () -> Unit) {
                             onClick = {
                                 if (loading || googleLoading) return@OutlinedButton
                                 error = ""
-                                // If already known banned, show bottom pill immediately and do NOT open card/picker
-                                if (cachedDeviceBanned == true) {
-                                    triggerBanPill()
-                                    scope.launch(Dispatchers.IO) {
-                                        cachedDeviceBanned = checkPreLoginBan(context)
-                                    }
-                                    return@OutlinedButton
-                                }
                                 pendingLoginAction = "google"
                             },
                             enabled = !loading,
@@ -802,14 +777,6 @@ fun NativeLoginScreen(onLoginSuccess: () -> Unit) {
                             onClick = {
                                 if (loading || googleLoading) return@OutlinedButton
                                 error = ""
-                                // If already known banned, show bottom pill immediately and do NOT open card/picker
-                                if (cachedDeviceBanned == true) {
-                                    triggerBanPill()
-                                    scope.launch(Dispatchers.IO) {
-                                        cachedDeviceBanned = checkPreLoginBan(context)
-                                    }
-                                    return@OutlinedButton
-                                }
                                 pendingLoginAction = "google"
                             },
                             enabled = !loading,
