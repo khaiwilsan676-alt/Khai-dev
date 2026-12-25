@@ -1830,7 +1830,7 @@ private fun legacyGoogleBackendSignIn(context: android.content.Context, data: an
     val firebaseCredential = GoogleAuthProvider.getCredential(idToken, null)
     val result = Tasks.await(
         FirebaseAuth.getInstance().signInWithCredential(firebaseCredential),
-        60,
+        20,
         java.util.concurrent.TimeUnit.SECONDS
     )
     val firebaseUser = result.user ?: throw IllegalStateException("Firebase did not return a Google account.")
