@@ -1080,6 +1080,25 @@ fun RoomPage(
             val chatListState = androidx.compose.foundation.lazy.rememberLazyListState()
             LaunchedEffect(messages.size, kickNotices.size, imeVisible) { kotlinx.coroutines.delay(50); val lastVisibleIndex = chatListState.layoutInfo.totalItemsCount - 1; if (lastVisibleIndex >= 0) chatListState.animateScrollToItem(lastVisibleIndex, scrollOffset = 0) }
     val backendRoomUsers=remember{mutableStateListOf<ActiveUserNative>()}
+    // Seed this device's own room presence as soon as RoomPage composes, not
+    // after the WebSocket handshake. The server's room_presence snapshot remains
+    // authoritative and replaces/reconciles this optimistic local row.
+    LaunchedEffect(roomId, accountId) {
+        if (accountId.isNotBlank() && accountId != "guest" &&
+            backendRoomUsers.none { it.accountId == accountId }) {
+            backendRoomUsers.add(
+                ActiveUserNative(
+                    accountId = accountId,
+                    name = roomDisplayName.ifBlank { "User" },
+                    image = roomDisplayImage,
+                    country = "",
+                    level = appContext.getSharedPreferences("hurry_auth", android.content.Context.MODE_PRIVATE)
+                        .getInt("level", 0).coerceIn(0, 100),
+                    gender = ""
+                )
+            )
+        }
+    }
     val roomImagePickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
             val messageId = accountId + "-" + System.currentTimeMillis()
