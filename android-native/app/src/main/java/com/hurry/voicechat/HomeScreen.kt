@@ -347,6 +347,7 @@ fun HomeScreen(
     }
     val roomSyncPrefs = remember { context.getSharedPreferences("native_room_sync", Context.MODE_PRIVATE) }
     val roomScope = rememberCoroutineScope()
+    var leaderboardAvatarsReady by remember { mutableStateOf(false) }
 
     // Observe the shared snapshot itself; a copied local state becomes stale when
     // HomeScreen is disposed/recreated while another instance finishes a refresh.
@@ -749,7 +750,6 @@ fun HomeScreen(
         return
     }
 
-    var leaderboardAvatarsReady by remember { mutableStateOf(false) }
     val fallbackBanners = listOf(
         HomeBanner(RAW + "file_00000000733082108b77cff496257481.png", ""),
         HomeBanner("", "", R.drawable.home_banner_two),
