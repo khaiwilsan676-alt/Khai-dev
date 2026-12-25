@@ -47,6 +47,7 @@ fun AgoraRoomVoice(
     roomSocket: Socket?,
     canPublish: Boolean,
     hasActiveSpeaker: Boolean,
+    roomMemberCount: Int,
     playbackEnabled: Boolean = true,
     onSpeakingChanged: (Boolean) -> Unit = {}
 ) {
@@ -60,6 +61,7 @@ fun AgoraRoomVoice(
         if (canPublish && !hasMicPermission) micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
     }
     val latestCanPublish = rememberUpdatedState(canPublish)
+    val latestRoomMemberCount = rememberUpdatedState(roomMemberCount.coerceAtLeast(0))
     val latestPlaybackEnabled = rememberUpdatedState(playbackEnabled)
     val latestMicPermission = rememberUpdatedState(hasMicPermission)
     val latestSpeakingChanged = rememberUpdatedState(onSpeakingChanged)
@@ -69,7 +71,7 @@ fun AgoraRoomVoice(
 
     // Seat occupancy and mute state can change while the room remains open.
     // Sync the role on those changes without restarting the Agora engine.
-    LaunchedEffect(canPublish, hasActiveSpeaker, hasMicPermission, playbackEnabled, roomSocket, roomId) {
+    LaunchedEffect(canPublish, hasActiveSpeaker, hasMicPermission, playbackEnabled, roomMemberCount, roomSocket, roomId) {
         refreshAgoraRole?.invoke()
     }
 
@@ -155,9 +157,15 @@ fun AgoraRoomVoice(
         }
 
         requestTokenAndSync = request@{
-            // Keep every room member connected to RTC, including muted seated users
-            // and off-seat listeners. Seat/mute state controls microphone publishing
-            // only; it must never disconnect a listener or gate incoming room audio.
+            // Connect RTC only when at least two distinct users are in this room.
+            // Keep the engine reusable, but fully leave the channel while alone.
+            if (latestRoomMemberCount.value < 2) {
+                if (channelJoined.getAndSet(false)) runCatching { engine.get()?.leaveChannel() }
+                joinedAsPublisher.set(null)
+                latestSpeakingChanged.value(false)
+                return@request
+            }
+            // Seat/mute state controls local publishing only, never remote listening.
             if (!alive.get() || !roomSocket.connected() ||
                 !tokenRequestPending.compareAndSet(false, true)
             ) {
@@ -171,7 +179,9 @@ fun AgoraRoomVoice(
                         if (!alive.get()) return@Ack
                         val payload = args.firstOrNull() as? JSONObject
                         if (payload == null || !payload.optBoolean("ok")) {
-                            scheduleTokenRetry()
+                            // Wait for room_presence to report the second member; do not
+                            // run token retries while the room contains only one user.
+                            if (payload?.optString("error") != "room_needs_two_members") scheduleTokenRetry()
                             return@Ack
                         }
                         retryAttempts.set(0)

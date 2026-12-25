@@ -57,6 +57,7 @@ fun JitsiRoomAudio(
     localAccountId: String = "",
     canSpeak: Boolean,
     hasActiveSpeaker: Boolean = false,
+    roomMemberCount: Int = 0,
     canShareMusic: Boolean = canSpeak,
     playbackVoiceEnabled: Boolean = true,
     roomSocket: Socket?,
@@ -72,6 +73,7 @@ fun JitsiRoomAudio(
         roomSocket = roomSocket,
         canPublish = canSpeak,
         hasActiveSpeaker = hasActiveSpeaker,
+        roomMemberCount = roomMemberCount,
         playbackEnabled = playbackVoiceEnabled,
         onSpeakingChanged = onSpeakingChanged
     )
