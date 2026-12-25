@@ -58,45 +58,6 @@ const valueOf = (...values: unknown[]) => {
   return value === undefined ? '' : String(value).trim();
 };
 
-async function readApiResponse(response: Response) {
-  const raw = await response.text();
-  if (!raw.trim()) throw new Error(`Server returned an empty response (HTTP ${response.status})`);
-  let data: any;
-  try {
-    data = JSON.parse(raw);
-  } catch {
-    const contentType = response.headers.get('content-type') || '';
-    const hint =
-      contentType.includes('text/html') || /^<!doctype html|^<html/i.test(raw.trim())
-        ? 'Backend returned an HTML page instead of JSON. Check the backend URL/deployment.'
-        : 'Backend returned an invalid JSON response.';
-    throw new Error(`${hint} (HTTP ${response.status})`);
-  }
-  if (!response.ok) throw new Error(data?.error || `Request failed (HTTP ${response.status})`);
-  return data;
-}
-
-async function ownerSocketRequest(ownerSessionToken: string, event: string, payload: Record<string, unknown> = {}) {
-  if (!socket.connected) {
-    await new Promise<void>((resolve, reject) => {
-      const onConnect = () => { cleanup(); resolve(); };
-      const onError = (error: Error) => { cleanup(); reject(error); };
-      const cleanup = () => {
-        socket.off('connect', onConnect);
-        socket.off('connect_error', onError);
-      };
-      socket.once('connect', onConnect);
-      socket.once('connect_error', onError);
-      socket.connect();
-    });
-  }
-  const subscription: any = await socket.timeout(10000).emitWithAck('owner_panel_subscribe', { ownerToken: ownerSessionToken });
-  if (!subscription?.ok) throw new Error(subscription?.error || 'Owner session expired.');
-  const result: any = await socket.timeout(15000).emitWithAck(event, { ownerToken: ownerSessionToken, ...payload });
-  if (!result?.ok) throw new Error(result?.error || 'Socket request failed.');
-  return result;
-}
-
 function formatTransactionTime(value: unknown): string {
   const num = Number(value);
   const date = Number.isFinite(num) && num > 0 ? new Date(num) : new Date(String(value || ''));
@@ -120,6 +81,24 @@ export default function SellerCenterUsers({ ownerSessionToken, onOpenUser }: Sel
   const [loading, setLoading] = useState(true);
   const [updating, setUpdating] = useState<string | null>(null);
   const [message, setMessage] = useState('');
+
+  useEffect(() => {
+    const onSellerChanged = (payload: any) => {
+      const uid = String(payload?.uid || payload?.userId || '');
+      const accountId = String(payload?.accountId || payload?.accountNumber || '');
+      setUsers((current) => {
+        const index = current.findIndex((item) =>
+          (uid && [item.uid, item.id].includes(uid)) ||
+          (accountId && item.accountId === accountId)
+        );
+        if (index < 0) return current;
+        if (payload?.active === false && !query.trim()) return current.filter((_, i) => i !== index);
+        return current.map((item, i) => i === index ? { ...item, active: payload.active === true } : item);
+      });
+    };
+    socket.on('owner_seller_center_changed', onSellerChanged);
+    return () => { socket.off('owner_seller_center_changed', onSellerChanged); };
+  }, [query]);
 
   // Selected Seller Dashboard state
   const [selectedSeller, setSelectedSeller] = useState<SellerUser | null>(null);
