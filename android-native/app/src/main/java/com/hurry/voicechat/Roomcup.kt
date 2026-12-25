@@ -63,7 +63,6 @@ fun RoomDailyCupTotal(roomId: String, roomSocket: Socket? = null) {
             timeZone = TimeZone.getTimeZone("Asia/Kolkata")
         }.format(Date()))
     }
-    var refresh by remember(roomId) { mutableIntStateOf(0) }
     DisposableEffect(roomSocket, roomId) {
         val listener = Emitter.Listener { args ->
             val payload = args.firstOrNull() as? JSONObject ?: return@Listener
@@ -75,19 +74,13 @@ fun RoomDailyCupTotal(roomId: String, roomSocket: Socket? = null) {
                 totalDayKey = todayKey
                 total = 0L
             }
-            // The backend broadcasts the committed roomId/transferId, not a client-calculated amount.
-            // Re-read the authoritative MongoDB total instead of silently ignoring that event.
-            refresh++
+            // Apply the committed gift delta directly; do not re-fetch the contribution API.
+            total = (total + payload.optLong("totalCoins", 0L).coerceAtLeast(0L))
         }
-        val reconnectListener = Emitter.Listener { refresh++ }
         roomSocket?.on("room_cup_updated", listener)
-        roomSocket?.on("connect", reconnectListener)
-        onDispose {
-            roomSocket?.off("room_cup_updated", listener)
-            roomSocket?.off("connect", reconnectListener)
-        }
+        onDispose { roomSocket?.off("room_cup_updated", listener) }
     }
-    LaunchedEffect(roomId, refresh) {
+    LaunchedEffect(roomId) {
         val latest = withContext(Dispatchers.IO) {
             runCatching {
                 // Always read the authoritative MongoDB contribution endpoint.
@@ -149,7 +142,6 @@ fun RoomCupSheet(roomId:String,userId:String,userName:String,userImage:String,on
     var entries by remember { mutableStateOf(emptyList<CupEntry>()) }
     var mine by remember { mutableStateOf<CupEntry?>(null) }
     var loading by remember { mutableStateOf(true) }
-    var refreshTick by remember { mutableIntStateOf(0) }
 
     // Request one authoritative roster when Online Users opens. After this,
     // RoomPage's existing room_presence Socket.IO push keeps the list current
@@ -172,12 +164,7 @@ fun RoomCupSheet(roomId:String,userId:String,userName:String,userImage:String,on
             if (payload.optString("roomId") != roomId) return@Listener
             val senderId = payload.optString("senderId").trim()
             val amount = payload.optLong("amount", 0L).coerceAtLeast(0L)
-            // Current server events are invalidation notices (roomId + transferId).
-            // Refresh from the canonical contribution endpoint when no full row is included.
-            if (senderId.isBlank() || amount <= 0L) {
-                refreshTick++
-                return@Listener
-            }
+            // Ignore malformed events; committed gift deltas arrive with sender details.
             val aliasesJson = payload.optJSONArray("senderAliases")
             val aliases = buildSet {
                 add(senderId)
@@ -214,16 +201,11 @@ fun RoomCupSheet(roomId:String,userId:String,userName:String,userImage:String,on
                 .take(100).mapIndexed { index, entry -> entry.copy(rank = index + 1) }
             if (userId in aliases || mine?.id?.let { it in aliases } == true) mine = updated
         }
-        val reconnectListener = Emitter.Listener { refreshTick++ }
         roomSocket?.on("room_cup_updated", listener)
-        roomSocket?.on("connect", reconnectListener)
-        onDispose {
-            roomSocket?.off("room_cup_updated", listener)
-            roomSocket?.off("connect", reconnectListener)
-        }
+        onDispose { roomSocket?.off("room_cup_updated", listener) }
     }
     
-    LaunchedEffect(roomId,period,refreshTick) {
+    LaunchedEffect(roomId,period) {
         val data=withContext(Dispatchers.IO) { runCatching {
             // The contribution API is MongoDB-backed and returns canonical sender
             // profiles/levels. Do not let a stale XML snapshot replace this result.
