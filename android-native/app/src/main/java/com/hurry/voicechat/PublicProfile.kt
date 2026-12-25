@@ -476,6 +476,189 @@ fun PublicProfileScreen(
     var followersCount by remember(targetUser?.uid, targetUser?.id, targetUser?.accountId) { mutableIntStateOf(targetUser?.followers?.takeIf { it >= 0 } ?: -1) }
     var followBusy by remember { mutableStateOf(false) }
     var followStateVersion by remember(targetUser?.uid, targetUser?.id, targetUser?.accountId) { mutableIntStateOf(0) }
+    val profileCacheKeys = listOf(profileRequestTarget?.uid, profileRequestTarget?.id, profileRequestTarget?.accountId, profileRequestTarget?.displayAccountNumber).filter { !it.isNullOrBlank() }.map { it!! }.distinct()
+    val profileCacheKey = profileCacheKeys.firstOrNull().orEmpty()
+    // Render the last confirmed server snapshot immediately after app/process recreation.
+    // MongoDB remains authoritative: the request below always revalidates in the background,
+    // and socket events patch this snapshot as soon as profile data changes.
+    var cachedProfile by remember(profileCacheKeys) {
+        mutableStateOf(
+            profileCacheKey.takeIf { it.isNotBlank() }?.let { key ->
+                runCatching { publicProfileSnapshotPrefs.getString("profile:$key", null)?.let { JSONObject(it) } }.getOrNull()
+            }
+        )
+    }
+
+    // No periodic full-profile polling: opening the profile performs the authoritative
+    // fetch, and relevant Socket.IO changes trigger targeted refreshes. This avoids
+    // repeatedly reloading profile, level and family endpoints while the screen is idle.
+
+    val profileAsset: (String) -> String = { rawPath ->
+        val path = rawPath.trim()
+        val currentApi = SocketIOConfig.BASE_URL
+        when {
+            path.isBlank() || path == "null" || path == "undefined" -> ""
+            path.startsWith("data:", true) || path.startsWith("content:", true) || path.startsWith("file:", true) -> path
+            path.startsWith("http://", true) || path.startsWith("https://", true) -> {
+                // Old profile records can still contain a retired Render hostname.
+                path.replace(
+                    Regex("^https?://(?:zyora-group-voice-chat|zyora-server(?:-[a-z0-9]+)?)\\.onrender\\.com", RegexOption.IGNORE_CASE),
+                    currentApi
+                )
+            }
+            path.startsWith("/api/", true) -> "$currentApi$path"
+            path.startsWith("api/", true) || path.startsWith("uploads/", true) ||
+                path.startsWith("storage/", true) || path.startsWith("user-dp/", true) ||
+                path.startsWith("room-dp/", true) -> "$currentApi/$path"
+            path.startsWith("/") && !path.startsWith("/public/", true) &&
+                (path.contains("profile-image", true) || path.contains("rooms/image", true) ||
+                    path.startsWith("/uploads/", true) || path.startsWith("/storage/", true) ||
+                    path.startsWith("/user-dp/", true) || path.startsWith("/room-dp/", true)) -> "$currentApi$path"
+            else -> {
+                val cleanPath = path.trimStart('/').removePrefix("public/")
+                "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/$cleanPath"
+            }
+        }
+    }
+
+    val listState = rememberLazyListState()
+    val isScrolled by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 50 } }
+    
+    val topBarAlpha by animateFloatAsState(
+        targetValue = if (isScrolled) 1f else 0f,
+        animationSpec = tween(300)
+    )
+    
+    // Smooth transition from White (0) to Black (1)
+    val iconTint = androidx.compose.ui.graphics.lerp(Color.White, Color.Black, topBarAlpha)
+
+    var coverPhotos by remember(profileCacheKey, cachedProfile, targetUser?.coverPhoto) {
+        mutableStateOf(ProfilePersistence.stringList(cachedProfile?.optString("coverPhotos", "")).ifEmpty { cachedProfile?.optString("coverPhoto")?.takeIf { it.isNotBlank() && it != "null" }?.let { listOf(it) } ?: targetUser?.coverPhoto?.takeIf { it.isNotBlank() }?.let { listOf(it) } ?: emptyList() }.map { profileAsset(it) })
+    }
+    var albumImages by remember(profileCacheKey, cachedProfile) { mutableStateOf(ProfilePersistence.stringList(cachedProfile?.optString("albumImages", ""))) }
+    val usableProfileImage: (String?) -> String? = { raw ->
+        raw?.trim()?.takeIf { value ->
+            value.isNotBlank() && value != "null" && value != "undefined" &&
+                !value.equals("/default-avatar.png", true) &&
+                !value.equals("default-avatar.png", true) &&
+                !value.endsWith("/default-avatar.png", true)
+        }
+    }
+    var selectedAvatarUri by remember(profileCacheKey, cachedProfile) {
+        mutableStateOf<String?>(
+            sequenceOf("image", "dp", "photo", "photoURL", "photoUrl", "avatar", "avatarUrl", "profileImage", "profileImageUrl", "profile_image", "imageUrl", "picture")
+                .mapNotNull { key -> usableProfileImage(cachedProfile?.optString(key, "")) }
+                .firstOrNull()
+                ?: sequenceOf(targetUser?.image, targetUser?.photo).mapNotNull(usableProfileImage).firstOrNull()
+        )
+    }
+ 
+
+    var showEditSheet by remember { mutableStateOf(false) }
+    var showBackgroundLevelHint by remember { mutableStateOf(false) }
+    LaunchedEffect(showBackgroundLevelHint) {
+        if (showBackgroundLevelHint) {
+            kotlinx.coroutines.delay(1800)
+            showBackgroundLevelHint = false
+        }
+    }
+    var showNameScreen by remember { mutableStateOf(false) }
+    var showAgeScreen by remember { mutableStateOf(false) }
+    var showBioScreen by remember { mutableStateOf(false) }
+    var showActionSheet by remember { mutableStateOf(false) }
+    var showUserReport by remember { mutableStateOf(false) }
+    var isUserBlocked by remember(targetUser?.uid, targetUser?.id, targetUser?.accountId) { mutableStateOf(false) }
+    var blockedByPeer by remember(targetUser?.uid, targetUser?.id, targetUser?.accountId) { mutableStateOf(false) }
+    LaunchedEffect(currentUserId, targetUser?.accountId, targetUser?.uid, targetUser?.id) {
+        val targetId = targetUser?.accountId?.takeIf { it.isNotBlank() } ?: targetUser?.uid?.takeIf { it.isNotBlank() } ?: targetUser?.id.orEmpty()
+        if (currentUserId.isNotBlank() && targetId.isNotBlank()) {
+            val state = withContext(Dispatchers.IO) { fetchZyoraUserBlockState(currentUserId, targetId) }
+            isUserBlocked = state.first
+            blockedByPeer = state.second
+        }
+    }
+    var showChat by remember { mutableStateOf(false) }
+
+    var fullImageIndex by remember { mutableStateOf<Int?>(null) }
+
+    
+    var uriToCrop by remember { mutableStateOf<String?>(null) }
+    var avatarSaving by remember { mutableStateOf(false) }
+    var nameSaving by remember { mutableStateOf(false) }
+
+    var userName by remember(profileCacheKey, cachedProfile) { mutableStateOf(cachedProfile?.optString("name")?.takeIf { it.isNotBlank() && it != "null" } ?: targetUser?.name?.takeIf { it.isNotBlank() } ?: "User") }
+    var userBio by remember(profileCacheKey, cachedProfile, targetUser?.bio) { mutableStateOf(cachedProfile?.optString("bio")?.takeIf { it != "null" } ?: targetUser?.bio ?: "") }
+    var userAge by remember(profileCacheKey, cachedProfile, targetUser?.age) { mutableIntStateOf(cachedProfile?.let { profile -> if (profile.has("age")) profile.optInt("age", targetUser?.age ?: 0) else targetUser?.age ?: 0 } ?: targetUser?.age ?: 0) }
+    
+    var userGender by remember(profileCacheKey, cachedProfile, targetUser?.gender) { mutableStateOf(cachedProfile?.optString("gender")?.takeIf { it.isNotBlank() && it != "null" } ?: targetUser?.gender?.takeIf { it.isNotBlank() } ?: "Male") }
+    
+    var liveProfileTags by remember(profileCacheKey, cachedProfile) { mutableStateOf(cachedProfile) }
+    val publicLevel = zyoraPublicLevel(liveProfileTags)
+    val originalAccNum = targetUser?.displayAccountNumber?.takeIf { it.isNotBlank() } ?: targetUser?.accountId?.takeIf { it.isNotBlank() } ?: "—"
+    val activeSpecialId = liveProfileTags?.optString("vipId", "").orEmpty().takeIf { it.matches(Regex("\\d{1,20}")) && liveProfileTags?.optLong("vipIdExpiresAt", 0L)?.let { expiry -> expiry == 0L || expiry > System.currentTimeMillis() } == true }
+    val displayAccNum = activeSpecialId ?: originalAccNum
+    val hasSpecialIdBadge = activeSpecialId != null && liveProfileTags?.optBoolean("vipIdBadge", false) == true
+    val profileIdentityIds = setOf(displayAccNum, originalAccNum, targetUser?.id.orEmpty(), targetUser?.uid.orEmpty(), targetUser?.accountId.orEmpty()).map { it.trim() }.filter { it.isNotBlank() }.toSet()
+    val isCoreOfficial = profileIdentityIds.any { it == "100002" || it == "100003" }
+    val isNewOfficial = profileIdentityIds.any { it in setOf("1000", "1001", "1002", "1003") }
+    val isRedOfficial = profileIdentityIds.contains("500001")
+    val is500002Official = profileIdentityIds.any { it in setOf("500002", "500003", "500004", "500005") }
+    val isProfileTagActive: (String, Boolean?) -> Boolean = { key, targetValue ->
+        val hasExpiry = liveProfileTags?.has(key + "ExpiresAt") == true
+        val expiry = liveProfileTags?.optLong(key + "ExpiresAt", 0L) ?: 0L
+        val withinDuration = !hasExpiry || expiry == 0L || expiry > System.currentTimeMillis()
+        (targetValue == true && withinDuration) || (liveProfileTags?.optBoolean(key, false) == true && withinDuration)
+    }
+    val showOfficialHead = !is500002Official && (isCoreOfficial || isProfileTagActive("officialHeadTag", targetUser?.officialHeadTag))
+    val showOfficial = isCoreOfficial || isNewOfficial || isRedOfficial || is500002Official || isProfileTagActive("officialTag", targetUser?.officialTag)
+    val showAdmin = !is500002Official && (isCoreOfficial || isProfileTagActive("adminTag", targetUser?.adminTag))
+    val showService = !is500002Official && (isCoreOfficial || isProfileTagActive("serviceTag", targetUser?.serviceTag) || liveProfileTags?.optBoolean("csTag", false) == true)
+    val showHost = !is500002Official && (isCoreOfficial || isProfileTagActive("hostTag", null) || liveProfileTags?.optBoolean("isHost", false) == true)
+    val showCoinSeller = isCoreOfficial || isProfileTagActive("coinSellerTag", targetUser?.coinSellerTag) || liveProfileTags?.optBoolean("coinSeller", false) == true || liveProfileTags?.optBoolean("sellerTag", false) == true
+    val newTagImage = liveProfileTags?.optString("newTagImage", "").orEmpty().takeIf {
+        it.isNotBlank() && (liveProfileTags?.optLong("newTagExpiresAt", 0L) ?: 0L).let { expiry -> expiry == 0L || expiry > System.currentTimeMillis() }
+    }
+    
+    val defaultAvatar = ZYORA_DEFAULT_AVATAR_URL
+    val userPhotoRaw = selectedAvatarUri ?: defaultAvatar
+    val userPhoto = profileAsset(userPhotoRaw)
+
+    val avatarPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        // Keep the provider content:// URI until Save. Converting it to a data:image URI
+        // and then passing that data URI back to ContentResolver made image decoding fail.
+        uri?.let { picked -> uriToCrop = picked.toString() }
+    }
+    val coverPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        uri?.let { picked ->
+            val saved = ProfilePersistence.imageDataUri(context, picked) ?: picked.toString()
+            coroutineScope.launch {
+                val uploaded = if (saved.startsWith("data:image/")) {
+                    withContext(Dispatchers.IO) {
+                        ProfilePersistence.uploadImageToMongoDB(saved, currentUserId, "user-covers", "${currentUserId}-cover")
+                    }
+                } else saved
+                if (!uploaded.isNullOrBlank()) {
+                    coverPhotos = (coverPhotos + profileAsset(uploaded)).take(4)
+                    val fields = mapOf(
+                        "coverPhotos" to org.json.JSONArray(coverPhotos).toString(),
+                        "coverPhoto" to (coverPhotos.firstOrNull() ?: "")
+                    )
+                    ProfilePersistence.save(profileRequestTarget, fields)
+                }
+            }
+        }
+    }
+
+    val albumPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        uri?.let { picked -> if (albumImages.size < 4) { val saved = ProfilePersistence.imageDataUri(context, picked) ?: picked.toString(); albumImages = albumImages + saved; if (!isOtherUser) coroutineScope.launch { val fields = mapOf("albumImages" to org.json.JSONArray(albumImages).toString()); ProfilePersistence.save(profileRequestTarget, fields); } } }
+    }
+    
+    val followers = followersCount
+    var location by remember(profileCacheKey, cachedProfile, targetUser?.country, targetUser?.location) {
+        mutableStateOf(if (targetUser?.accountId?.trim() == "1001" || targetUser?.id?.trim() == "1001" || targetUser?.uid?.trim() == "1001") "Singapore" else sequenceOf(cachedProfile?.optString("countryName", ""), cachedProfile?.optString("country", ""), cachedProfile?.optString("countryCode", ""), cachedProfile?.optString("country_code", ""), targetUser?.country, targetUser?.countryCode, targetUser?.location).map { it?.trim().orEmpty() }.firstOrNull { it.isNotBlank() && it != "null" }.orEmpty())
+    }
+
+
     DisposableEffect(targetPresenceId) {
         if (targetPresenceId.isBlank()) return@DisposableEffect onDispose { }
         val presenceSocket = IO.socket(SocketIOConfig.BASE_URL, IO.Options().apply {
@@ -691,188 +874,6 @@ fun PublicProfileScreen(
             presenceSocket.close()
         }
     }
-    val profileCacheKeys = listOf(profileRequestTarget?.uid, profileRequestTarget?.id, profileRequestTarget?.accountId, profileRequestTarget?.displayAccountNumber).filter { !it.isNullOrBlank() }.map { it!! }.distinct()
-    val profileCacheKey = profileCacheKeys.firstOrNull().orEmpty()
-    // Render the last confirmed server snapshot immediately after app/process recreation.
-    // MongoDB remains authoritative: the request below always revalidates in the background,
-    // and socket events patch this snapshot as soon as profile data changes.
-    var cachedProfile by remember(profileCacheKeys) {
-        mutableStateOf(
-            profileCacheKey.takeIf { it.isNotBlank() }?.let { key ->
-                runCatching { publicProfileSnapshotPrefs.getString("profile:$key", null)?.let { JSONObject(it) } }.getOrNull()
-            }
-        )
-    }
-
-    // No periodic full-profile polling: opening the profile performs the authoritative
-    // fetch, and relevant Socket.IO changes trigger targeted refreshes. This avoids
-    // repeatedly reloading profile, level and family endpoints while the screen is idle.
-
-    val profileAsset: (String) -> String = { rawPath ->
-        val path = rawPath.trim()
-        val currentApi = SocketIOConfig.BASE_URL
-        when {
-            path.isBlank() || path == "null" || path == "undefined" -> ""
-            path.startsWith("data:", true) || path.startsWith("content:", true) || path.startsWith("file:", true) -> path
-            path.startsWith("http://", true) || path.startsWith("https://", true) -> {
-                // Old profile records can still contain a retired Render hostname.
-                path.replace(
-                    Regex("^https?://(?:zyora-group-voice-chat|zyora-server(?:-[a-z0-9]+)?)\\.onrender\\.com", RegexOption.IGNORE_CASE),
-                    currentApi
-                )
-            }
-            path.startsWith("/api/", true) -> "$currentApi$path"
-            path.startsWith("api/", true) || path.startsWith("uploads/", true) ||
-                path.startsWith("storage/", true) || path.startsWith("user-dp/", true) ||
-                path.startsWith("room-dp/", true) -> "$currentApi/$path"
-            path.startsWith("/") && !path.startsWith("/public/", true) &&
-                (path.contains("profile-image", true) || path.contains("rooms/image", true) ||
-                    path.startsWith("/uploads/", true) || path.startsWith("/storage/", true) ||
-                    path.startsWith("/user-dp/", true) || path.startsWith("/room-dp/", true)) -> "$currentApi$path"
-            else -> {
-                val cleanPath = path.trimStart('/').removePrefix("public/")
-                "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/$cleanPath"
-            }
-        }
-    }
-
-    val listState = rememberLazyListState()
-    val isScrolled by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 50 } }
-    
-    val topBarAlpha by animateFloatAsState(
-        targetValue = if (isScrolled) 1f else 0f,
-        animationSpec = tween(300)
-    )
-    
-    // Smooth transition from White (0) to Black (1)
-    val iconTint = androidx.compose.ui.graphics.lerp(Color.White, Color.Black, topBarAlpha)
-
-    var coverPhotos by remember(profileCacheKey, cachedProfile, targetUser?.coverPhoto) {
-        mutableStateOf(ProfilePersistence.stringList(cachedProfile?.optString("coverPhotos", "")).ifEmpty { cachedProfile?.optString("coverPhoto")?.takeIf { it.isNotBlank() && it != "null" }?.let { listOf(it) } ?: targetUser?.coverPhoto?.takeIf { it.isNotBlank() }?.let { listOf(it) } ?: emptyList() }.map { profileAsset(it) })
-    }
-    var albumImages by remember(profileCacheKey, cachedProfile) { mutableStateOf(ProfilePersistence.stringList(cachedProfile?.optString("albumImages", ""))) }
-    val usableProfileImage: (String?) -> String? = { raw ->
-        raw?.trim()?.takeIf { value ->
-            value.isNotBlank() && value != "null" && value != "undefined" &&
-                !value.equals("/default-avatar.png", true) &&
-                !value.equals("default-avatar.png", true) &&
-                !value.endsWith("/default-avatar.png", true)
-        }
-    }
-    var selectedAvatarUri by remember(profileCacheKey, cachedProfile) {
-        mutableStateOf<String?>(
-            sequenceOf("image", "dp", "photo", "photoURL", "photoUrl", "avatar", "avatarUrl", "profileImage", "profileImageUrl", "profile_image", "imageUrl", "picture")
-                .mapNotNull { key -> usableProfileImage(cachedProfile?.optString(key, "")) }
-                .firstOrNull()
-                ?: sequenceOf(targetUser?.image, targetUser?.photo).mapNotNull(usableProfileImage).firstOrNull()
-        )
-    }
- 
-
-    var showEditSheet by remember { mutableStateOf(false) }
-    var showBackgroundLevelHint by remember { mutableStateOf(false) }
-    LaunchedEffect(showBackgroundLevelHint) {
-        if (showBackgroundLevelHint) {
-            kotlinx.coroutines.delay(1800)
-            showBackgroundLevelHint = false
-        }
-    }
-    var showNameScreen by remember { mutableStateOf(false) }
-    var showAgeScreen by remember { mutableStateOf(false) }
-    var showBioScreen by remember { mutableStateOf(false) }
-    var showActionSheet by remember { mutableStateOf(false) }
-    var showUserReport by remember { mutableStateOf(false) }
-    var isUserBlocked by remember(targetUser?.uid, targetUser?.id, targetUser?.accountId) { mutableStateOf(false) }
-    var blockedByPeer by remember(targetUser?.uid, targetUser?.id, targetUser?.accountId) { mutableStateOf(false) }
-    LaunchedEffect(currentUserId, targetUser?.accountId, targetUser?.uid, targetUser?.id) {
-        val targetId = targetUser?.accountId?.takeIf { it.isNotBlank() } ?: targetUser?.uid?.takeIf { it.isNotBlank() } ?: targetUser?.id.orEmpty()
-        if (currentUserId.isNotBlank() && targetId.isNotBlank()) {
-            val state = withContext(Dispatchers.IO) { fetchZyoraUserBlockState(currentUserId, targetId) }
-            isUserBlocked = state.first
-            blockedByPeer = state.second
-        }
-    }
-    var showChat by remember { mutableStateOf(false) }
-
-    var fullImageIndex by remember { mutableStateOf<Int?>(null) }
-
-    
-    var uriToCrop by remember { mutableStateOf<String?>(null) }
-    var avatarSaving by remember { mutableStateOf(false) }
-    var nameSaving by remember { mutableStateOf(false) }
-
-    var userName by remember(profileCacheKey, cachedProfile) { mutableStateOf(cachedProfile?.optString("name")?.takeIf { it.isNotBlank() && it != "null" } ?: targetUser?.name?.takeIf { it.isNotBlank() } ?: "User") }
-    var userBio by remember(profileCacheKey, cachedProfile, targetUser?.bio) { mutableStateOf(cachedProfile?.optString("bio")?.takeIf { it != "null" } ?: targetUser?.bio ?: "") }
-    var userAge by remember(profileCacheKey, cachedProfile, targetUser?.age) { mutableIntStateOf(cachedProfile?.let { profile -> if (profile.has("age")) profile.optInt("age", targetUser?.age ?: 0) else targetUser?.age ?: 0 } ?: targetUser?.age ?: 0) }
-    
-    var userGender by remember(profileCacheKey, cachedProfile, targetUser?.gender) { mutableStateOf(cachedProfile?.optString("gender")?.takeIf { it.isNotBlank() && it != "null" } ?: targetUser?.gender?.takeIf { it.isNotBlank() } ?: "Male") }
-    
-    var liveProfileTags by remember(profileCacheKey, cachedProfile) { mutableStateOf(cachedProfile) }
-    val publicLevel = zyoraPublicLevel(liveProfileTags)
-    val originalAccNum = targetUser?.displayAccountNumber?.takeIf { it.isNotBlank() } ?: targetUser?.accountId?.takeIf { it.isNotBlank() } ?: "—"
-    val activeSpecialId = liveProfileTags?.optString("vipId", "").orEmpty().takeIf { it.matches(Regex("\\d{1,20}")) && liveProfileTags?.optLong("vipIdExpiresAt", 0L)?.let { expiry -> expiry == 0L || expiry > System.currentTimeMillis() } == true }
-    val displayAccNum = activeSpecialId ?: originalAccNum
-    val hasSpecialIdBadge = activeSpecialId != null && liveProfileTags?.optBoolean("vipIdBadge", false) == true
-    val profileIdentityIds = setOf(displayAccNum, originalAccNum, targetUser?.id.orEmpty(), targetUser?.uid.orEmpty(), targetUser?.accountId.orEmpty()).map { it.trim() }.filter { it.isNotBlank() }.toSet()
-    val isCoreOfficial = profileIdentityIds.any { it == "100002" || it == "100003" }
-    val isNewOfficial = profileIdentityIds.any { it in setOf("1000", "1001", "1002", "1003") }
-    val isRedOfficial = profileIdentityIds.contains("500001")
-    val is500002Official = profileIdentityIds.any { it in setOf("500002", "500003", "500004", "500005") }
-    val isProfileTagActive: (String, Boolean?) -> Boolean = { key, targetValue ->
-        val hasExpiry = liveProfileTags?.has(key + "ExpiresAt") == true
-        val expiry = liveProfileTags?.optLong(key + "ExpiresAt", 0L) ?: 0L
-        val withinDuration = !hasExpiry || expiry == 0L || expiry > System.currentTimeMillis()
-        (targetValue == true && withinDuration) || (liveProfileTags?.optBoolean(key, false) == true && withinDuration)
-    }
-    val showOfficialHead = !is500002Official && (isCoreOfficial || isProfileTagActive("officialHeadTag", targetUser?.officialHeadTag))
-    val showOfficial = isCoreOfficial || isNewOfficial || isRedOfficial || is500002Official || isProfileTagActive("officialTag", targetUser?.officialTag)
-    val showAdmin = !is500002Official && (isCoreOfficial || isProfileTagActive("adminTag", targetUser?.adminTag))
-    val showService = !is500002Official && (isCoreOfficial || isProfileTagActive("serviceTag", targetUser?.serviceTag) || liveProfileTags?.optBoolean("csTag", false) == true)
-    val showHost = !is500002Official && (isCoreOfficial || isProfileTagActive("hostTag", null) || liveProfileTags?.optBoolean("isHost", false) == true)
-    val showCoinSeller = isCoreOfficial || isProfileTagActive("coinSellerTag", targetUser?.coinSellerTag) || liveProfileTags?.optBoolean("coinSeller", false) == true || liveProfileTags?.optBoolean("sellerTag", false) == true
-    val newTagImage = liveProfileTags?.optString("newTagImage", "").orEmpty().takeIf {
-        it.isNotBlank() && (liveProfileTags?.optLong("newTagExpiresAt", 0L) ?: 0L).let { expiry -> expiry == 0L || expiry > System.currentTimeMillis() }
-    }
-    
-    val defaultAvatar = ZYORA_DEFAULT_AVATAR_URL
-    val userPhotoRaw = selectedAvatarUri ?: defaultAvatar
-    val userPhoto = profileAsset(userPhotoRaw)
-
-    val avatarPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        // Keep the provider content:// URI until Save. Converting it to a data:image URI
-        // and then passing that data URI back to ContentResolver made image decoding fail.
-        uri?.let { picked -> uriToCrop = picked.toString() }
-    }
-    val coverPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        uri?.let { picked ->
-            val saved = ProfilePersistence.imageDataUri(context, picked) ?: picked.toString()
-            coroutineScope.launch {
-                val uploaded = if (saved.startsWith("data:image/")) {
-                    withContext(Dispatchers.IO) {
-                        ProfilePersistence.uploadImageToMongoDB(saved, currentUserId, "user-covers", "${currentUserId}-cover")
-                    }
-                } else saved
-                if (!uploaded.isNullOrBlank()) {
-                    coverPhotos = (coverPhotos + profileAsset(uploaded)).take(4)
-                    val fields = mapOf(
-                        "coverPhotos" to org.json.JSONArray(coverPhotos).toString(),
-                        "coverPhoto" to (coverPhotos.firstOrNull() ?: "")
-                    )
-                    ProfilePersistence.save(profileRequestTarget, fields)
-                }
-            }
-        }
-    }
-
-    val albumPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        uri?.let { picked -> if (albumImages.size < 4) { val saved = ProfilePersistence.imageDataUri(context, picked) ?: picked.toString(); albumImages = albumImages + saved; if (!isOtherUser) coroutineScope.launch { val fields = mapOf("albumImages" to org.json.JSONArray(albumImages).toString()); ProfilePersistence.save(profileRequestTarget, fields); } } }
-    }
-    
-    val followers = followersCount
-    var location by remember(profileCacheKey, cachedProfile, targetUser?.country, targetUser?.location) {
-        mutableStateOf(if (targetUser?.accountId?.trim() == "1001" || targetUser?.id?.trim() == "1001" || targetUser?.uid?.trim() == "1001") "Singapore" else sequenceOf(cachedProfile?.optString("countryName", ""), cachedProfile?.optString("country", ""), cachedProfile?.optString("countryCode", ""), cachedProfile?.optString("country_code", ""), targetUser?.country, targetUser?.countryCode, targetUser?.location).map { it?.trim().orEmpty() }.firstOrNull { it.isNotBlank() && it != "null" }.orEmpty())
-    }
-
 
     LaunchedEffect(myFollowIdentity, targetFollowIdentity) {
         if (myFollowIdentity.isNotBlank() && targetFollowIdentity.isNotBlank() && !followBusy) {
