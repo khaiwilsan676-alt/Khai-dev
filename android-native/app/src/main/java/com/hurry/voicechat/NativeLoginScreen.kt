@@ -151,13 +151,8 @@ fun NativeLoginScreen(onLoginSuccess: () -> Unit) {
         }
     }
 
-    // Pre-check device/saved-account ban status & pre-warm server on screen open
-    LaunchedEffect(Unit) {
-        val banned = withContext(Dispatchers.IO) {
-            checkPreLoginBan(context)
-        }
-        cachedDeviceBanned = banned
-    }
+    // Login screen startup is local-only. The mandatory account/device ban
+    // validation runs after Firebase authentication, before login completes.
 
     val legacyGoogleLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
