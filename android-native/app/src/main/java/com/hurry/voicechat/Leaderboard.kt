@@ -894,121 +894,6 @@ private suspend fun loadZyoraLeaderboardFromXml(tab: String, period: String): Zy
     return ZyoraLeaderboardData(ranked, periodEnd)
 }
 
-private suspend fun loadZyoraLeaderboard(tab: String, period: String): ZyoraLeaderboardData =
-    withContext(Dispatchers.IO) {
-        val encodedTab = URLEncoder.encode(tab, "UTF-8")
-        val encodedPeriod = URLEncoder.encode(period, "UTF-8")
-        val root = ZyoraDataCache.getJson(
-            context = appContext(),
-            key = "home-leaderboard:$tab:$period",
-            maxAgeMs = 15_000L
-        ) {
-            val connection = (ZyoraHttpGateway.openConnection("${SocketIOConfig.BASE_URL}/api/leaderboard?tab=$encodedTab&period=$encodedPeriod&_=${System.currentTimeMillis()}") as HttpURLConnection).apply {
-                connectTimeout = 10000
-                readTimeout = 12000
-                useCaches = false
-                setRequestProperty("Cache-Control", "no-cache, no-store")
-                setRequestProperty("Pragma", "no-cache")
-            }
-            try {
-                val status = connection.responseCode
-                if (status !in 200..299) null
-                else JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
-            } finally {
-                connection.disconnect()
-            }
-        } ?: throw java.io.IOException("Leaderboard API unavailable")
-        val array = root.optJSONArray("leaderboard")
-                ?: throw java.io.IOException("Leaderboard API response is missing leaderboard rows")
-            val isRoomTab = tab == "room"
-            val rows = (0 until (array?.length() ?: 0)).mapNotNull { index ->
-                val item = array?.optJSONObject(index) ?: return@mapNotNull null
-                val ownerObj = item.optJSONObject("owner") ?: item.optJSONObject("host")
-                val parsedOwnerId = listOf("ownerId", "hostId", "creatorId", "userId", "ownerUid", "hostUid", "uid")
-                    .firstNotNullOfOrNull { key -> item.optString(key).takeIf { it.isNotBlank() } }
-                    ?: ownerObj?.let { o ->
-                        listOf("userId", "id", "_id", "uid").firstNotNullOfOrNull { key -> o.optString(key).takeIf { it.isNotBlank() } }
-                    }.orEmpty()
-                val parsedOwnerName = listOf("ownerName", "hostName", "creatorName", "userName")
-                    .firstNotNullOfOrNull { key -> item.optString(key).takeIf { it.isNotBlank() } }
-                    ?: ownerObj?.optString("name").orEmpty()
-                ZyoraRank(
-                    id = item.optString(if (isRoomTab) "roomId" else "userId")
-                        .ifBlank { item.optString("id").ifBlank { item.optString("_id") } },
-                    name = item.optString("name", "User"),
-                    image = item.optString("image")
-                        .ifBlank { item.optString("avatar").ifBlank { item.optString("roomImage").ifBlank { item.optString("cover") } } },
-                    coins = item.optLong("coins"),
-                    country = item.optString("country"),
-                    gender = item.optString("gender").ifBlank { "Male" },
-                    level = zyoraPublicLevel(item),
-                    ownerId = parsedOwnerId,
-                    ownerName = parsedOwnerName,
-                    isRoom = isRoomTab,
-                    rank = item.optInt("rank", 0).takeIf { it > 0 } ?: (index + 1)
-                )
-            }
-            val levelResolvedRows = rows
-            val byRank = levelResolvedRows.associateBy { it.rank.takeIf { rank -> rank > 0 } ?: (levelResolvedRows.indexOf(it) + 1) }
-            val maxRank = byRank.keys.maxOrNull()?.coerceAtMost(100) ?: 0
-            val rankedRows = if (maxRank == 0) rows else (1..maxRank).map { rank ->
-                byRank[rank] ?: ZyoraRank(
-                    id = "", name = "", image = "", coins = 0L, rank = rank,
-                    isRoom = isRoomTab
-                )
-            }
-        ZyoraLeaderboardData(rankedRows, root.optLong("endsAt"))
-    }
-
-// Parse the complete server leaderboard snapshot delivered through Socket.IO.
-// The server returns up to 50 ranked rows; preserve rank gaps and never trim to top 3.
-private fun parseSocketLeaderboardSnapshot(root: JSONObject, tab: String): ZyoraLeaderboardData? = runCatching {
-    val array = root.optJSONArray("leaderboard") ?: return@runCatching null
-    val isRoomTab = tab == "room"
-    val rows = (0 until minOf(array.length(), 50)).mapNotNull { index ->
-        val item = array.optJSONObject(index) ?: return@mapNotNull null
-        val ownerObj = item.optJSONObject("owner") ?: item.optJSONObject("host")
-        val parsedOwnerId = listOf("ownerId", "hostId", "creatorId", "userId", "ownerUid", "hostUid", "uid")
-            .firstNotNullOfOrNull { key -> item.optString(key).takeIf { it.isNotBlank() } }
-            ?: ownerObj?.let { owner ->
-                listOf("userId", "id", "_id", "uid").firstNotNullOfOrNull { key -> owner.optString(key).takeIf { it.isNotBlank() } }
-            }.orEmpty()
-        val parsedOwnerName = listOf("ownerName", "hostName", "creatorName", "userName")
-            .firstNotNullOfOrNull { key -> item.optString(key).takeIf { it.isNotBlank() } }
-            ?: ownerObj?.optString("name").orEmpty()
-        ZyoraRank(
-            id = item.optString(if (isRoomTab) "roomId" else "userId")
-                .ifBlank { item.optString("id").ifBlank { item.optString("_id") } },
-            name = item.optString("name", "User"),
-            image = item.optString("image")
-                .ifBlank { item.optString("avatar").ifBlank { item.optString("roomImage").ifBlank { item.optString("cover") } } },
-            coins = item.optLong("coins"),
-            country = item.optString("country"),
-            gender = item.optString("gender").ifBlank { "Male" },
-            level = zyoraPublicLevel(item),
-            ownerId = parsedOwnerId,
-            ownerName = parsedOwnerName,
-            isRoom = isRoomTab,
-            rank = item.optInt("rank", 0).takeIf { it > 0 } ?: (index + 1)
-        )
-    }
-    val byRank = rows.associateBy { it.rank }
-    val maxRank = (byRank.keys.maxOrNull() ?: 0).coerceAtMost(50)
-    val rankedRows = if (maxRank == 0) rows else (1..maxRank).map { rank ->
-        byRank[rank] ?: ZyoraRank(
-            id = "", name = "", image = "", coins = 0L, rank = rank, isRoom = isRoomTab
-        )
-    }
-    ZyoraLeaderboardData(rankedRows.take(50), root.optLong("endsAt"))
-}.getOrNull()
-
-
-private suspend fun fetchLeaderboardTabData(tab: String, period: String): ZyoraLeaderboardData? =
-    // All leaderboard tabs use the same Redis-backed live XML stream.
-    // A tab/period switch reads the latest in-memory snapshot; socket updates
-    // re-run this parser. Never issue a second HTTP leaderboard request.
-    runCatching { loadZyoraLeaderboardFromXml(tab, period) }.getOrNull()
-
 private suspend fun loadZyoraOwnRoom(ownUserIds: Set<String>, ownName: String): ZyoraOwnRoom? =
     withContext(Dispatchers.IO) {
         if (ownUserIds.isEmpty() && ownName.isBlank()) return@withContext null
@@ -1228,7 +1113,6 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
         }
     }
     var period by remember { mutableStateOf("daily") }
-    var liveRefreshSignal by remember { mutableIntStateOf(0) }
     var showRules by remember { mutableStateOf(false) }
 
     // Warm in-memory + disk cache so screen doesn't reload again & again
@@ -1291,10 +1175,7 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
         }
 
         val connectListener = Emitter.Listener {
-            mainHandler.post {
-                leaderboardSocketConnected = true
-                requestCurrentPeriod()
-            }
+            mainHandler.post { leaderboardSocketConnected = true }
         }
         val disconnectListener = Emitter.Listener {
             mainHandler.post { leaderboardSocketConnected = false }
@@ -1466,126 +1347,19 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
         ownCoins
     }
 
-    // SMART INITIAL PRELOAD: Honour + Charm + Room teeno ka data aane par hi splash hatayega.
-    // Agar cache mein pehle se data hai toh splash super fast complete hoga, aur background me sirf diff sync hoga.
+    // Hydrate the existing Top-50 cache immediately; Socket.IO supplies the canonical live snapshot.
     LaunchedEffect(Unit) {
         val hydrated = withContext(Dispatchers.IO) {
             LeaderboardSmartCache.hydrateFromDiskIfNeeded(context)
         }
         if (hydrated.isNotEmpty()) {
-            leaderboardCache = hydrated
+            leaderboardCache = leaderboardCache + hydrated
         }
-
-        val preloadPeriod = period
-        val requiredTabs = listOf("honour", "charm", "room")
-        val allCachedNow = LeaderboardSmartCache.hasAllTabs(preloadPeriod)
-
-        if (LeaderboardSmartCache.initialSplashCompleted && allCachedNow) {
-            // Session mein already loaded hai: dobara loading bilkul nahi dikhani
-            showSplashLoading = false
+        if (listOf("honour", "charm", "room").all { LeaderboardSmartCache.get("$it|$period") != null }) {
             initialPreloadReady = true
-            // Silent incremental background sync (+ / - only)
-            coroutineScope {
-                requiredTabs.forEach { t ->
-                    launch {
-                        val latest = fetchLeaderboardTabData(t, preloadPeriod)
-                        if (latest != null) {
-                            val key = "$t|$preloadPeriod"
-                            val (merged, changed) = LeaderboardSmartCache.putIfChanged(context, key, latest)
-                            if (changed) {
-                                leaderboardCache = leaderboardCache + (key to merged)
-                            }
-                        }
-                    }
-                }
-            }
-        } else if (allCachedNow) {
-            // Disk cache se data ready hai -> Fast smooth loading splash!
-            splashProgress = 0.62f
-            delay(80L)
-            splashProgress = 1f
-            delay(130L)
             LeaderboardSmartCache.initialSplashCompleted = true
             showSplashLoading = false
-            initialPreloadReady = true
-            // Background mein silent incremental sync (+ / - only)
-            coroutineScope {
-                requiredTabs.forEach { t ->
-                    launch {
-                        val latest = fetchLeaderboardTabData(t, preloadPeriod)
-                        if (latest != null) {
-                            val key = "$t|$preloadPeriod"
-                            val (merged, changed) = LeaderboardSmartCache.putIfChanged(context, key, latest)
-                            if (changed) {
-                                leaderboardCache = leaderboardCache + (key to merged)
-                            }
-                        }
-                    }
-                }
-            }
-        } else {
-            // Fresh load: teeno (Honour, Charm, Room) parallel fetch honge, sab aane par hi splash hatega
-            showSplashLoading = true
-            splashProgress = 0.16f
-            var doneCount = 0
-            coroutineScope {
-                val smoothTicker = launch {
-                    while (doneCount < requiredTabs.size && splashProgress < 0.88f) {
-                        delay(180L)
-                        val cap = when (doneCount) {
-                            0 -> 0.34f
-                            1 -> 0.62f
-                            else -> 0.88f
-                        }
-                        if (splashProgress < cap) {
-                            splashProgress = (splashProgress + 0.04f).coerceAtMost(cap)
-                        }
-                    }
-                }
-                val jobs = requiredTabs.map { t ->
-                    async {
-                        val latest = fetchLeaderboardTabData(t, preloadPeriod)
-                        if (latest != null) {
-                            val key = "$t|$preloadPeriod"
-                            val (merged, changed) = LeaderboardSmartCache.putIfChanged(context, key, latest)
-                            if (changed) {
-                                leaderboardCache = leaderboardCache + (key to merged)
-                            }
-                        }
-                        doneCount++
-                        splashProgress = when (doneCount) {
-                            1 -> maxOf(splashProgress, 0.45f)
-                            2 -> maxOf(splashProgress, 0.78f)
-                            else -> 1f
-                        }
-                    }
-                }
-                jobs.forEach { it.await() }
-                smoothTicker.cancel()
-            }
             splashProgress = 1f
-            delay(150L)
-            LeaderboardSmartCache.initialSplashCompleted = true
-            showSplashLoading = false
-            initialPreloadReady = true
-        }
-    }
-
-    // INCREMENTAL REFRESH & TAB/PERIOD SWITCH (Kabhi poora reload/rewrite ya splash dobara nahi chalayega)
-    var lastHandledRefreshKey by remember { mutableStateOf("$tab|$period|0") }
-    LaunchedEffect(tab, period, liveRefreshSignal, initialPreloadReady) {
-        if (!initialPreloadReady) return@LaunchedEffect
-        val signature = "$tab|$period|$liveRefreshSignal"
-        val requestedKey = "$tab|$period"
-        if (signature == lastHandledRefreshKey && requestedKey in leaderboardCache) return@LaunchedEffect
-        lastHandledRefreshKey = signature
-
-        val latest = fetchLeaderboardTabData(tab, period)
-        if (latest != null) {
-            val (merged, changed) = LeaderboardSmartCache.putIfChanged(context, requestedKey, latest)
-            if (changed) {
-                leaderboardCache = leaderboardCache + (requestedKey to merged)
-            }
         }
     }
 
