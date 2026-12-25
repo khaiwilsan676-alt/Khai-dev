@@ -1972,33 +1972,8 @@ fun StorePage(onBack: () -> Unit = {}, initialView: String = "store", userId: St
         }
     }
 
-    // Wallet balance stays fresh while avoiding a five-second HTTP poll loop.
-    // Purchases/equips still update local state immediately from their server response.
-    LaunchedEffect(storeUserId, isActive) {
-        if (!isActive || storeUserId.isBlank()) return@LaunchedEffect
-        while (true) {
-            delay(10_000L)
-            val latest = withContext(Dispatchers.IO) {
-                runCatching {
-                    val idToken = SocketIOConfig.getFirebaseIdToken() ?: error("Please sign in again.")
-                    val encoded = URLEncoder.encode(storeUserId, "UTF-8")
-                    val c = (URL("https://zyora-group-voice-chat.onrender.com/api/lucky-bag/wallet/$encoded").openConnection() as HttpURLConnection).apply { setRequestProperty("Authorization", "Bearer $idToken")
-                        connectTimeout = 8000; readTimeout = 8000; useCaches = false
-                        setRequestProperty("Cache-Control", "no-cache, no-store")
-                    }
-                    val code = c.responseCode
-                    val stream = if (code in 200..299) c.inputStream else c.errorStream
-                    val json = JSONObject(stream.bufferedReader().use { it.readText() })
-                    c.disconnect()
-                    if (code !in 200..299) error("Wallet unavailable")
-                    json.optLong("balance", 0L).coerceAtLeast(0L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-                }.getOrNull()
-            }
-            if (latest != null && latest != balance) {
-                balance = latest
-            }
-        }
-    }
+    // No periodic wallet HTTP polling. Wallet changes are reflected by
+    // purchase/equip responses and the authenticated wallet live-sync path.
     val isBag = currentView == "bag"
     val catalogIds = nativeStoreItems.map { it.id }.toSet()
     val grantedInventoryItems = if (isBag) {
