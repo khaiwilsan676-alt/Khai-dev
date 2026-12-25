@@ -1863,31 +1863,7 @@ private fun DragonBattleMainOverlay(
                 android.util.Log.w("DragonBattle", "Wallet auth is not ready; pending transactions remain queued")
                 return@withLock
             }
-            val response = withContext(Dispatchers.IO) {
-                val idToken = readyIdToken
-                val connection = (URL("${SocketIOConfig.BASE_URL}/api/wallet/game-batch").openConnection() as HttpURLConnection).apply { setRequestProperty("Authorization", "Bearer $idToken");
-                    requestMethod = "POST"
-                    connectTimeout = 12000
-                    readTimeout = 20000
-                    doOutput = true
-                    setRequestProperty("Content-Type", "application/json; charset=utf-8")
-                    setRequestProperty("Cache-Control", "no-cache")
-                    setRequestProperty("Accept", "application/json")
-                }
-                try {
-                    val payload = JSONObject().put("userId", dragonWalletUserId)
-                        .put("game", "dragon-battle").put("transactions", transactions)
-                    connection.outputStream.bufferedWriter().use { it.write(payload.toString()) }
-                    val code = connection.responseCode
-                    val body = (if (code in 200..299) connection.inputStream else connection.errorStream)
-                        ?.bufferedReader()?.use { it.readText() }.orEmpty()
-                    val json = JSONObject(body)
-                    if (code !in 200..299 || !json.optBoolean("success")) {
-                        error(json.optString("error", "Dragon Battle wallet batch failed"))
-                    }
-                    json
-                } finally { connection.disconnect() }
-            }
+            val response = SocketIOConfig.requestGameWallet(dragonGameSocket, "game_wallet_batch", JSONObject().put("userId", dragonWalletUserId).put("game", "dragon-battle").put("transactions", transactions))
             val processedIds = response.optJSONArray("processedIds") ?: JSONArray()
             val rejectedIds = response.optJSONArray("rejectedIds") ?: JSONArray()
             val completedIds = mutableSetOf<String>()
