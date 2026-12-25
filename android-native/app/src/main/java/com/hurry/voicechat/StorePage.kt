@@ -1779,8 +1779,7 @@ fun StorePage(onBack: () -> Unit = {}, initialView: String = "store", userId: St
     val storeScope = rememberCoroutineScope()
     var clockNow by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
-    // Authenticated Socket.IO inventory snapshots keep Store/Bag current without polling.
-    // Keep the one-time HTTP cold-start read below as a fallback.
+    // Authenticated Socket.IO inventory and wallet snapshots keep Store/Bag current.
     DisposableEffect(storeInventoryUserId, isActive) {
         if (storeInventoryUserId.isBlank() || !isActive) return@DisposableEffect onDispose { }
         val socket = io.socket.client.IO.socket(SocketIOConfig.BASE_URL)
@@ -1845,10 +1844,8 @@ fun StorePage(onBack: () -> Unit = {}, initialView: String = "store", userId: St
         }
     }
 
-    // Hydrate the last server-confirmed inventory snapshot immediately. The
-    // network refresh below remains authoritative and replaces this snapshot;
-    // this prevents Bag from falsely showing "No data" while Render is waking
-    // up or when a temporary inventory request fails.
+    // Hydrate the last server-confirmed inventory immediately. The socket
+    // snapshot replaces it on connect without a separate HTTP round-trip.
     LaunchedEffect(storeInventoryUserId) {
         if (storeInventoryUserId.isBlank()) return@LaunchedEffect
         val cached = readNativeStoreInventoryCache(appContext, storeInventoryUserId)
