@@ -497,7 +497,16 @@ fun HomeScreen(
                     val category = payload.optString("tab").lowercase()
                     if (category !in listOf("honour", "charm", "room")) return
                     val rows = payload.optJSONArray("leaderboard") ?: return
-                    if (rows.length() == 0) return
+                    if (rows.length() == 0) {
+                        NativeLeaderboardAvatarCache.avatars[category] = listOf("", "", "")
+                        NativeLeaderboardAvatarCache.save(context, category, listOf("", "", ""))
+                        if (listOf("honour", "charm", "room").all { it in NativeLeaderboardAvatarCache.avatars }) {
+                            NativeLeaderboardAvatarCache.lastRefreshAt = System.currentTimeMillis()
+                            NativeLeaderboardAvatarCache.saveRefreshTime(context)
+                            leaderboardAvatarsReady = true
+                        }
+                        return
+                    }
                     val ranked = (0 until minOf(3, rows.length())).map { index ->
                         val row = rows.optJSONObject(index) ?: JSONObject()
                         val raw = sequenceOf("image", "dp", "photoURL", "photoUrl", "avatar", "avatarUrl", "profileImage", "picture")
@@ -505,7 +514,7 @@ fun HomeScreen(
                             .firstOrNull { it.isNotBlank() && it != "null" && it != "undefined" &&
                                 !it.equals("/default-avatar.png", true) && !it.equals("default-avatar.png", true) }.orEmpty()
                         when {
-                            raw.isBlank() -> NativeLeaderboardAvatarCache.avatars[category]?.getOrNull(index).orEmpty()
+                            raw.isBlank() -> ""
                             raw.startsWith("data:image/", true) -> raw
                             raw.startsWith("http://", true) || raw.startsWith("https://", true) ->
                                 raw.replace(Regex("^https?://(?:zyora-group-voice-chat|zyora-server(?:-[a-z0-9]+)?)\\.onrender\\.com", RegexOption.IGNORE_CASE), "https://zyora-group-voice-chat.onrender.com")
@@ -514,8 +523,7 @@ fun HomeScreen(
                             else -> RAW + raw.trimStart('/')
                         }
                     }
-                    val old = NativeLeaderboardAvatarCache.avatars[category].orEmpty()
-                    val next = (0..2).map { ranked.getOrNull(it).orEmpty().ifBlank { old.getOrNull(it).orEmpty() } }
+                    val next = (0..2).map { ranked.getOrNull(it).orEmpty() }
                     NativeLeaderboardAvatarCache.avatars[category] = listOf(next.getOrNull(1).orEmpty(), next[0], next.getOrNull(2).orEmpty())
                     NativeLeaderboardAvatarCache.save(context, category, NativeLeaderboardAvatarCache.avatars[category].orEmpty())
                     if (listOf("honour", "charm", "room").all { key ->
@@ -570,14 +578,20 @@ fun HomeScreen(
                         }
                     })
                 }
-                socket.on("home_banners_updated", homeBannersListener)\n                socket.on("leaderboard_snapshot_updated", leaderboardSnapshotListener)\n                socket.on("leaderboard_updated", leaderboardUpdatedListener)\n                socket.on("leaderboard_daily_reset", leaderboardResetListener)
+                socket.on("home_banners_updated", homeBannersListener)
+                socket.on("leaderboard_snapshot_updated", leaderboardSnapshotListener)
+                socket.on("leaderboard_updated", leaderboardUpdatedListener)
+                socket.on("leaderboard_daily_reset", leaderboardResetListener)
                 socket.on("global_room_presence", presenceListener)
                 socket.on("room_catalogue_upsert", catalogueUpsertListener)
                 socket.on("room_catalogue_delete", catalogueDeleteListener)
                 socket.on(Socket.EVENT_CONNECT, connectListener)
                 socket.connect()
                 onDispose {
-                    socket.off("home_banners_updated", homeBannersListener)\n                    socket.off("leaderboard_snapshot_updated", leaderboardSnapshotListener)\n                    socket.off("leaderboard_updated", leaderboardUpdatedListener)\n                    socket.off("leaderboard_daily_reset", leaderboardResetListener)
+                    socket.off("home_banners_updated", homeBannersListener)
+                    socket.off("leaderboard_snapshot_updated", leaderboardSnapshotListener)
+                    socket.off("leaderboard_updated", leaderboardUpdatedListener)
+                    socket.off("leaderboard_daily_reset", leaderboardResetListener)
                     socket.off("global_room_presence", presenceListener)
                     socket.off("room_catalogue_upsert", catalogueUpsertListener)
                     socket.off("room_catalogue_delete", catalogueDeleteListener)
