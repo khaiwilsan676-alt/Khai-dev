@@ -1330,28 +1330,8 @@ fun Wildparty(onClose:()->Unit={},onMinimize:()->Unit={},modifier:Modifier=Modif
       walletCachePrefs.edit().putLong("balance_$walletUserId",balance).apply()
      }
     }
-    val encoded=java.net.URLEncoder.encode(walletUserId,"UTF-8")
-     val idToken=SocketIOConfig.getFirebaseIdToken()?:error("Please sign in again.")
-    val walletConnection=(URL("${SocketIOConfig.BASE_URL}/api/lucky-bag/wallet/$encoded").openConnection() as HttpURLConnection).apply{
-        setRequestProperty("Authorization","Bearer $idToken")
-     connectTimeout=12000;readTimeout=12000;setRequestProperty("Cache-Control","no-cache")
-    }
-    try{
-     if(walletConnection.responseCode !in 200..299) error("Wallet unavailable")
-     val wallet=JSONObject(walletConnection.inputStream.bufferedReader().use{it.readText()})
-     val serverBalance=wallet.optLong("balance",0L).coerceAtLeast(0L)
-     walletStateMutex.withLock {
-      // Re-read after HTTP: bets may have been queued while GET was in flight.
-      // Render only MongoDB-confirmed coins; queued deltas are not canonical.
-      val pendingDelta = NativeWalletPending.delta(context, walletUserId)
-      val visible=(serverBalance + pendingDelta).coerceAtLeast(0L)
-      balance=visible
-      val old=dao.getUserData()?:UserDataEntity(balance=visible)
-      dao.saveUserData(old.copy(balance=visible))
-      context.getSharedPreferences("zyora_wallet_cache",Context.MODE_PRIVATE).edit()
-       .putLong("balance_$walletUserId",visible).putLong("last_sync_$walletUserId",System.currentTimeMillis()).apply()
-     }
-    }finally{walletConnection.disconnect()}
+    val wallet = SocketIOConfig.requestGameWallet(gameSocket, "game_wallet_snapshot", JSONObject().put("userId", walletUserId))
+
    }else{
     balance=0L
    }
