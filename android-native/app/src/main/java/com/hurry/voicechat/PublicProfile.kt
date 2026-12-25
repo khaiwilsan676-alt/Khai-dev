@@ -2723,41 +2723,42 @@ fun PublicProfileScreen(
                             showNameScreen = false
                         } else {
                             nameSaving = true
+                            // Optimistic UI: update the visible profile and local snapshots
+                            // before the authenticated Socket.IO write reaches MongoDB.
+                            val fields = mapOf(
+                                "name" to nextName,
+                                "displayName" to nextName,
+                                "userName" to nextName,
+                                "username" to nextName,
+                                "nickname" to nextName
+                            )
+                            userName = nextName
+                            val updated = JSONObject(liveProfileTags?.toString() ?: "{}")
+                            fields.forEach { (key, value) -> updated.put(key, value) }
+                            liveProfileTags = updated
+                            ProfilePersistence.updateCache(
+                                context,
+                                (profileCacheKeys + listOf(
+                                    authPrefs.getString("uid", "").orEmpty(),
+                                    authPrefs.getString("accountId", "").orEmpty(),
+                                    profileRequestTarget?.id.orEmpty(),
+                                    profileRequestTarget?.uid.orEmpty(),
+                                    profileRequestTarget?.accountId.orEmpty()
+                                )).filter { it.isNotBlank() }.distinct(),
+                                fields
+                            )
+                            if (profileCacheKey.isNotBlank()) {
+                                publicProfileSnapshotPrefs.edit()
+                                    .putString("profile:$profileCacheKey", updated.toString())
+                                    .apply()
+                            }
+                            authPrefs.edit().putString("name", nextName).apply()
+                            showNameScreen = false
                             coroutineScope.launch {
                                 try {
-                                    val fields = mapOf(
-                                    "name" to nextName,
-                                    "displayName" to nextName,
-                                    "userName" to nextName,
-                                    "username" to nextName,
-                                    "nickname" to nextName
-                                )
-                                val saved = ProfilePersistence.save(profileRequestTarget, fields)
-                                if (saved) {
-                                    userName = nextName
-                                    val updated = JSONObject(liveProfileTags?.toString() ?: "{}")
-                                    fields.forEach { (key, value) -> updated.put(key, value) }
-                                    liveProfileTags = updated
-                                    ProfilePersistence.updateCache(
-                                        context,
-                                        (profileCacheKeys + listOf(
-                                            authPrefs.getString("uid", "").orEmpty(),
-                                            authPrefs.getString("accountId", "").orEmpty(),
-                                            profileRequestTarget?.id.orEmpty(),
-                                            profileRequestTarget?.uid.orEmpty(),
-                                            profileRequestTarget?.accountId.orEmpty()
-                                        )).filter { it.isNotBlank() }.distinct(),
-                                        fields
-                                    )
-                                    if (profileCacheKey.isNotBlank()) {
-                                        publicProfileSnapshotPrefs.edit()
-                                            .putString("profile:$profileCacheKey", updated.toString())
-                                            .apply()
-                                    }
-                                    authPrefs.edit().putString("name", nextName).apply()
-                                    showNameScreen = false
-                                    } else {
-                                        Toast.makeText(context, "Name save failed. Please retry.", Toast.LENGTH_LONG).show()
+                                    val saved = ProfilePersistence.save(profileRequestTarget, fields)
+                                    if (!saved) {
+                                        Toast.makeText(context, "Name sync failed. Please retry.", Toast.LENGTH_LONG).show()
                                     }
                                 } finally {
                                     nameSaving = false
