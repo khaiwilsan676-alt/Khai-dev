@@ -49,8 +49,8 @@ fun FallbackAsyncImage(
 
     val normalizedGender = gender.trim().lowercase()
     val genderFallback = when {
-        normalizedGender in setOf("female", "woman", "f", "2") -> R.drawable.img_20260804_211013
-        normalizedGender in setOf("male", "man", "m", "1") -> R.drawable.img_20260804_211031
+        normalizedGender in setOf("female", "woman", "f", "2") -> "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/IMG_20260804_211013.jpg"
+        normalizedGender in setOf("male", "man", "m", "1") -> "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/IMG_20260804_211031.jpg"
         else -> ZYORA_DEFAULT_AVATAR_URL
     }
     val painter = rememberAsyncImagePainter(model = if (validSource) normalizedModel else genderFallback)
