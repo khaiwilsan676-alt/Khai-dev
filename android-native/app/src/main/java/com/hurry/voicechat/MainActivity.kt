@@ -474,7 +474,19 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
         val joiningAccountId = authPrefs.getString("accountId", userId).orEmpty().ifBlank { userId }
         if (roomIdToCheck.isBlank() || joiningAccountId.isBlank() || roomAccessCheckInProgress) return
 
-        // Verify owner-block and kick status before mounting RoomPage. This prevents
+        // Fast path for rooms already listed as unlocked: mount the room immediately.
+        // The room_join handler on Zyora-Server still performs authoritative kick,
+        // owner-block, identity and lock checks before admitting the socket.
+        // Locked rooms retain the authenticated password/access preflight below.
+        if (!room.locked) {
+            RecentRoomHistory.record(context, joiningAccountId, room)
+            if (roomSession?.id != room.id) roomSession = room
+            openedRoom = room
+            return
+        }
+
+        // Verify access before mounting password-protected rooms.
+        // The server repeats all admission checks during room_join.
         // even a brief room flash for users who are not allowed to enter.
         roomAccessCheckInProgress = true
         roomEntryLoading = true
