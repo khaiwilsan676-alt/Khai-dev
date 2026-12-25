@@ -876,6 +876,15 @@ private fun leaderboardFlag(country: String): String = when (country.trim().lowe
 fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(RoomUser)->Unit = {}) {
     val context = LocalContext.current
     var tab by remember { mutableStateOf(initialTab) }
+    // Leaderboard is kept mounted between visits; re-apply the Home card target
+    // whenever a new category is requested so the previous tab cannot persist.
+    LaunchedEffect(initialTab) {
+        tab = when (initialTab.lowercase()) {
+            "charm" -> "charm"
+            "room" -> "room"
+            else -> "honour"
+        }
+    }
     var period by remember { mutableStateOf("daily") }
     var liveRefreshSignal by remember { mutableIntStateOf(0) }
     DisposableEffect(Unit) {
