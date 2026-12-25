@@ -457,7 +457,6 @@ fun PublicProfileScreen(
         }
         publicProfileGiftPrefs.edit().putString("gifts:$giftCacheKey", array.toString()).apply()
     }
-    var profileSectionRefreshTick by remember(targetPresenceIds) { mutableIntStateOf(0) }
     var familyRefreshTick by remember(targetPresenceIds) { mutableIntStateOf(0) }
     var followRefreshTick by remember(targetPresenceIds) { mutableIntStateOf(0) }
     val followPrefs = remember(context) { context.getSharedPreferences("hurry_auth", Context.MODE_PRIVATE) }
@@ -568,13 +567,37 @@ fun PublicProfileScreen(
                 }
             }
         }
-        // User profile writes broadcast this event. Refresh the profile snapshot only
-        // after an actual server change, then patch visible sections in place.
+        // Profile updates carry the changed user fields. Patch the visible snapshot
+        // directly from the socket payload; never turn a live event into an HTTP reload.
         val profileUpdatedListener = Emitter.Listener { args ->
             val payload = args.firstOrNull() as? JSONObject ?: return@Listener
             val changedIds = listOf(payload.optString("uid"), payload.optString("accountId"), payload.optString("userId"), payload.optString("id"))
                 .map { it.trim() }.filter { it.isNotBlank() }
-            if (changedIds.any { it in targetPresenceIds }) mainHandler.post { profileSectionRefreshTick++ }
+            if (changedIds.any { it in targetPresenceIds }) {
+                val data = payload.optJSONObject("user") ?: payload.optJSONObject("profile") ?: payload
+                mainHandler.post {
+                    val patched = JSONObject(liveProfileTags?.toString() ?: "{}")
+                    val fields = listOf("name", "displayName", "userName", "nickname", "image", "dp", "photo", "photoURL", "photoUrl", "avatar", "avatarUrl", "profileImage", "profileImageUrl", "profile_image", "imageUrl", "picture", "bio", "age", "gender", "country", "countryName", "countryCode", "country_code", "nationality", "location", "officialHeadTag", "officialTag", "adminTag", "serviceTag", "csTag", "hostTag", "isHost", "coinSellerTag", "coinSeller", "sellerTag", "vipId", "vipIdDays", "vipIdAssignedAt", "vipIdExpiresAt", "vipIdBadge", "vipIdBadgeType", "ownerImageTag", "ownerImageTagExpiresAt", "newTagImage", "newTagExpiresAt", "levelExp", "exp", "level", "userLevel", "lv")
+                    fields.forEach { key -> if (data.has(key)) patched.put(key, data.opt(key)) }
+                    if (data.has("receivedGifts") && !data.isNull("receivedGifts")) {
+                        val gifts = normalizePublicProfileReceivedGifts(data)
+                        receivedGifts = gifts
+                        persistPublicProfileGifts(gifts)
+                    }
+                    liveProfileTags = patched
+                    if (profileCacheKey.isNotBlank()) {
+                        publicProfileSnapshotPrefs.edit().putString("profile:$profileCacheKey", patched.toString()).apply()
+                    }
+                    data.optString("name").takeIf { it.isNotBlank() && it != "null" }?.let { userName = it }
+                    sequenceOf("image", "dp", "photo", "photoURL", "photoUrl", "avatar", "avatarUrl", "profileImage", "profileImageUrl", "profile_image", "imageUrl", "picture")
+                        .mapNotNull { key -> usableProfileImage(data.optString(key, "")) }.firstOrNull()?.let { selectedAvatarUri = it }
+                    if (data.has("bio")) userBio = data.optString("bio", "")
+                    if (data.has("age")) userAge = data.optInt("age", userAge)
+                    data.optString("gender").takeIf { it.isNotBlank() && it != "null" }?.let { userGender = it }
+                    sequenceOf("country", "countryName", "countryCode", "country_code", "nationality", "location")
+                        .map { data.optString(it, "").trim() }.firstOrNull { it.isNotBlank() && it != "null" }?.let { location = it }
+                }
+            }
         }
         val familyUpdatedListener = Emitter.Listener { args ->
             val payload = args.firstOrNull() as? JSONObject ?: return@Listener
@@ -1177,40 +1200,8 @@ fun PublicProfileScreen(
         }
     }
 
-    // Generic profile metadata refresh is event-driven. It never reloads family,
-    // gifts, or the whole screen; only changed profile fields are patched in place.
-    LaunchedEffect(profileSectionRefreshTick, targetPresenceId) {
-        if (profileSectionRefreshTick <= 0 || targetPresenceId.isBlank()) return@LaunchedEffect
-        val latest = withContext(Dispatchers.IO) {
-            runCatching {
-                val bundle = ProfilePersistence.loadPublicProfileBundle(profileRequestTarget, forceRefresh = true)
-                bundle?.optJSONObject("user") ?: ProfilePersistence.load(profileRequestTarget)
-            }.getOrNull()
-        } ?: return@LaunchedEffect
-        val patched = JSONObject(liveProfileTags?.toString() ?: "{}")
-        val fields = listOf("name", "displayName", "userName", "nickname", "image", "dp", "photo", "photoURL", "photoUrl", "avatar", "avatarUrl", "profileImage", "profileImageUrl", "profile_image", "imageUrl", "picture", "bio", "age", "gender", "country", "countryName", "countryCode", "country_code", "nationality", "location", "officialHeadTag", "officialTag", "adminTag", "serviceTag", "csTag", "hostTag", "isHost", "coinSellerTag", "coinSeller", "sellerTag", "vipId", "vipIdDays", "vipIdAssignedAt", "vipIdExpiresAt", "vipIdBadge", "vipIdBadgeType", "ownerImageTag", "ownerImageTagExpiresAt", "newTagImage", "newTagExpiresAt", "levelExp", "exp", "level", "userLevel", "lv")
-        fields.forEach { key -> if (latest.has(key)) patched.put(key, latest.opt(key)) }
-        if (latest.has("receivedGifts") && !latest.isNull("receivedGifts")) {
-            val authoritativeGifts = normalizePublicProfileReceivedGifts(latest)
-            receivedGifts = authoritativeGifts
-            persistPublicProfileGifts(authoritativeGifts)
-        }
-        liveProfileTags = patched
-        if (profileCacheKey.isNotBlank()) {
-            runCatching {
-                publicProfileSnapshotPrefs.edit()
-                    .putString("profile:$profileCacheKey", patched.toString())
-                    .apply()
-            }
-        }
-        latest.optString("name").takeIf { it.isNotBlank() && it != "null" }?.let { userName = it }
-        sequenceOf("image", "dp", "photo", "photoURL", "photoUrl", "avatar", "avatarUrl", "profileImage", "profileImageUrl", "profile_image", "imageUrl", "picture")
-            .mapNotNull { key -> usableProfileImage(latest.optString(key, "")) }.firstOrNull()?.let { selectedAvatarUri = it }
-        if (latest.has("bio")) userBio = latest.optString("bio", "")
-        if (latest.has("age")) userAge = latest.optInt("age", userAge)
-        latest.optString("gender").takeIf { it.isNotBlank() && it != "null" }?.let { userGender = it }
-        sequenceOf("country", "countryName", "countryCode", "country_code", "nationality", "location").map { latest.optString(it, "").trim() }.firstOrNull { it.isNotBlank() && it != "null" }?.let { location = it }
-    }
+    // Profile fields and gifts are patched directly by their Socket.IO events.
+    // There is deliberately no profile-section HTTP refresh effect here.
 
     LaunchedEffect(familyRefreshTick, ownFamilyCode, isOtherUser, targetPresenceIds) {
         if (familyRefreshTick <= 0) return@LaunchedEffect
