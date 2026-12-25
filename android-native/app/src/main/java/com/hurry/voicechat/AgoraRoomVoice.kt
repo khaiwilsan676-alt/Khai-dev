@@ -60,7 +60,6 @@ fun AgoraRoomVoice(
         if (canPublish && !hasMicPermission) micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
     }
     val latestCanPublish = rememberUpdatedState(canPublish)
-    val latestHasActiveSpeaker = rememberUpdatedState(hasActiveSpeaker)
     val latestPlaybackEnabled = rememberUpdatedState(playbackEnabled)
     val latestMicPermission = rememberUpdatedState(hasMicPermission)
     val latestSpeakingChanged = rememberUpdatedState(onSpeakingChanged)
