@@ -64,11 +64,23 @@ export default function MasterWalletTab({
         console.error('Master wallet live history persistence failed:', error);
       }
     };
+    const subscribeOwnerPanel = () => {
+      void socket.timeout(10000).emitWithAck('owner_panel_subscribe', { ownerToken: ownerSessionToken })
+        .then((result: any) => {
+          if (!result?.ok) console.warn('Owner Panel live channel subscription rejected:', result?.error);
+        })
+        .catch((error: any) => console.warn('Owner Panel live channel subscription failed:', error));
+    };
     socket.on('owner_master_wallet_updated', onMasterWalletUpdate);
-    if (!socket.connected) socket.connect();
+    if (socket.connected) subscribeOwnerPanel();
+    else {
+      socket.connect();
+      socket.once('connect', subscribeOwnerPanel);
+    }
     return () => {
       active = false;
       socket.off('owner_master_wallet_updated', onMasterWalletUpdate);
+      socket.off('connect', subscribeOwnerPanel);
     };
   }, [setMasterWalletHistory]);
 
