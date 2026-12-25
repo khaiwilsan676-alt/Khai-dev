@@ -196,10 +196,18 @@ fun AgoraRoomVoice(
                             engine.set(activeEngine)
                             activeEngine.enableAudio()
                             activeEngine.enableAudioVolumeIndication(200, 3, true)
+                            // Keep room voice on Android's media-volume path rather than
+                            // switching the device to the in-call volume when a user takes
+                            // a seat. GAME_STREAMING uses media volume on the loudspeaker
+                            // for both broadcasters and audience listeners.
                             activeEngine.setAudioProfile(
                                 Constants.AUDIO_PROFILE_SPEECH_STANDARD,
-                                Constants.AUDIO_SCENARIO_CHATROOM
+                                Constants.AUDIO_SCENARIO_GAME_STREAMING
                             )
+                            // Use the phone loudspeaker when no external route is active.
+                            // Android/Agora still overrides this default for connected
+                            // wired or Bluetooth audio devices.
+                            activeEngine.setDefaultAudioRoutetoSpeakerphone(true)
                         }
 
                         val options = ChannelMediaOptions().apply {
