@@ -141,10 +141,39 @@ fun LuckyBag(senderId: String, senderName: String, senderImage: String, roomId: 
         claimLoading = false
     }
 
+    // One Redis-first snapshot when the claim panel opens; subsequent claims arrive live.
     LaunchedEffect(showClaim, roomId) {
-        while (showClaim) {
-            refreshClaimDetails()
-            kotlinx.coroutines.delay(5000L)
+        if (showClaim) refreshClaimDetails()
+    }
+    DisposableEffect(roomId, showClaim, claimBagData.optString("bagId")) {
+        if (!showClaim) return@DisposableEffect onDispose { }
+        val activeBagId = claimBagData.optString("bagId")
+        val socket = io.socket.client.IO.socket(SocketIOConfig.BASE_URL)
+        val listener = io.socket.emitter.Emitter.Listener { args ->
+            val event = args.firstOrNull() as? JSONObject ?: return@Listener
+            if (activeBagId.isBlank() || event.optString("bagId") != activeBagId) return@Listener
+            val row = JSONObject()
+                .put("userId", event.optString("userId"))
+                .put("accountId", event.optString("accountId"))
+                .put("name", event.optString("name"))
+                .put("image", event.optString("image"))
+                .put("amount", event.optLong("amount", 0L))
+                .put("claimedAt", event.optLong("timestamp", System.currentTimeMillis()))
+            val ids = setOf(row.optString("userId"), row.optString("accountId"))
+            if (claimRows.none { existing ->
+                existing.optString("userId") in ids || existing.optString("accountId") in ids
+            }) claimRows = claimRows + row
+            claimBagData = JSONObject(claimBagData.toString())
+                .put("claimedCount", event.optInt("claimedCount", claimRows.size))
+                .put("recipients", event.optInt("recipients", claimBagData.optInt("recipients")))
+                .put("claimedTotal", claimRows.sumOf { it.optLong("amount", 0L) })
+        }
+        socket.on("lucky_bag_claimed", listener)
+        socket.connect()
+        onDispose {
+            socket.off("lucky_bag_claimed", listener)
+            socket.disconnect()
+            socket.close()
         }
     }
 
