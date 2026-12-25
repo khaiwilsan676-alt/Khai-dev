@@ -531,8 +531,8 @@ fun PublicProfileScreen(
                             )
                         }
                     } else {
-                        // Another viewer changed this profile's follower count.
-                        followRefreshTick++
+                        // The committed event already carries the new follower total.
+                        if (event.has("followers")) followersCount = event.optInt("followers")
                     }
                 }
             }
@@ -566,7 +566,6 @@ fun PublicProfileScreen(
                     receivedGifts = current
                     persistPublicProfileGifts(current)
                 }
-                profileSectionRefreshTick++
             }
         }
         // User profile writes broadcast this event. Refresh the profile snapshot only
