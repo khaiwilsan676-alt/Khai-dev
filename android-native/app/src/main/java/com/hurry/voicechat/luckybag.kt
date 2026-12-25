@@ -101,43 +101,8 @@ fun LuckyBag(senderId: String, senderName: String, senderImage: String, roomId: 
             claimLoading = false
         }
 
-        // Server's room snapshot is Redis-first and includes the current claims.
-        // MongoDB synchronization happens on the backend without blocking this read.
-        val remote = withContext(Dispatchers.IO) {
-            runCatching {
-                val encoded = java.net.URLEncoder.encode(roomId, "UTF-8")
-                val connection = (ZyoraHttpGateway.openConnection("https://zyora-group-voice-chat.onrender.com/api/lucky-bag/room/" + encoded) as HttpURLConnection).apply {
-                    connectTimeout = 3500
-                    readTimeout = 4500
-                }
-                try {
-                    if (connection.responseCode !in 200..299) JSONObject()
-                    else JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
-                        .optJSONObject("bag") ?: JSONObject()
-                } finally { connection.disconnect() }
-            }.getOrDefault(JSONObject())
-        }
-        val bagId = remote.optString("bagId").ifBlank { localBagId }
-        val remoteRows = remote.optJSONArray("claims")?.let { array ->
-            (0 until array.length()).mapNotNull { array.optJSONObject(it) }
-        }.orEmpty()
-        val cachedRemoteRows = if (remoteRows.isNotEmpty()) withContext(Dispatchers.IO) {
-            val db = NativeIndexDatabase(context)
-            remoteRows.map { row ->
-                JSONObject(row.toString())
-                    .put("bagId", bagId)
-                    .put("roomId", roomId)
-                    .put("bagAmount", remote.optLong("amount", 0L))
-                    .put("recipients", remote.optInt("recipients", 0))
-                    .put("claimedCount", remote.optInt("claimedCount", remoteRows.size))
-                    .put("claimedTotal", remote.optLong("claimedTotal", remoteRows.sumOf { it.optLong("amount", 0L) }))
-                    .also { saved -> db.saveLuckyBagClaim(bagId, roomId, saved.optString("userId"), saved) }
-            }
-        } else emptyList()
-        if (remote.has("bagId")) {
-            claimBagData = remote
-            claimRows = cachedRemoteRows
-        }
+        // Local SQLite is the instant display cache. The authoritative recovery
+        // snapshot arrives through Socket.IO from Redis, with MongoDB fallback.
         claimLoading = false
     }
 
@@ -149,6 +114,32 @@ fun LuckyBag(senderId: String, senderName: String, senderImage: String, roomId: 
         if (!showClaim) return@DisposableEffect onDispose { }
         val activeBagId = claimBagData.optString("bagId")
         val socket = io.socket.client.IO.socket(SocketIOConfig.BASE_URL)
+        val snapshotListener = io.socket.emitter.Emitter.Listener { args ->
+            val snapshot = args.firstOrNull() as? JSONObject ?: return@Listener
+            if (snapshot.optString("roomId") != roomId || snapshot.optString("bagId").isBlank()) return@Listener
+            val rows = snapshot.optJSONArray("claims")?.let { array ->
+                (0 until array.length()).mapNotNull { array.optJSONObject(it) }
+            }.orEmpty()
+            claimBagData = snapshot
+            claimRows = rows
+            claimLoading = false
+            scope.launch(Dispatchers.IO) {
+                val db = NativeIndexDatabase(context)
+                rows.forEach { row ->
+                    val saved = JSONObject(row.toString())
+                        .put("bagId", snapshot.optString("bagId"))
+                        .put("roomId", roomId)
+                        .put("bagAmount", snapshot.optLong("amount", 0L))
+                        .put("recipients", snapshot.optInt("recipients", 0))
+                        .put("claimedCount", snapshot.optInt("claimedCount", rows.size))
+                        .put("claimedTotal", snapshot.optLong("claimedTotal", rows.sumOf { it.optLong("amount", 0L) }))
+                    db.saveLuckyBagClaim(snapshot.optString("bagId"), roomId, saved.optString("userId"), saved)
+                }
+            }
+        }
+        val connectListener = io.socket.emitter.Emitter.Listener {
+            socket.emit("lucky_bag_snapshot_request", JSONObject().put("roomId", roomId))
+        }
         val listener = io.socket.emitter.Emitter.Listener { args ->
             val event = args.firstOrNull() as? JSONObject ?: return@Listener
             if (activeBagId.isBlank() || event.optString("bagId") != activeBagId) return@Listener
@@ -168,10 +159,15 @@ fun LuckyBag(senderId: String, senderName: String, senderImage: String, roomId: 
                 .put("recipients", event.optInt("recipients", claimBagData.optInt("recipients")))
                 .put("claimedTotal", claimRows.sumOf { it.optLong("amount", 0L) })
         }
+        socket.on("lucky_bag_snapshot", snapshotListener)
         socket.on("lucky_bag_claimed", listener)
+        socket.on("connect", connectListener)
         socket.connect()
+        if (socket.connected()) connectListener.call()
         onDispose {
+            socket.off("lucky_bag_snapshot", snapshotListener)
             socket.off("lucky_bag_claimed", listener)
+            socket.off("connect", connectListener)
             socket.disconnect()
             socket.close()
         }
