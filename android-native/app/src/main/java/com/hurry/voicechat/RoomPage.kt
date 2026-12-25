@@ -2027,6 +2027,16 @@ fun RoomPage(
                 }
             }
         }
+        val roomLockedListener = Emitter.Listener { args ->
+            val payload = args.firstOrNull() as? JSONObject
+            if (payload != null && payload.optString("roomId") == roomId) {
+                mainHandler.post {
+                    android.widget.Toast.makeText(appContext, "This room is locked. Please reopen it to enter with the password.", android.widget.Toast.LENGTH_SHORT).show()
+                    onClose()
+                }
+            }
+        }
+
         val roomJoinBlockedListener = Emitter.Listener { args ->
             val payload = args.firstOrNull() as? JSONObject
             if (payload != null && payload.optString("roomId") == roomId) {
@@ -2251,6 +2261,7 @@ fun RoomPage(
         roomSocket.on("room_settings_updated",settingsListener)
         roomSocket.on("room_public_message_blocked", roomPublicMessageBlockedListener)
         roomSocket.on("room_join_blocked", roomJoinBlockedListener)
+        roomSocket.on("room_locked", roomLockedListener)
         roomSocket.on("room_follow_updated", roomFollowListener)
         roomSocket.on("lucky_bag_banner",luckyBagBannerListener)
         roomSocket.on("lucky_bag_snapshot", luckyBagSnapshotListener)
@@ -2311,6 +2322,7 @@ fun RoomPage(
             roomSocket.off("room_settings_updated",settingsListener)
             roomSocket.off("room_public_message_blocked", roomPublicMessageBlockedListener)
             roomSocket.off("room_join_blocked", roomJoinBlockedListener)
+            roomSocket.off("room_locked", roomLockedListener)
             roomSocket.off("room_follow_updated", roomFollowListener)
             roomSocket.off("lucky_bag_banner",luckyBagBannerListener)
             roomSocket.off("lucky_bag_snapshot", luckyBagSnapshotListener)
