@@ -262,11 +262,12 @@ fun MedalScreen(onBack: () -> Unit) {
         latest.onSuccess { serverMedalInventory = it }
         medalInventoryLoading = false
     }
-    // Keep the Medal page aligned with server-side removals and expiry while it stays open.
+    // Keep server-side removals/expiry reconciled, without querying inventory every 30s.
+    // Purchases and equips update the local snapshot directly; this is a safety refresh.
     LaunchedEffect(medalUserId) {
         if (medalUserId.isBlank()) return@LaunchedEffect
         while (true) {
-            delay(30_000L)
+            delay(300_000L)
             val refreshed = withContext(Dispatchers.IO) {
                 runCatching {
                     val encoded = URLEncoder.encode(medalUserId, "UTF-8")
