@@ -272,7 +272,7 @@ internal object ProfilePersistence {
         val root = ZyoraDataCache.getJson(
             context = appContext(),
             key = "public-user-profile:bundle:$identityKey",
-            maxAgeMs = if (forceRefresh) 0L else 60_000L
+            maxAgeMs = if (forceRefresh) 0L else 300_000L
         ) {
             val connection = (ZyoraHttpGateway.openConnection(URL("$API/api/users?$query")) as HttpURLConnection).apply {
                 requestMethod = "GET"
