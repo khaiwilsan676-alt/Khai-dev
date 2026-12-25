@@ -156,17 +156,9 @@ fun AgoraRoomVoice(
         }
 
         requestTokenAndSync = request@{
-            // No RTC engine/channel while the room has no unmuted occupied seat.
-            // A seated local publisher or any remote active speaker keeps RTC live;
-            // off-seat members join as audience only while there is audio to hear.
-            if (alive.get() && !latestCanPublish.value && !latestHasActiveSpeaker.value) {
-                if (channelJoined.compareAndSet(true, false)) {
-                    runCatching { engine.get()?.leaveChannel() }
-                }
-                joinedAsPublisher.set(null)
-                latestSpeakingChanged.value(false)
-                return@request
-            }
+            // Keep every room member connected to RTC, including muted seated users
+            // and off-seat listeners. Seat/mute state controls microphone publishing
+            // only; it must never disconnect a listener or gate incoming room audio.
             if (!alive.get() || !roomSocket.connected() ||
                 !tokenRequestPending.compareAndSet(false, true)
             ) {
