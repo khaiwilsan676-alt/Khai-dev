@@ -179,33 +179,20 @@ internal object ProfilePersistence {
 
     suspend fun loadSellerCenterStatus(uid: String, accountId: String): Boolean? = withContext(Dispatchers.IO) {
         if (uid.isBlank() && accountId.isBlank()) return@withContext null
-        val query = buildList {
-            if (uid.isNotBlank()) add("uid=" + URLEncoder.encode(uid, "UTF-8"))
-            if (accountId.isNotBlank()) add("accountId=" + URLEncoder.encode(accountId, "UTF-8"))
-        }.joinToString("&")
-        val cacheKey = "seller-center-status:$query"
+        val cacheKey = "seller-center-status:" + listOf(uid, accountId).filter { it.isNotBlank() }.joinToString("|")
         val json = ZyoraDataCache.getJson(
             context = appContext(),
             key = cacheKey,
-            maxAgeMs = 30_000L
+            maxAgeMs = 10_000L
         ) {
-            val connection = (URL("$API/api/seller-center/status?$query").openConnection() as HttpURLConnection).apply {
-                requestMethod = "GET"
-                connectTimeout = 8000
-                readTimeout = 8000
-                setRequestProperty("Accept", "application/json")
-                setRequestProperty("Cache-Control", "no-cache")
-            }
-            try {
-                val status = connection.responseCode
-                val stream = if (status in 200..299) connection.inputStream else connection.errorStream
-                val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
-                if (status !in 200..299 || body.isBlank()) null else JSONObject(body)
-            } finally {
-                connection.disconnect()
-            }
+            runCatching {
+                SocketIOConfig.requestAuthenticatedSnapshot(
+                    "seller_center_status_request",
+                    JSONObject().put("uid", uid).put("accountId", accountId)
+                )
+            }.getOrNull()
         }
-        if (json == null || !json.optBoolean("success")) null else json.optBoolean("active")
+        if (json == null || !json.optBoolean("ok")) null else json.optBoolean("active")
     }
 
     suspend fun loadLevelProfile(target: TargetUser?): JSONObject? = withContext(Dispatchers.IO) {
@@ -294,6 +281,8 @@ internal object ProfilePersistence {
     }
 
     suspend fun load(target: TargetUser?): JSONObject? {
+        // All public profile consumers share the authenticated Socket.IO snapshot.
+        // This avoids the legacy per-profile HTTP GET and keeps one cache key.
         return loadPublicProfileBundle(target)?.optJSONObject("user")
             ?: loadPublicProfileBundle(target, forceRefresh = true)?.optJSONObject("user")
     }
