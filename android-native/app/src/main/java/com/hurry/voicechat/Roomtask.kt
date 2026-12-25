@@ -181,17 +181,16 @@ private object NativeRoomTaskApi {
         }
     }
 
-    suspend fun request(roomId: String, claimTaskId: Int? = null, shareTask: Boolean = false): JSONObject = withContext(Dispatchers.IO) {
+    suspend fun request(roomId: String, shareTaskId: Int? = null): JSONObject = withContext(Dispatchers.IO) {
         val user = awaitSignedInUser()
         // Firebase refreshes expired ID tokens automatically when needed.
         val token = Tasks.await(user.getIdToken(false), 30, TimeUnit.SECONDS).token
             ?: error("Authentication token unavailable.")
         val encodedRoomId = java.net.URLEncoder.encode(roomId, "UTF-8")
-        val endpoint = if (claimTaskId == null) "/api/room-owner-tasks/$encodedRoomId"
-            else if (shareTask) "/api/room-owner-tasks/$encodedRoomId/share"
-            else "/api/room-owner-tasks/$encodedRoomId/claim"
+        val endpoint = if (shareTaskId == null) "/api/room-owner-tasks/$encodedRoomId"
+            else "/api/room-owner-tasks/$encodedRoomId/share"
         val connection = (URL(BASE + endpoint).openConnection() as HttpURLConnection).apply {
-            requestMethod = if (claimTaskId == null) "GET" else "POST"
+            requestMethod = if (shareTaskId == null) "GET" else "POST"
             connectTimeout = 10000
             // Render free instances can need time to wake from idle; allow one
             // request to finish instead of timing out and stacking slow retries.
@@ -200,11 +199,11 @@ private object NativeRoomTaskApi {
             setRequestProperty("Authorization", "Bearer $token")
             setRequestProperty("Content-Type", "application/json; charset=utf-8")
             setRequestProperty("Cache-Control", "no-cache")
-            if (claimTaskId != null) doOutput = true
+            if (shareTaskId != null) doOutput = true
         }
         try {
-            if (claimTaskId != null) connection.outputStream.use {
-                it.write(JSONObject().put("taskId", claimTaskId).toString().toByteArray(Charsets.UTF_8))
+            if (shareTaskId != null) connection.outputStream.use {
+                it.write(JSONObject().put("taskId", shareTaskId).toString().toByteArray(Charsets.UTF_8))
             }
             val code = connection.responseCode
             val stream = if (code in 200..299) connection.inputStream else connection.errorStream
@@ -252,7 +251,7 @@ fun Roomtask(roomId: String, onBack: () -> Unit = {}) {
         if (completedTaskId != 0) {
             pendingShareTask = 0
             scope.launch {
-                runCatching { NativeRoomTaskApi.request(taskRoomId, completedTaskId, shareTask = true) }
+                runCatching { NativeRoomTaskApi.request(taskRoomId, completedTaskId) }
                     .onSuccess {
                         val refreshed = NativeRoomTaskApi.request(taskRoomId)
                         val array = refreshed.optJSONArray("tasks")
