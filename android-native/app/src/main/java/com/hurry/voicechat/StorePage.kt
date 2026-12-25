@@ -1803,6 +1803,59 @@ fun StorePage(onBack: () -> Unit = {}, initialView: String = "store", userId: St
     val storeScope = rememberCoroutineScope()
     var clockNow by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
+    // Keep the inventory current from authenticated Socket.IO snapshots/events.
+    // The one-time HTTP load below remains the fallback for cold start/socket failure;
+    // there is no timer or tab-triggered inventory polling.
+    DisposableEffect(storeInventoryUserId, isActive) {
+        if (storeInventoryUserId.isBlank() || !isActive) return@DisposableEffect onDispose { }
+        val socket = io.socket.client.IO.socket(SocketIOConfig.BASE_URL)
+        val applyInventory = io.socket.emitter.Emitter.Listener { args ->
+            val event = args.firstOrNull() as? JSONObject ?: return@Listener
+            val eventUserId = event.optString("userId")
+            if (eventUserId.isNotBlank() && eventUserId != storeInventoryUserId &&
+                eventUserId != storeUserId) return@Listener
+            val items = event.optJSONArray("items") ?: return@Listener
+            val snapshot = JSONArray(items.toString())
+            storeScope.launch(Dispatchers.Main.immediate) {
+                serverInventory = snapshot
+                writeNativeStoreInventoryCache(appContext, storeInventoryUserId, snapshot)
+                ownedIds.clear()
+                equippedIds.clear()
+                expiryById.clear()
+                for (index in 0 until snapshot.length()) {
+                    val item = snapshot.optJSONObject(index) ?: continue
+                    val id = item.optString("itemId")
+                    val expiry = item.optLong("expiresAt")
+                    if (id.isBlank() || (expiry > 0L && expiry <= System.currentTimeMillis()) ||
+                        item.optString("status", "active") == "pending") continue
+                    ownedIds.add(id)
+                    if (expiry > 0L) expiryById[id] = expiry
+                    if (item.optBoolean("equipped")) equippedIds.add(id)
+                }
+            }
+        }
+        val subscribe = {
+            storeScope.launch {
+                val token = SocketIOConfig.getFirebaseIdToken() ?: return@launch
+                socket.emit("store_inventory_subscribe",
+                    JSONObject().put("userId", storeInventoryUserId).put("token", token))
+            }
+        }
+        val connectListener = io.socket.emitter.Emitter.Listener { subscribe() }
+        socket.on("store_inventory_snapshot", applyInventory)
+        socket.on("store_inventory_updated", applyInventory)
+        socket.on(io.socket.client.Socket.EVENT_CONNECT, connectListener)
+        socket.connect()
+        if (socket.connected()) subscribe()
+        onDispose {
+            socket.off("store_inventory_snapshot", applyInventory)
+            socket.off("store_inventory_updated", applyInventory)
+            socket.off(io.socket.client.Socket.EVENT_CONNECT, connectListener)
+            socket.disconnect()
+            socket.close()
+        }
+    }
+
     // Hydrate the last server-confirmed inventory snapshot immediately. The
     // network refresh below remains authoritative and replaces this snapshot;
     // this prevents Bag from falsely showing "No data" while Render is waking
