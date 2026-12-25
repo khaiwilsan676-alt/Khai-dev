@@ -571,7 +571,8 @@ fun HomeScreen(
                             }
                         }
                     })
-                    requestHomeLeaderboardSnapshots()\n                    socket.emit("global_room_presence_request")
+                    requestHomeLeaderboardSnapshots()
+                    socket.emit("global_room_presence_request")
                     socket.emit("room_catalogue_snapshot_request", JSONObject(), Ack { ackArgs ->
                         val payload = ackArgs.firstOrNull() as? JSONObject ?: return@Ack
                         if (payload.optBoolean("ok")) {
