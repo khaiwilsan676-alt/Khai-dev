@@ -273,67 +273,57 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
         }
         val deviceId = authPrefs.getString("deviceId", "").orEmpty()
         if (accountId.isBlank()) return@LaunchedEffect
-        while (true) {
-            // Official IDs have one server-owned active device session. If another
-            // device signs into the same permanent ID, this device's session token
-            // is replaced and this check signs the old device out.
-            val deviceSessionToken = authPrefs.getString("deviceSessionToken", "").orEmpty()
-            if (deviceSessionToken.isNotBlank()) {
-                val sessionStillActive = withContext(Dispatchers.IO) {
-                    runCatching {
-                        val sessionConnection = (ZyoraHttpGateway.openConnection("https://zyora-group-voice-chat.onrender.com/api/auth/session/verify") as HttpURLConnection).apply {
-                            requestMethod = "POST"; connectTimeout = 7000; readTimeout = 7000; doOutput = true
-                            setRequestProperty("Content-Type", "application/json")
-                        }
-                        try {
-                            sessionConnection.outputStream.use {
-                                it.write(JSONObject()
-                                    .put("accountId", accountId)
-                                    .put("deviceId", deviceId)
-                                    .put("deviceSessionToken", deviceSessionToken)
-                                    .toString().toByteArray(Charsets.UTF_8))
-                            }
-                            val sessionCode = sessionConnection.responseCode
-                            if (sessionCode == 401) false
-                            else if (sessionCode in 200..299) {
-                                JSONObject(sessionConnection.inputStream.bufferedReader().use { it.readText() }).optBoolean("active", false)
-                            } else null
-                        } finally { sessionConnection.disconnect() }
-                    }.getOrNull()
-                }
-                if (sessionStillActive == false) {
-                    authPrefs.edit()
+        val options = IO.Options().apply {
+            transports = arrayOf("websocket")
+            reconnection = true
+            reconnectionAttempts = Int.MAX_VALUE
+            reconnectionDelay = 1000
+            reconnectionDelayMax = 5000
+        }
+        val securitySocket = runCatching { IO.socket(SocketIOConfig.BASE_URL, options) }.getOrNull()
+            ?: return@LaunchedEffect
+        val logoutOnce = java.util.concurrent.atomic.AtomicBoolean(false)
+        val blockedListener = io.socket.emitter.Emitter.Listener { args ->
+            val event = args.firstOrNull() as? JSONObject ?: return@Listener
+            val kind = event.optString("kind")
+            if (kind != "session" && kind != "ban") return@Listener
+            if (logoutOnce.compareAndSet(false, true)) {
+                Handler(Looper.getMainLooper()).post {
+                    val reason = event.optString("reason").ifBlank {
+                        if (kind == "session") "This account was signed in on another device."
+                        else "Your account has been banned."
+                    }
+                    if (kind == "ban") authPrefs.edit()
+                        .putString("banReason", reason)
+                        .remove("uid").remove("idToken").apply()
+                    else authPrefs.edit()
                         .remove("uid").remove("idToken").remove("deviceSessionToken")
-                        .remove("pendingProfileJson").putBoolean("profileSyncPending", false)
-                        .apply()
+                        .remove("pendingProfileJson").putBoolean("profileSyncPending", false).apply()
                     FirebaseAuth.getInstance().signOut()
                     onLogout()
-                    break
                 }
             }
-            val ban = withContext(Dispatchers.IO) {
-                runCatching {
-                    val connection = (ZyoraHttpGateway.openConnection("https://zyora-group-voice-chat.onrender.com/api/check-ban") as HttpURLConnection).apply {
-                        requestMethod = "POST"; connectTimeout = 7000; readTimeout = 7000; doOutput = true
-                        setRequestProperty("Content-Type", "application/json")
-                    }
-                    try {
-                        connection.outputStream.use { it.write(JSONObject().put("accountId", accountId).put("deviceId", deviceId).toString().toByteArray(Charsets.UTF_8)) }
-                        if (connection.responseCode !in 200..299) JSONObject() else JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
-                    } finally { connection.disconnect() }
-                }.getOrNull()
+        }
+        val connectListener = io.socket.emitter.Emitter.Listener {
+            launch {
+                val token = SocketIOConfig.getFirebaseIdToken() ?: return@launch
+                securitySocket.emit("account_security_subscribe", JSONObject()
+                    .put("token", token)
+                    .put("accountId", accountId)
+                    .put("deviceId", deviceId)
+                    .put("deviceSessionToken", authPrefs.getString("deviceSessionToken", "").orEmpty()))
             }
-            if (ban?.optBoolean("banned") == true) {
-                val reason = ban.optString("reason").ifBlank { ban.optJSONObject("banData")?.optString("description").orEmpty() }
-                authPrefs.edit().putString("banReason", "Your account has been banned" + if (reason.isNotBlank()) ": " + reason else ".").remove("uid").remove("idToken").apply()
-                FirebaseAuth.getInstance().signOut()
-                onLogout()
-                break
-            }
-            // Polling every 8 seconds created 7.5 background requests per minute per active
-            // account. Keep the safety check at 30 seconds without tying it to screen rendering
-            // or tab navigation.
-            kotlinx.coroutines.delay(30_000L)
+        }
+        securitySocket.on("account_security_blocked", blockedListener)
+        securitySocket.on(Socket.EVENT_CONNECT, connectListener)
+        securitySocket.connect()
+        try {
+            kotlinx.coroutines.awaitCancellation()
+        } finally {
+            securitySocket.off("account_security_blocked", blockedListener)
+            securitySocket.off(Socket.EVENT_CONNECT, connectListener)
+            securitySocket.disconnect()
+            securitySocket.close()
         }
     }
     // Isolate the local Mine-room cache by Firebase UID when multiple Google accounts use one device.
