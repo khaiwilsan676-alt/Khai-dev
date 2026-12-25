@@ -336,58 +336,51 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
         if (stableOwnerId.isNotBlank()) {
             withContext(Dispatchers.IO) {
                 runCatching {
-                    val encoded = java.net.URLEncoder.encode(stableOwnerId, "UTF-8")
-                    val connection = (ZyoraHttpGateway.openConnection("https://zyora-group-voice-chat.onrender.com/api/rooms?roomId=$encoded") as HttpURLConnection).apply {
-                        connectTimeout = 10000
-                        readTimeout = 10000
-                    }
-                    try {
-                        if (connection.responseCode in 200..299) {
-                            val root = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
-                            val saved = root.optJSONObject("room") ?: root
-                            val serverRoom = HurryRoom(
-                                id = saved.optString("accountId", saved.optString("roomId", saved.optString("id", stableOwnerId))),
-                                name = saved.optString("name", saved.optString("roomName", "Room")).ifBlank { "Room" },
-                                image = saved.optString("dp", saved.optString("image", saved.optString("roomDp", ""))),
-                                announcement = saved.optString("message", saved.optString("announcement", "")),
-                                country = sequenceOf("countryName", "country", "countryCode").map { saved.optString(it, "").trim() }.firstOrNull { it.isNotBlank() && it != "null" }.orEmpty(),
-                                locked = saved.optBoolean("isLocked", false),
-                                accountId = saved.optString("accountId", stableOwnerId)
-                            )
-                            withContext(Dispatchers.Main) {
-                                authPrefs.edit()
-                                    .putBoolean("${mineRoomKey}_created", true)
-                                    .putString("${mineRoomKey}_id", serverRoom.id)
-                                    .putString("${mineRoomKey}_name", serverRoom.name)
-                                    .putString("${mineRoomKey}_image", serverRoom.image)
-                                    .putString("${mineRoomKey}_country", serverRoom.country)
-                                    .putString("${mineRoomKey}_account_id", serverRoom.accountId)
-                                    .putString("${mineRoomKey}_announcement", serverRoom.announcement)
-                                    .putString("${mineRoomKey}_dp", serverRoom.image)
-                                    .putString("room_theme_${serverRoom.id}", saved.optString("theme", saved.optString("roomTheme", "forest-night")).ifBlank { "forest-night" })
-                                    .putString("room_custom_theme_${serverRoom.id}", saved.optString("customTheme", saved.optString("themeImage", "")))
-                                    .putInt("room_mic_mode_${serverRoom.id}", saved.optInt("micMode", 10))
-                                    .putBoolean("room_locked_${serverRoom.id}", saved.optBoolean("isLocked", false))
-                                    .putString("room_password_${serverRoom.id}", saved.optString("roomPassword", ""))
-                                    .apply()
-                                mineCreatedRoom = serverRoom
-                            }
-                        } else if (connection.responseCode == 404) {
-                            // A 404 from MongoDB is authoritative: this room was deleted.
-                            // Clear its device cache and never migrate/re-upload it.
+                    val snapshot = SocketIOConfig.requestAuthenticatedSnapshot(
+                        "room_details_snapshot_request", JSONObject().put("roomId", stableOwnerId)
+                    )
+                    val saved = snapshot.optJSONObject("room")
+                    if (saved != null) {
+                        val serverRoom = HurryRoom(
+                            id = saved.optString("accountId", saved.optString("roomId", saved.optString("id", stableOwnerId))),
+                            name = saved.optString("name", saved.optString("roomName", "Room")).ifBlank { "Room" },
+                            image = saved.optString("dp", saved.optString("image", saved.optString("roomDp", ""))),
+                            announcement = saved.optString("message", saved.optString("announcement", "")),
+                            country = sequenceOf("countryName", "country", "countryCode").map { saved.optString(it, "").trim() }.firstOrNull { it.isNotBlank() && it != "null" }.orEmpty(),
+                            locked = saved.optBoolean("isLocked", false),
+                            accountId = saved.optString("accountId", stableOwnerId)
+                        )
+                        withContext(Dispatchers.Main) {
                             authPrefs.edit()
-                                .putBoolean("${mineRoomKey}_created", false)
-                                .remove("${mineRoomKey}_id")
-                                .remove("${mineRoomKey}_name")
-                                .remove("${mineRoomKey}_image")
-                                .remove("${mineRoomKey}_country")
-                                .remove("${mineRoomKey}_account_id")
-                                .remove("${mineRoomKey}_announcement")
-                                .remove("${mineRoomKey}_dp")
+                                .putBoolean("${mineRoomKey}_created", true)
+                                .putString("${mineRoomKey}_id", serverRoom.id)
+                                .putString("${mineRoomKey}_name", serverRoom.name)
+                                .putString("${mineRoomKey}_image", serverRoom.image)
+                                .putString("${mineRoomKey}_country", serverRoom.country)
+                                .putString("${mineRoomKey}_account_id", serverRoom.accountId)
+                                .putString("${mineRoomKey}_announcement", serverRoom.announcement)
+                                .putString("${mineRoomKey}_dp", serverRoom.image)
+                                .putString("room_theme_${serverRoom.id}", saved.optString("theme", saved.optString("roomTheme", "forest-night")).ifBlank { "forest-night" })
+                                .putString("room_custom_theme_${serverRoom.id}", saved.optString("customTheme", saved.optString("themeImage", "")))
+                                .putInt("room_mic_mode_${serverRoom.id}", saved.optInt("micMode", 10))
+                                .putBoolean("room_locked_${serverRoom.id}", saved.optBoolean("isLocked", false))
+                                .putString("room_password_${serverRoom.id}", saved.optString("roomPassword", ""))
                                 .apply()
-                            withContext(Dispatchers.Main) { mineCreatedRoom = null }
+                            mineCreatedRoom = serverRoom
                         }
-                    } finally { connection.disconnect() }
+                    } else if (snapshot.optBoolean("notFound", false)) {
+                        authPrefs.edit()
+                            .putBoolean("${mineRoomKey}_created", false)
+                            .remove("${mineRoomKey}_id")
+                            .remove("${mineRoomKey}_name")
+                            .remove("${mineRoomKey}_image")
+                            .remove("${mineRoomKey}_country")
+                            .remove("${mineRoomKey}_account_id")
+                            .remove("${mineRoomKey}_announcement")
+                            .remove("${mineRoomKey}_dp")
+                            .apply()
+                        withContext(Dispatchers.Main) { mineCreatedRoom = null }
+                    }
                 }
             }
         }
@@ -577,43 +570,37 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
             // Resolve the live room document first so profile In-room cards carry its real DP.
             val room = withContext(Dispatchers.IO) {
                 runCatching {
+                    val snapshot = SocketIOConfig.requestAuthenticatedSnapshot(
+                        "room_details_snapshot_request", JSONObject().put("roomId", targetRoomId)
+                    )
+                    val saved = snapshot.optJSONObject("room") ?: error("Room details unavailable")
+                    val rawImage = sequenceOf("dp", "image", "roomDp", "Room dp", "roomImage", "imageUrl", "avatar", "photo")
+                        .map { saved.optString(it, "").trim() }
+                        .firstOrNull { it.isNotBlank() && it != "null" && it != "undefined" }
+                        .orEmpty()
                     val encoded = java.net.URLEncoder.encode(targetRoomId, "UTF-8")
-                    val connection = (ZyoraHttpGateway.openConnection("https://zyora-group-voice-chat.onrender.com/api/rooms?roomId=$encoded") as HttpURLConnection).apply {
-                        connectTimeout = 8000
-                        readTimeout = 8000
-                        setRequestProperty("Accept", "application/json")
+                    val image = when {
+                        rawImage.startsWith("data:image/", true) || rawImage.isBlank() ->
+                            "${SocketIOConfig.BASE_URL}/api/rooms/image?roomId=$encoded"
+                        rawImage.startsWith("/") -> "${SocketIOConfig.BASE_URL}$rawImage"
+                        else -> rawImage
                     }
-                    try {
-                        if (connection.responseCode !in 200..299) error("Room details unavailable")
-                        val root = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
-                        val saved = root.optJSONObject("room") ?: root
-                        val rawImage = sequenceOf("dp", "image", "roomDp", "Room dp", "roomImage", "imageUrl", "avatar", "photo")
+                    HurryRoom(
+                        id = saved.optString("roomId", saved.optString("id", targetRoomId)).ifBlank { targetRoomId },
+                        name = saved.optString("name", saved.optString("roomName", "Room")).ifBlank { "Room" },
+                        image = image,
+                        country = sequenceOf("countryName", "country", "countryCode")
                             .map { saved.optString(it, "").trim() }
-                            .firstOrNull { it.isNotBlank() && it != "null" && it != "undefined" }
-                            .orEmpty()
-                        val image = when {
-                            rawImage.startsWith("data:image/", true) || rawImage.isBlank() ->
-                                "https://zyora-group-voice-chat.onrender.com/api/rooms/image?roomId=$encoded"
-                            rawImage.startsWith("/") -> "https://zyora-group-voice-chat.onrender.com$rawImage"
-                            else -> rawImage
-                        }
-                        HurryRoom(
-                            id = saved.optString("roomId", saved.optString("id", targetRoomId)).ifBlank { targetRoomId },
-                            name = saved.optString("name", saved.optString("roomName", "Room")).ifBlank { "Room" },
-                            image = image,
-                            country = sequenceOf("countryName", "country", "countryCode")
-                                .map { saved.optString(it, "").trim() }
-                                .firstOrNull { it.isNotBlank() && it != "null" }.orEmpty(),
-                            accountId = saved.optString("accountId", targetRoomId).ifBlank { targetRoomId },
-                            locked = saved.optBoolean("isLocked", false)
-                        )
-                    } finally { connection.disconnect() }
+                            .firstOrNull { it.isNotBlank() && it != "null" }.orEmpty(),
+                        accountId = saved.optString("accountId", targetRoomId).ifBlank { targetRoomId },
+                        locked = saved.optBoolean("isLocked", false)
+                    )
                 }.getOrElse {
                     val encoded = java.net.URLEncoder.encode(targetRoomId, "UTF-8")
                     HurryRoom(
                         id = targetRoomId,
                         name = "Room",
-                        image = "https://zyora-group-voice-chat.onrender.com/api/rooms/image?roomId=" + encoded,
+                        image = "${SocketIOConfig.BASE_URL}/api/rooms/image?roomId=" + encoded,
                         country = "",
                         accountId = targetRoomId
                     )
