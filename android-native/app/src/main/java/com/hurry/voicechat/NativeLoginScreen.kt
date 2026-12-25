@@ -151,14 +151,6 @@ fun NativeLoginScreen(onLoginSuccess: () -> Unit) {
         }
     }
 
-    // Pre-check device/saved-account ban status & pre-warm server on screen open
-    LaunchedEffect(Unit) {
-        val banned = withContext(Dispatchers.IO) {
-            checkPreLoginBan(context)
-        }
-        cachedDeviceBanned = banned
-    }
-
     val legacyGoogleLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
     ) { result ->
