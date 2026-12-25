@@ -2797,7 +2797,8 @@ fun StorePage(onBack: () -> Unit = {}, initialView: String = "store", userId: St
                                         .put("duration", gift.duration).put("price", gift.price)
                                 )
                             }
-                            sent.onSuccess {
+                            sent.onSuccess { response ->
+                                balance = response.optLong("balance", balance.toLong()).coerceAtLeast(0L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
                                 purchaseMessage = "Gift Sended"
                                 sendItem = null; searchQuery = ""; giftSelectedUser = null
                             }.onFailure { purchaseMessage = if (it.message?.contains("insufficient", true) == true) "Insufficient balance" else it.message ?: "Gift failed" }
