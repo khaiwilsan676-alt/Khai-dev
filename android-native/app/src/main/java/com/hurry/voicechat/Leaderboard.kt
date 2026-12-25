@@ -704,6 +704,49 @@ private data class ZyoraOwnRoom(
 @Immutable
 private data class ZyoraLeaderboardData(val rows: List<ZyoraRank>, val endsAt: Long)
 
+
+ // Parse the complete server leaderboard snapshot delivered through Socket.IO.
+ // The server returns up to 50 ranked rows; preserve rank gaps and never trim to top 3.
+private fun parseSocketLeaderboardSnapshot(root: JSONObject, tab: String): ZyoraLeaderboardData? = runCatching {
+    val array = root.optJSONArray("leaderboard") ?: return@runCatching null
+    val isRoomTab = tab == "room"
+    val rows = (0 until minOf(array.length(), 50)).mapNotNull { index ->
+        val item = array.optJSONObject(index) ?: return@mapNotNull null
+        val ownerObj = item.optJSONObject("owner") ?: item.optJSONObject("host")
+        val parsedOwnerId = listOf("ownerId", "hostId", "creatorId", "userId", "ownerUid", "hostUid", "uid")
+            .firstNotNullOfOrNull { key -> item.optString(key).takeIf { it.isNotBlank() } }
+            ?: ownerObj?.let { owner ->
+                listOf("userId", "id", "_id", "uid").firstNotNullOfOrNull { key -> owner.optString(key).takeIf { it.isNotBlank() } }
+            }.orEmpty()
+        val parsedOwnerName = listOf("ownerName", "hostName", "creatorName", "userName")
+            .firstNotNullOfOrNull { key -> item.optString(key).takeIf { it.isNotBlank() } }
+            ?: ownerObj?.optString("name").orEmpty()
+        ZyoraRank(
+            id = item.optString(if (isRoomTab) "roomId" else "userId")
+                .ifBlank { item.optString("id").ifBlank { item.optString("_id") } },
+            name = item.optString("name", "User"),
+            image = item.optString("image")
+                .ifBlank { item.optString("avatar").ifBlank { item.optString("roomImage").ifBlank { item.optString("cover") } } },
+            coins = item.optLong("coins"),
+            country = item.optString("country"),
+            gender = item.optString("gender").ifBlank { "Male" },
+            level = zyoraPublicLevel(item),
+            ownerId = parsedOwnerId,
+            ownerName = parsedOwnerName,
+            isRoom = isRoomTab,
+            rank = item.optInt("rank", 0).takeIf { it > 0 } ?: (index + 1)
+        )
+    }
+    val byRank = rows.associateBy { it.rank }
+    val maxRank = (byRank.keys.maxOrNull() ?: 0).coerceAtMost(50)
+    val rankedRows = if (maxRank == 0) rows else (1..maxRank).map { rank ->
+        byRank[rank] ?: ZyoraRank(
+            id = "", name = "", image = "", coins = 0L, rank = rank, isRoom = isRoomTab
+        )
+    }
+    ZyoraLeaderboardData(rankedRows.take(50), root.optLong("endsAt"))
+}.getOrNull()
+
 private suspend fun loadZyoraOwnRoomFromXml(userIds: Set<String>, userName: String): ZyoraOwnRoom? {
     val root = ZyoraXmlMirror.fetchLive() ?: return null
     val rooms = root.optJSONObject("rooms")?.optJSONArray("rooms") ?: return null
