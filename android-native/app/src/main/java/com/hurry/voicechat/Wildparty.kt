@@ -1386,25 +1386,7 @@ fun Wildparty(onClose:()->Unit={},onMinimize:()->Unit={},modifier:Modifier=Modif
     transactions.put(JSONObject().put("id",txId).put("amount",kotlin.math.abs(delta)).put("action",if(delta<0L)"bet" else "win"))
    }
    if(transactions.length()==0)return@withLock
-   val response=withContext(Dispatchers.IO){
-    val idToken=SocketIOConfig.getFirebaseIdToken()?:error("Please sign in again.")
-    val connection=(URL("${SocketIOConfig.BASE_URL}/api/wallet/game-batch").openConnection() as HttpURLConnection).apply{
-        setRequestProperty("Authorization","Bearer $idToken")
-     requestMethod="POST";connectTimeout=12000;readTimeout=20000;doOutput=true
-     setRequestProperty("Content-Type","application/json; charset=utf-8")
-     setRequestProperty("Cache-Control","no-cache")
-     setRequestProperty("Accept","application/json")
-    }
-    try{
-     val payload=JSONObject().put("userId",userId).put("game","wild-party").put("transactions",transactions)
-     connection.outputStream.bufferedWriter().use{it.write(payload.toString())}
-     val code=connection.responseCode
-     val body=(if(code in 200..299)connection.inputStream else connection.errorStream)?.bufferedReader()?.use{it.readText()}.orEmpty()
-     val json=JSONObject(body)
-     if(code !in 200..299||!json.optBoolean("success"))error(json.optString("error","Wallet batch sync failed"))
-     json
-    }finally{connection.disconnect()}
-   }
+   val response = SocketIOConfig.requestGameWallet(gameSocket, "game_wallet_batch", JSONObject().put("userId", userId).put("game", "wild-party").put("transactions", transactions))
    val processed=response.optJSONArray("processedIds")?:JSONArray()
    val rejected=response.optJSONArray("rejectedIds")?:JSONArray()
    val completedIds=mutableSetOf<String>()
