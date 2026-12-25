@@ -1096,18 +1096,28 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
     }
     LaunchedEffect(period, leaderboardSocketConnected) {
         if (leaderboardSocketConnected) {
+            // Freeze the requested period for this entire batch. Never read the
+            // Compose state again inside an asynchronous Socket.IO ACK callback:
+            // the user may have switched periods before that ACK arrives.
+            val requestedPeriod = period
             listOf("honour", "charm", "room").forEach { tabName ->
                 leaderboardSocket?.emit(
                     "leaderboard_snapshot_request",
-                    JSONObject().put("tab", tabName).put("period", period),
+                    JSONObject().put("tab", tabName).put("period", requestedPeriod),
                     Ack { ackArgs ->
                         val envelope = ackArgs.firstOrNull() as? JSONObject ?: return@Ack
                         if (!envelope.optBoolean("ok")) return@Ack
                         val snapshot = envelope.optJSONObject("snapshot") ?: return@Ack
+                        // If the server includes scope metadata, reject a response
+                        // that does not belong to the request that produced it.
+                        val responseTab = snapshot.optString("tab").lowercase()
+                        val responsePeriod = snapshot.optString("period").lowercase()
+                        if (responseTab.isNotBlank() && responseTab != tabName) return@Ack
+                        if (responsePeriod.isNotBlank() && responsePeriod != requestedPeriod) return@Ack
                         val parsed = parseSocketLeaderboardSnapshot(snapshot, tabName) ?: return@Ack
                         Handler(Looper.getMainLooper()).post {
                             leaderboardScope.launch {
-                                val key = "$tabName|$period"
+                                val key = "$tabName|$requestedPeriod"
                                 val (merged, changed) = LeaderboardSmartCache.putIfChanged(context, key, parsed)
                                 if (changed) leaderboardCache = leaderboardCache + (key to merged)
                             }
