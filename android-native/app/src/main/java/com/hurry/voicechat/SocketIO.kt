@@ -93,6 +93,47 @@ object SocketIOConfig {
         }
     }
 
+
+    /** Authenticated one-shot command over WebSocket; never falls back to HTTP. */
+    suspend fun requestAuthenticatedCommand(event: String, payload: JSONObject): JSONObject {
+        val token = getFirebaseIdToken() ?: error("Please sign in again.")
+        val socket = IO.socket(BASE_URL, IO.Options().apply {
+            transports = arrayOf("websocket")
+            reconnection = false
+            timeout = 12_000
+            extraHeaders = mapOf("Authorization" to listOf("Bearer $token"))
+        })
+        try {
+            return withTimeout(20_000L) {
+                suspendCancellableCoroutine { continuation ->
+                    val connectListener = io.socket.emitter.Emitter.Listener {
+                        val command = JSONObject(payload.toString()).put("token", token)
+                        socket.emit(event, command, Ack { args ->
+                            if (!continuation.isActive) return@Ack
+                            val response = args.firstOrNull() as? JSONObject
+                            if (response == null || !response.optBoolean("success")) {
+                                continuation.resumeWithException(
+                                    IllegalStateException(response?.optString("error")?.ifBlank { null }
+                                        ?: "Socket command failed")
+                                )
+                            } else continuation.resume(response)
+                        })
+                    }
+                    socket.once(Socket.EVENT_CONNECT, connectListener)
+                    socket.connect()
+                    continuation.invokeOnCancellation {
+                        socket.off(Socket.EVENT_CONNECT, connectListener)
+                        socket.disconnect()
+                        socket.close()
+                    }
+                }
+            }
+        } finally {
+            socket.disconnect()
+            socket.close()
+        }
+    }
+
     suspend fun createAuthenticatedGameSocket(): Socket? {
         val token = getFirebaseIdToken() ?: return null
 
