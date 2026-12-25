@@ -20,8 +20,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import org.json.JSONArray
-import java.net.HttpURLConnection
-import java.net.URL
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -258,41 +256,9 @@ fun LuckyBag(senderId: String, senderName: String, senderImage: String, roomId: 
                                             .put("roomName", roomName)
                                             .put("amount", selectedCoins)
                                             .put("recipients", recipients)
-                                        val idToken = SocketIOConfig.getFirebaseIdToken() ?: error("Please sign in again.")
-                                        val gatewayEnvelope = JSONObject()
-                                            .put("operation", "lucky_bag_send")
-                                            .put("params", JSONObject())
-                                            .put("data", payload)
-                                        val connection = (ZyoraHttpGateway.openConnection("https://zyora-group-voice-chat.onrender.com/api/gateway") as HttpURLConnection).apply {
-                                            setRequestProperty("Authorization", "Bearer $idToken")
-                                            requestMethod = "POST"
-                                            connectTimeout = 10000
-                                            readTimeout = 15000
-                                            doOutput = true
-                                            setRequestProperty("Content-Type", "application/json")
-                                        }
-                                        connection.outputStream.use { it.write(gatewayEnvelope.toString().toByteArray(Charsets.UTF_8)) }
-                                        val status = connection.responseCode
-                                        val stream = if (status in 200..299) connection.inputStream else connection.errorStream
-                                        val response = stream.bufferedReader().use { it.readText() }
-                                        connection.disconnect()
-                                        val json = try {
-                                            JSONObject(response)
-                                        } catch (_: Exception) {
-                                            val preview = response.replace(Regex("\\s+"), " ").take(180)
-                                            throw IllegalStateException(
-                                                if (response.trimStart().startsWith("<!DOCTYPE", ignoreCase = true) ||
-                                                    response.trimStart().startsWith("<html", ignoreCase = true)) {
-                                                    "Lucky Bag server returned an HTML page (HTTP $status), not JSON. The backend deployment or API URL is unavailable. Please redeploy/check the backend."
-                                                } else {
-                                                    "Lucky Bag server returned an invalid response (HTTP $status): $preview"
-                                                }
-                                            )
-                                        }
-                                        if (status !in 200..299 || !json.optBoolean("success")) {
-                                            throw IllegalStateException(json.optString("error", "Lucky Bag send failed"))
-                                        }
-                                        json
+                                        payload.put("bagId", java.util.UUID.randomUUID().toString())
+                                        SocketIOConfig.requestAuthenticatedCommand("lucky_bag_send", payload)
+
                                     }
                                 }
                                 sending = false
