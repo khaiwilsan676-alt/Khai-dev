@@ -1,6 +1,8 @@
 package com.hurry.voicechat
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.graphics.BitmapFactory
 import android.util.LruCache
 import androidx.compose.animation.AnimatedVisibility
@@ -48,6 +50,10 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.socket.client.IO
+import io.socket.client.Socket
+import io.socket.client.Ack
+import io.socket.emitter.Emitter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -954,6 +960,49 @@ private suspend fun loadZyoraLeaderboard(tab: String, period: String): ZyoraLead
         ZyoraLeaderboardData(rankedRows, root.optLong("endsAt"))
     }
 
+// Parse the complete server leaderboard snapshot delivered through Socket.IO.
+// The server returns up to 50 ranked rows; preserve rank gaps and never trim to top 3.
+private fun parseSocketLeaderboardSnapshot(root: JSONObject, tab: String): ZyoraLeaderboardData? = runCatching {
+    val array = root.optJSONArray("leaderboard") ?: return@runCatching null
+    val isRoomTab = tab == "room"
+    val rows = (0 until minOf(array.length(), 50)).mapNotNull { index ->
+        val item = array.optJSONObject(index) ?: return@mapNotNull null
+        val ownerObj = item.optJSONObject("owner") ?: item.optJSONObject("host")
+        val parsedOwnerId = listOf("ownerId", "hostId", "creatorId", "userId", "ownerUid", "hostUid", "uid")
+            .firstNotNullOfOrNull { key -> item.optString(key).takeIf { it.isNotBlank() } }
+            ?: ownerObj?.let { owner ->
+                listOf("userId", "id", "_id", "uid").firstNotNullOfOrNull { key -> owner.optString(key).takeIf { it.isNotBlank() } }
+            }.orEmpty()
+        val parsedOwnerName = listOf("ownerName", "hostName", "creatorName", "userName")
+            .firstNotNullOfOrNull { key -> item.optString(key).takeIf { it.isNotBlank() } }
+            ?: ownerObj?.optString("name").orEmpty()
+        ZyoraRank(
+            id = item.optString(if (isRoomTab) "roomId" else "userId")
+                .ifBlank { item.optString("id").ifBlank { item.optString("_id") } },
+            name = item.optString("name", "User"),
+            image = item.optString("image")
+                .ifBlank { item.optString("avatar").ifBlank { item.optString("roomImage").ifBlank { item.optString("cover") } } },
+            coins = item.optLong("coins"),
+            country = item.optString("country"),
+            gender = item.optString("gender").ifBlank { "Male" },
+            level = zyoraPublicLevel(item),
+            ownerId = parsedOwnerId,
+            ownerName = parsedOwnerName,
+            isRoom = isRoomTab,
+            rank = item.optInt("rank", 0).takeIf { it > 0 } ?: (index + 1)
+        )
+    }
+    val byRank = rows.associateBy { it.rank }
+    val maxRank = (byRank.keys.maxOrNull() ?: 0).coerceAtMost(50)
+    val rankedRows = if (maxRank == 0) rows else (1..maxRank).map { rank ->
+        byRank[rank] ?: ZyoraRank(
+            id = "", name = "", image = "", coins = 0L, rank = rank, isRoom = isRoomTab
+        )
+    }
+    ZyoraLeaderboardData(rankedRows.take(50), root.optLong("endsAt"))
+}.getOrNull()
+
+
 private suspend fun fetchLeaderboardTabData(tab: String, period: String): ZyoraLeaderboardData? =
     // All leaderboard tabs use the same Redis-backed live XML stream.
     // A tab/period switch reads the latest in-memory snapshot; socket updates
@@ -1180,9 +1229,116 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
     }
     var period by remember { mutableStateOf("daily") }
     var liveRefreshSignal by remember { mutableIntStateOf(0) }
+    var leaderboardSocket by remember { mutableStateOf<Socket?>(null) }
+    var leaderboardSocketConnected by remember { mutableStateOf(false) }
+    val latestLeaderboardPeriod = rememberUpdatedState(period)
+    val leaderboardScope = rememberCoroutineScope()
     DisposableEffect(Unit) {
-        val unsubscribe = ZyoraXmlMirror.connect { liveRefreshSignal++ }
-        onDispose { unsubscribe() }
+        val options = IO.Options().apply {
+            transports = arrayOf("websocket")
+            reconnection = true
+            reconnectionAttempts = Int.MAX_VALUE
+            reconnectionDelay = 1000
+            reconnectionDelayMax = 5000
+        }
+        val socket = IO.socket(SocketIOConfig.BASE_URL, options)
+        val mainHandler = Handler(Looper.getMainLooper())
+        var refreshRunnable: Runnable? = null
+
+        fun requestTabSnapshot(tabName: String, periodName: String) {
+            val request = JSONObject().put("tab", tabName).put("period", periodName)
+            socket.emit("leaderboard_snapshot_request", request, Ack { ackArgs ->
+                val envelope = ackArgs.firstOrNull() as? JSONObject ?: return@Ack
+                if (!envelope.optBoolean("ok")) return@Ack
+                val snapshot = envelope.optJSONObject("snapshot") ?: return@Ack
+                val parsed = parseSocketLeaderboardSnapshot(snapshot, tabName) ?: return@Ack
+                mainHandler.post {
+                    leaderboardScope.launch {
+                        val key = "$tabName|$periodName"
+                        val (merged, changed) = LeaderboardSmartCache.putIfChanged(context, key, parsed)
+                        if (changed) leaderboardCache = leaderboardCache + (key to merged)
+                        if (periodName == latestLeaderboardPeriod.value && !initialPreloadReady) {
+                            val hasCurrentPeriod = listOf("honour", "charm", "room").all { LeaderboardSmartCache.get("$it|$periodName") != null }
+                            if (hasCurrentPeriod) {
+                                initialPreloadReady = true
+                                LeaderboardSmartCache.initialSplashCompleted = true
+                                showSplashLoading = false
+                                splashProgress = 1f
+                            }
+                        }
+                    }
+                }
+            })
+        }
+
+        fun requestCurrentPeriod() {
+            val requestedPeriod = latestLeaderboardPeriod.value
+            listOf("honour", "charm", "room").forEach { requestTabSnapshot(it, requestedPeriod) }
+        }
+
+        val connectListener = Emitter.Listener {
+            mainHandler.post {
+                leaderboardSocketConnected = true
+                requestCurrentPeriod()
+            }
+        }
+        val disconnectListener = Emitter.Listener {
+            mainHandler.post { leaderboardSocketConnected = false }
+        }
+        val leaderboardUpdateListener = Emitter.Listener {
+            mainHandler.post {
+                refreshRunnable?.let(mainHandler::removeCallbacks)
+                refreshRunnable = Runnable { requestCurrentPeriod() }
+                mainHandler.postDelayed(refreshRunnable!!, 300L)
+            }
+        }
+        val dailyResetListener = Emitter.Listener {
+            mainHandler.post {
+                listOf("honour", "charm", "room").forEach { requestTabSnapshot(it, "daily") }
+                if (latestLeaderboardPeriod.value != "daily") requestCurrentPeriod()
+            }
+        }
+        socket.on(Socket.EVENT_CONNECT, connectListener)
+        socket.on(Socket.EVENT_DISCONNECT, disconnectListener)
+        socket.on("leaderboard_updated", leaderboardUpdateListener)
+        socket.on("leaderboard_daily_reset", dailyResetListener)
+        leaderboardSocket = socket
+        socket.connect()
+
+        onDispose {
+            refreshRunnable?.let(mainHandler::removeCallbacks)
+            socket.off(Socket.EVENT_CONNECT, connectListener)
+            socket.off(Socket.EVENT_DISCONNECT, disconnectListener)
+            socket.off("leaderboard_updated", leaderboardUpdateListener)
+            socket.off("leaderboard_daily_reset", dailyResetListener)
+            socket.disconnect()
+            socket.close()
+            leaderboardSocket = null
+            leaderboardSocketConnected = false
+        }
+    }
+    LaunchedEffect(period, leaderboardSocketConnected) {
+        if (leaderboardSocketConnected) {
+            listOf("honour", "charm", "room").forEach { tabName ->
+                leaderboardSocket?.emit(
+                    "leaderboard_snapshot_request",
+                    JSONObject().put("tab", tabName).put("period", period),
+                    Ack { ackArgs ->
+                        val envelope = ackArgs.firstOrNull() as? JSONObject ?: return@Ack
+                        if (!envelope.optBoolean("ok")) return@Ack
+                        val snapshot = envelope.optJSONObject("snapshot") ?: return@Ack
+                        val parsed = parseSocketLeaderboardSnapshot(snapshot, tabName) ?: return@Ack
+                        Handler(Looper.getMainLooper()).post {
+                            leaderboardScope.launch {
+                                val key = "$tabName|$period"
+                                val (merged, changed) = LeaderboardSmartCache.putIfChanged(context, key, parsed)
+                                if (changed) leaderboardCache = leaderboardCache + (key to merged)
+                            }
+                        }
+                    }
+                )
+            }
+        }
     }
     var showRules by remember { mutableStateOf(false) }
 
