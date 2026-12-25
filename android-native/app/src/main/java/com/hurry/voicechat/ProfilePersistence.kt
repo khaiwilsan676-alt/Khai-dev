@@ -325,6 +325,15 @@ internal object ProfilePersistence {
         JSONObject(user.toString()).put("_publicProfileInventory", root.optJSONArray("inventory") ?: JSONArray())
     }
 
+    fun invalidatePublicProfileBundle(target: TargetUser?, context: Context) {
+        val uid = listOf(target?.uid, target?.id)
+            .firstOrNull { !it.isNullOrBlank() && it != "—" }.orEmpty().trim()
+        val accountId = listOf(target?.accountId, target?.displayAccountNumber)
+            .firstOrNull { !it.isNullOrBlank() && it != "—" }.orEmpty().trim()
+        val identityKey = listOf(uid, accountId).filter { it.isNotBlank() }.distinct().sorted().joinToString("|")
+        if (identityKey.isNotBlank()) ZyoraDataCache.invalidate("public-profile-bundle:$identityKey", context)
+    }
+
     fun updateCache(context: Context, keys: List<String>, fields: Map<String, String>) {
         val db = NativeIndexDatabase(context)
         val uniqueKeys = keys.filter { it.isNotBlank() }.distinct()
