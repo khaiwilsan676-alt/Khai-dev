@@ -1349,9 +1349,10 @@ fun NativeAvatarFrameOverlay(
             (0 until cached.length()).mapNotNull { cached.optJSONObject(it) }
                 .firstOrNull { it.optString("tab") == "Avatar Frame" && it.optBoolean("equipped") && it.optLong("expiresAt") > System.currentTimeMillis() }
         }
-        if (cachedFrame != null) {
-            frame = cachedFrame
-        }
+        // Treat every socket-confirmed inventory snapshot as authoritative.
+        // A missing equipped frame means it was unequipped or expired; retaining
+        // the previous value here caused stale frames to survive inventory events.
+        frame = cachedFrame
     }
     LaunchedEffect(frame) {
         val expiresAt = frame?.optLong("expiresAt") ?: return@LaunchedEffect
@@ -1788,6 +1789,17 @@ fun StorePage(onBack: () -> Unit = {}, initialView: String = "store", userId: St
             storeScope.launch(Dispatchers.Main.immediate) {
                 serverInventory = snapshot
                 writeNativeStoreInventoryCache(appContext, storeInventoryUserId, snapshot)
+                // Publish only the Avatar Frame section to its live UI consumers.
+                // The profile/room/me overlays then read this socket-written cache;
+                // no HTTP refresh or polling is needed.
+                if ((0 until snapshot.length()).any { index ->
+                        snapshot.optJSONObject(index)?.optString("tab").equals("Avatar Frame", true)
+                    } || (0 until readNativeStoreInventoryCache(appContext, storeInventoryUserId).length()).any { index ->
+                        readNativeStoreInventoryCache(appContext, storeInventoryUserId).optJSONObject(index)?.optString("tab").equals("Avatar Frame", true)
+                    }) {
+                    nativeAvatarFrameRefreshVersions[storeInventoryUserId] =
+                        (nativeAvatarFrameRefreshVersions[storeInventoryUserId] ?: 0L) + 1L
+                }
                 ownedIds.clear()
                 equippedIds.clear()
                 expiryById.clear()
