@@ -3447,11 +3447,19 @@ fun FruitRottle(onClose: () -> Unit = {}) {
     // Spin bubble states
     var activeBubbles by remember { mutableStateOf<List<Int>>(emptyList()) }
     var trailBubbles by remember { mutableStateOf<List<Int>>(emptyList()) }
+    val resultHistoryPrefs = remember(context) {
+        context.getSharedPreferences("fruit_rottle_round_cache", Context.MODE_PRIVATE)
+    }
     val resultHistory = remember {
-        mutableStateListOf(
-            fruits[2], fruits[3], fruits[1], fruits[3],
-            fruits[5], fruits[1], fruits[7], fruits[2]
-        )
+        val cached = runCatching {
+            val values = JSONArray(resultHistoryPrefs.getString("round_history", "[]") ?: "[]")
+            (0 until values.length()).mapNotNull { values.optString(it).takeIf(String::isNotBlank) }.take(8)
+        }.getOrDefault(emptyList())
+        mutableStateListOf<String>().apply {
+            addAll(cached.ifEmpty {
+                listOf(fruits[2], fruits[3], fruits[1], fruits[3], fruits[5], fruits[1], fruits[7], fruits[2])
+            })
+        }
     }
 
     val animatedProgress by animateFloatAsState(progress, label = "fruit-rottle-loading")
@@ -3535,7 +3543,7 @@ fun FruitRottle(onClose: () -> Unit = {}) {
             var processedRound = -1
             var currentOutcome = computeFrRoundOutcome(1)
             var spinStartSlot = 0
-            var seededHistory = false
+            var seededHistory = resultHistoryPrefs.contains("round_history")
 
             fun executePayoutIfNeeded(round: Int, outcome: FrRoundOutcome) {
                 if (paidRound == round) return
@@ -3577,6 +3585,7 @@ fun FruitRottle(onClose: () -> Unit = {}) {
                         }
                     }
                 }
+                resultHistoryPrefs.edit().putString("round_history", JSONArray(resultHistory).toString()).apply()
             }
 
             while (true) {
