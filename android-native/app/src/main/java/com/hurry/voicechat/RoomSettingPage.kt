@@ -530,7 +530,7 @@ fun RoomSettingPage(
     }
     DisposableEffect(currentUserId, sheet == "theme") {
         if (currentUserId.isBlank() || sheet != "theme") return@DisposableEffect onDispose { }
-        val socket = IO.socket(SocketIOConfig.BASE_URL)
+        val socket = IO.socket(SocketIOConfig.BASE_URL, IO.Options().apply { transports = arrayOf("websocket"); reconnection = true })
         val inventoryListener = Emitter.Listener { args ->
             val payload = args.firstOrNull() as? JSONObject ?: return@Listener
             val eventUserId = payload.optString("userId")
