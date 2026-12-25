@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useRef } from 'react'
 import { MoreVertical, X, ChevronDown } from 'lucide-react'
 import { apiUrl } from "@/src/lib/api"
 
@@ -30,6 +30,8 @@ export default function OwnerBan() {
   const [timeOption, setTimeOption] = useState('2Hours')
   const [customTime, setCustomTime] = useState('')
   const [unbanTimeStr, setUnbanTimeStr] = useState('')
+  const [banSubmitting, setBanSubmitting] = useState(false)
+  const banSubmitLock = useRef(false)
 
   useEffect(() => {
     fetchBans()
@@ -107,9 +109,14 @@ export default function OwnerBan() {
   }
 
   const submitInlineBan = async () => {
+    if (banSubmitLock.current) return
+    banSubmitLock.current = true
+    setBanSubmitting(true)
     const trimmedId = inlineUserId.trim();
     if (!trimmedId) {
       alert("Please enter User ID");
+      banSubmitLock.current = false
+      setBanSubmitting(false)
       return;
     }
 
@@ -171,11 +178,16 @@ export default function OwnerBan() {
     } catch (e) {
       console.error(e)
       alert("Error searching user")
+    } finally {
+      banSubmitLock.current = false
+      setBanSubmitting(false)
     }
   }
 
   const submitBan = async () => {
-    if (!targetUser) return
+    if (!targetUser || banSubmitLock.current) return
+    banSubmitLock.current = true
+    setBanSubmitting(true)
     const now = new Date()
     let unbanTimestamp = -1
 
@@ -222,6 +234,9 @@ export default function OwnerBan() {
     } catch (e) {
       console.error(e)
       alert("Error banning user")
+    } finally {
+      banSubmitLock.current = false
+      setBanSubmitting(false)
     }
   }
 
@@ -361,9 +376,10 @@ export default function OwnerBan() {
 
         <button
           onClick={submitInlineBan}
+          disabled={banSubmitting}
           className="w-full bg-[#197477] text-white font-bold py-3 rounded-md mt-4 shadow-none border-none"
         >
-          Ban
+          {banSubmitting ? '...' : 'Ban'}
         </button>
       </div>
 
@@ -556,10 +572,11 @@ export default function OwnerBan() {
               </div>
 
               <button 
-                onClick={submitBan} 
+                onClick={submitBan}
+                disabled={banSubmitting}
                 className="w-full bg-[#197477] text-white font-bold py-3 rounded-md mt-4 shadow-none border-none"
               >
-                Ban
+                {banSubmitting ? '...' : 'Ban'}
               </button>
             </div>
           </div>
