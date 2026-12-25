@@ -1156,6 +1156,13 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
         }
     }
     var period by remember { mutableStateOf("daily") }
+    // Keep the existing XML live mirror only for the user's own-room metadata;
+    // all three ranked Top-50 lists are supplied by Socket.IO snapshots.
+    var liveRefreshSignal by remember { mutableIntStateOf(0) }
+    DisposableEffect(Unit) {
+        val unsubscribe = ZyoraXmlMirror.connect { liveRefreshSignal++ }
+        onDispose { unsubscribe() }
+    }
     var showRules by remember { mutableStateOf(false) }
 
     // Warm in-memory + disk cache so screen doesn't reload again & again
