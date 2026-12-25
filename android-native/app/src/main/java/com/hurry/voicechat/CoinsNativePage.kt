@@ -744,7 +744,6 @@ private fun WalletNativePage(onBack: () -> Unit, initialTab: Int, onChat: (Strin
         try {
             val balanceKey = "balance_$walletUserId"
             val diamondsKey = "diamonds_$walletUserId"
-            val syncKey = "last_sync_$walletUserId"
 
             val hasCachedWallet = walletCachePrefs.contains(balanceKey) && walletCachePrefs.contains(diamondsKey)
             if (!hasCachedWallet) {
@@ -764,16 +763,7 @@ private fun WalletNativePage(onBack: () -> Unit, initialTab: Int, onChat: (Strin
                     .apply()
             }
 
-            // Agar cache me pehle se data hai toh splash ekdam fast complete kar do
-            if (!isManualPull && showSplashLoading && hasCachedWallet) {
-                splashProgress = 0.65f
-                delay(80L)
-                splashProgress = 1f
-                delay(120L)
-                WalletSplashState.initialSplashCompleted = true
-                showSplashLoading = false
-            }
-
+            // Cached wallet is already visible; finish the one-time splash immediately.
             // No HTTP refresh/polling. The authenticated socket sends the
             // initial canonical snapshot and each later committed wallet change.
             splashProgress = 1f
