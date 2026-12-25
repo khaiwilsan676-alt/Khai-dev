@@ -78,9 +78,23 @@ fun RoomDailyCupTotal(roomId: String, roomSocket: Socket? = null) {
             val delta = payload.optLong("amount", 0L).coerceAtLeast(0L)
             if (delta > 0L) total += delta
         }
+        val snapshotListener = Emitter.Listener { args ->
+            val payload = args.firstOrNull() as? JSONObject ?: return@Listener
+            if (payload.optString("roomId") != roomId) return@Listener
+            val todayKey = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
+                timeZone = TimeZone.getTimeZone("Asia/Kolkata")
+            }.format(Date())
+            if (todayKey != totalDayKey) { totalDayKey = todayKey; total = 0L }
+            total = payload.optLong("totalRoomCoins", total).coerceAtLeast(0L)
+        }
         roomSocket?.on("room_cup_updated", listener)
+        roomSocket?.on("room_cup_snapshot", snapshotListener)
+        if (roomSocket?.connected() == true) {
+            roomSocket.emit("room_cup_snapshot_request", JSONObject().put("roomId", roomId).put("period", "daily"))
+        }
         onDispose {
             roomSocket?.off("room_cup_updated", listener)
+            roomSocket?.off("room_cup_snapshot", snapshotListener)
         }
     }
     LaunchedEffect(roomId) {
@@ -206,9 +220,39 @@ fun RoomCupSheet(roomId:String,userId:String,userName:String,userImage:String,on
                 .take(100).mapIndexed { index, entry -> entry.copy(rank = index + 1) }
             if (userId in aliases || mine?.id?.let { it in aliases } == true) mine = updated
         }
+        val snapshotListener = Emitter.Listener { args ->
+            val payload = args.firstOrNull() as? JSONObject ?: return@Listener
+            if (payload.optString("roomId") != roomId || payload.optString("period") != period) return@Listener
+            val array = payload.optJSONArray("leaderboard") ?: JSONArray()
+            fun parseSnapshotEntry(o: JSONObject): CupEntry {
+                fun firstNonBlank(vararg keys: String): String =
+                    keys.asSequence().map { o.optString(it, "").trim() }
+                        .firstOrNull { it.isNotBlank() && it != "null" && !it.equals("undefined", true) }.orEmpty()
+                return CupEntry(
+                    firstNonBlank("userId", "accountId", "uid", "id"),
+                    firstNonBlank("name", "displayName", "userName").ifBlank { "User" },
+                    firstNonBlank("image", "dp", "avatar", "avatarUrl", "photoURL", "photoUrl", "profileImage", "imageUrl"),
+                    o.optLong("coins", o.optLong("amount", 0L)), o.optInt("rank"),
+                    zyoraPublicLevel(o).coerceAtLeast(0), firstNonBlank("gender", "sex"),
+                    o.optLong("giftCount", o.optLong("count", o.optLong("quantity", 0L)))
+                )
+            }
+            entries = (0 until array.length()).mapNotNull { index -> array.optJSONObject(index)?.let(::parseSnapshotEntry) }
+            mine = payload.optJSONObject("currentUser")?.let(::parseSnapshotEntry)
+            loading = false
+        }
+        val connectListener = Emitter.Listener {
+            roomSocket?.emit("room_cup_snapshot_request",
+                JSONObject().put("roomId", roomId).put("period", period).put("userId", userId))
+        }
         roomSocket?.on("room_cup_updated", listener)
+        roomSocket?.on("room_cup_snapshot", snapshotListener)
+        roomSocket?.on(io.socket.client.Socket.EVENT_CONNECT, connectListener)
+        if (roomSocket?.connected() == true) connectListener.call()
         onDispose {
             roomSocket?.off("room_cup_updated", listener)
+            roomSocket?.off("room_cup_snapshot", snapshotListener)
+            roomSocket?.off(io.socket.client.Socket.EVENT_CONNECT, connectListener)
         }
     }
     
