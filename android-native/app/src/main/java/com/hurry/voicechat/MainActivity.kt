@@ -481,39 +481,18 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
         roomEntryLoadingRoomId = room.id.takeIf { fromHomeCard }
         roomCreateScope.launch {
           try {
-            val access = withContext(Dispatchers.IO) {
-                // Render's free instance can be asleep on the first room entry.
-                // Retry one transient connection failure instead of immediately showing
-                // the misleading "Please try again" popup to a user who is allowed in.
-                var result: JSONObject? = null
-                repeat(2) { attempt ->
-                    if (result == null) {
-                        result = runCatching {
-                            val connection = (ZyoraHttpGateway.openConnection("https://zyora-group-voice-chat.onrender.com/api/room-access") as HttpURLConnection).apply {
-                                requestMethod = "POST"
-                                connectTimeout = 15000
-                                readTimeout = 60000
-                                doOutput = true
-                                setRequestProperty("Content-Type", "application/json")
-                                setRequestProperty("Accept", "application/json")
-                                setRequestProperty("Cache-Control", "no-cache")
-                            }
-                            try {
-                                val payload = JSONObject().put("roomId", roomIdToCheck)
-                                    .put("userId", joiningAccountId).put("password", roomPassword)
-                                connection.outputStream.bufferedWriter().use { it.write(payload.toString()) }
-                                val code = connection.responseCode
-                                val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-                                JSONObject(stream?.bufferedReader()?.use { it.readText() }.orEmpty().ifBlank { "{}" })
-                                    .put("_httpCode", code)
-                            } finally { connection.disconnect() }
-                        }.getOrNull()
-                    }
-                    if (result == null && attempt == 0) kotlinx.coroutines.delay(1200)
-                }
-                result
-            }
+            val access = runCatching {
+                SocketIOConfig.requestAuthenticatedSnapshot(
+                    "room_access_check",
+                    JSONObject()
+                        .put("roomId", roomIdToCheck)
+                        .put("userId", joiningAccountId)
+                        .put("password", roomPassword)
+                )
+            }.getOrNull()
+            // Room access is authorized by the authenticated Socket.IO session; no HTTP fallback.
             // A live kick may arrive while this asynchronous join check is still in flight.
+ may arrive while this asynchronous join check is still in flight.
             // Never let its late HTTP response replace the Got it acknowledgement with
             // the compact restriction popup.
             if (roomKickNotice != null) return@launch
