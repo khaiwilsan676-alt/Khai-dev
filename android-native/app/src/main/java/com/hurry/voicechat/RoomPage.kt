@@ -2459,34 +2459,26 @@ Column(Modifier.fillMaxSize()) { // REMOVED imePadding() FROM HERE TO PREVENT TO
                                             val next = !followed
                                             followed = next
                                             onFollowToggle(roomId, next)
-                                            CoroutineScope(Dispatchers.IO).launch {
-                                                runCatching {
-                                                    val encodedUser = java.net.URLEncoder.encode(accountId, "UTF-8")
-                                                    val encodedRoom = java.net.URLEncoder.encode(roomId, "UTF-8")
-                                                    val url = if (next) java.net.URL("https://zyora-group-voice-chat.onrender.com/api/room-follows") else java.net.URL("https://zyora-group-voice-chat.onrender.com/api/room-follows?userId=$encodedUser&roomId=$encodedRoom")
-                                                    val conn = (ZyoraHttpGateway.openConnection(url) as java.net.HttpURLConnection).apply {
-                                                        requestMethod = if (next) "POST" else "DELETE"
-                                                        connectTimeout = 8000
-                                                        readTimeout = 8000
-                                                        if (next) {
-                                                            doOutput = true
-                                                            setRequestProperty("Content-Type", "application/json")
-                                                        }
+                                            CoroutineScope(Dispatchers.Main).launch {
+                                                val result = runCatching {
+                                                    withContext(Dispatchers.IO) {
+                                                        SocketIOConfig.requestAuthenticatedSnapshot(
+                                                            "room_follow_toggle",
+                                                            JSONObject()
+                                                                .put("userId", accountId)
+                                                                .put("roomId", roomId)
+                                                                .put("action", if (next) "follow" else "unfollow")
+                                                                .put("roomName", roomName)
+                                                                .put("roomImage", roomImage)
+                                                                .put("roomCountry", roomOwner.country)
+                                                                .put("followerName", roomDisplayName)
+                                                                .put("followerImage", roomDisplayImage)
+                                                                .put("followerCountry", cachedCurrentProfile?.optString("country").orEmpty().ifBlank { appContext.getSharedPreferences("hurry_auth", android.content.Context.MODE_PRIVATE).getString("country", "").orEmpty() })
+                                                        )
                                                     }
-                                                    if (next) {
-                                                        val payload = JSONObject()
-                                                            .put("userId", accountId)
-                                                            .put("roomId", roomId)
-                                                            .put("roomName", roomName)
-                                                            .put("roomImage", roomImage)
-                                                            .put("roomCountry", roomOwner.country)
-                                                            .put("followerName", roomDisplayName)
-                                                            .put("followerImage", roomDisplayImage)
-                                                            .put("followerCountry", cachedCurrentProfile?.optString("country").orEmpty().ifBlank { appContext.getSharedPreferences("hurry_auth", android.content.Context.MODE_PRIVATE).getString("country", "").orEmpty() })
-                                                        conn.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
-                                                    }
-                                                    conn.responseCode
-                                                    conn.disconnect()
+                                                }
+                                                if (result.isFailure || !result.getOrNull()!!.optBoolean("success", true)) {
+                                                    followed = !next
                                                 }
                                             }
                                         
