@@ -551,12 +551,12 @@ fun RoomSettingPage(
         }
         socket.on("store_inventory_snapshot", inventoryListener)
         socket.on("store_inventory_updated", inventoryListener)
-        socket.on(Socket.EVENT_CONNECT, connectListener)
+        socket.on(io.socket.client.Socket.EVENT_CONNECT, connectListener)
         socket.connect()
         onDispose {
             socket.off("store_inventory_snapshot", inventoryListener)
             socket.off("store_inventory_updated", inventoryListener)
-            socket.off(Socket.EVENT_CONNECT, connectListener)
+            socket.off(io.socket.client.Socket.EVENT_CONNECT, connectListener)
             socket.disconnect()
             socket.close()
         }
