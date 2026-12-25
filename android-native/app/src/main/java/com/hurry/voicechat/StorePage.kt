@@ -1972,12 +1972,12 @@ fun StorePage(onBack: () -> Unit = {}, initialView: String = "store", userId: St
         }
     }
 
-    // Wallet balance stays fresh while avoiding a five-second HTTP poll loop.
-    // Purchases/equips still update local state immediately from their server response.
+    // Purchases/equips update local state immediately from their server response.
+    // Keep only a 60-second foreground reconciliation as a safety net.
     LaunchedEffect(storeUserId, isActive) {
         if (!isActive || storeUserId.isBlank()) return@LaunchedEffect
         while (true) {
-            delay(10_000L)
+            delay(60_000L)
             val latest = withContext(Dispatchers.IO) {
                 runCatching {
                     val idToken = SocketIOConfig.getFirebaseIdToken() ?: error("Please sign in again.")
