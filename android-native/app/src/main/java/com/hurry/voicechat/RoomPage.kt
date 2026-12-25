@@ -686,153 +686,40 @@ fun RoomPage(
 
     LaunchedEffect(roomAdminIds, showInfo) {
         if (!showInfo) return@LaunchedEffect
-        if (roomAdminIds.isEmpty()) {
-            roomAdminUsers = emptyList()
-        } else {
-            val found = withContext(Dispatchers.IO) {
-                roomAdminIds.mapNotNull { adminId ->
-                    runCatching {
-                        val encoded = java.net.URLEncoder.encode(adminId, "UTF-8")
-                        val conn = (ZyoraHttpGateway.openConnection("https://zyora-group-voice-chat.onrender.com/api/users?search=$encoded&accountId=$encoded&q=$encoded") as java.net.HttpURLConnection).apply {
-                            connectTimeout = 2500
-                            readTimeout = 2500
-                        }
-                        try {
-                            if (conn.responseCode !in 200..299) return@runCatching null
-                            val rootText = conn.inputStream.bufferedReader().use { it.readText() }
-                            val root = rootText.trim()
-                            val arr = if (root.startsWith("[")) JSONArray(root) else {
-                                val obj = JSONObject(root)
-                                obj.optJSONArray("users") ?: obj.optJSONArray("results")
-                                    ?: JSONArray().apply { obj.optJSONObject("user")?.let { put(it) } }
-                            }
-                            val user = (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }.firstOrNull { u ->
-                                u.optString("accountId", u.optString("accountNumber", u.optString("displayUserNumber", ""))) == adminId ||
-                                    u.optString("uid") == adminId || u.optString("id") == adminId
-                            }
-                            user?.let { u ->
-                                RoomInfoFollower(
-                                    adminId,
-                                    u.optString("name").takeUnless { it == "null" }.orEmpty()
-                                        .ifBlank { u.optString("displayName").ifBlank { u.optString("userName", "User") } },
-                                    u.optString("image").takeUnless { it == "null" }.orEmpty()
-                                        .ifBlank { u.optString("avatar").ifBlank { u.optString("profileImageUrl", "") } }
-                                )
-                            }
-                        } finally { conn.disconnect() }
-                    }.getOrNull()
-                }
+        // Admin identity and permissions arrive in the authenticated room snapshot.
+        // Resolve display fields from SQLite only; do not issue one /api/users search
+        // request per admin whenever Room Info opens.
+        roomAdminUsers = withContext(Dispatchers.IO) {
+            val db = NativeIndexDatabase(appContext)
+            roomAdminIds.distinct().map { adminId ->
+                val saved = runCatching {
+                    db.loadProfile("room_info_member:$adminId") ?: db.loadProfile(adminId)
+                }.getOrNull()
+                RoomInfoFollower(
+                    adminId,
+                    saved?.optString("name").orEmpty().takeIf { it.isNotBlank() && it != "null" } ?: "User",
+                    saved?.optString("image").orEmpty().takeIf { it.isNotBlank() && it != "null" }.orEmpty(),
+                    saved?.optString("country").orEmpty()
+                )
             }
-            roomAdminUsers = found
         }
     }
 
     LaunchedEffect(roomId, accountId) {
-        val cachedLock = withContext(Dispatchers.IO) { runCatching { NativeIndexDatabase(appContext).loadRoomLock(roomId) }.getOrNull() }
-        if (cachedLock != null) { locked = cachedLock.first; if (accountId == roomOwnerAccountId) roomPassword = cachedLock.second }
-        withContext(Dispatchers.IO) {
-            runCatching {
-                val encoded = java.net.URLEncoder.encode(roomId, "UTF-8")
-                val conn = (ZyoraHttpGateway.openConnection("https://zyora-group-voice-chat.onrender.com/api/rooms?roomId=$encoded") as java.net.HttpURLConnection).apply { connectTimeout=10000; readTimeout=10000 }
-                try {
-                    if (conn.responseCode in 200..299) {
-                        val root = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
-                        val mirrorRooms = ZyoraXmlMirror.fetch()?.optJSONObject("rooms")?.optJSONArray("rooms")
-                        val mirrorRoom = (0 until (mirrorRooms?.length() ?: 0)).mapNotNull { mirrorRooms?.optJSONObject(it) }
-                            .firstOrNull { item ->
-                                listOf("_xmlId", "roomId", "id", "accountId").any { key -> item.optString(key).trim() == roomId }
-                            }
-                        val saved = mirrorRoom ?: root.optJSONObject("room") ?: root
-                        val name = saved.optString("name", saved.optString("roomName", "")).takeUnless { it == "null" }.orEmpty()
-                        val rawRoomImage = sequenceOf("dp", "image", "roomDp", "Room dp", "roomImage", "imageUrl", "avatar", "photo").map { saved.optString(it, "").trim() }.firstOrNull { it.isNotBlank() && it != "null" && it != "undefined" && it != "/default-avatar.png" }.orEmpty()
-                        val image = when {
-                            rawRoomImage.startsWith("data:image/", true) ->
-                                "https://zyora-group-voice-chat.onrender.com/api/rooms/image?roomId=$encoded"
-                            rawRoomImage.isBlank() -> ""
-                            rawRoomImage.startsWith("/") -> "https://zyora-group-voice-chat.onrender.com$rawRoomImage"
-                            else -> rawRoomImage
-                        }
-                        val message = saved.optString("message", saved.optString("announcement", "")).takeUnless { it == "null" }.orEmpty()
-                        val savedMicMode = saved.optInt("micMode", roomMicMode).let { if (it in listOf(5, 10, 15)) it else roomMicMode }
-                        val savedTheme = sequenceOf("theme", "roomTheme", "Room Theme").map { saved.optString(it, "").trim() }.firstOrNull { it.isNotBlank() && it != "null" } ?: roomTheme
-                        val savedCustomTheme = sequenceOf("customTheme", "themeImage").map { saved.optString(it, "").trim() }.firstOrNull { it.isNotBlank() && it != "null" }.orEmpty()
-                        val savedLocked = saved.optBoolean("isLocked", locked)
-                        val savedPublicMsgOff = saved.optBoolean("publicMsgOff", false)
-                        val savedRoomPassword = saved.optString("roomPassword", roomPassword).takeUnless { it == "null" }.orEmpty()
-                        val savedAdminsJson = saved.optJSONArray("admin") ?: saved.optJSONArray("admins")
-                        val savedAdmins = savedAdminsJson?.let { adminsJson ->
-                            (0 until adminsJson.length()).flatMap { i ->
-                                val entry = adminsJson.opt(i)
-                                when (entry) {
-                                    is JSONObject -> listOf("accountId", "userId", "id", "uid")
-                                        .mapNotNull { key -> entry.optString(key).trim().takeIf { it.isNotBlank() && it != "null" } }
-                                    is String -> listOf(entry.trim()).filter { it.isNotBlank() && it != "null" }
-                                    else -> emptyList()
-                                }
-                            }.distinct()
-                        }
-                        launch(Dispatchers.Main) {
-                            if (name.isNotBlank()) roomName = name
-                            if (!isLogoRoom && image.isNotBlank()) roomImage = image
-                            announcement = message
-                            showRoomSettingsAnnouncementInChat = message.isNotBlank() && saved.optBoolean("announcementChatVisible", true)
-                            publicMsgOff = savedPublicMsgOff
-                            roomMicMode = savedMicMode
-                            roomTheme = savedTheme
-                            if (savedAdmins != null) roomAdminIds = savedAdmins
-                            locked = savedLocked
-                            roomPassword = if (accountId == roomOwnerAccountId) savedRoomPassword else ""
-                            locked = savedLocked
-                            roomCustomThemeUrl = savedCustomTheme
-                            appContext.getSharedPreferences("room_settings", android.content.Context.MODE_PRIVATE).edit().putBoolean("room_locked_$roomId", savedLocked).putString("room_password_$roomId", if (accountId == roomOwnerAccountId) savedRoomPassword else "").apply()
-                            NativeIndexDatabase(appContext).saveRoomLock(roomId, savedLocked, if (accountId == roomOwnerAccountId) savedRoomPassword else "")
-                            appContext.getSharedPreferences("room_settings", android.content.Context.MODE_PRIVATE).edit().putInt("micMode_$roomId", savedMicMode).putString("theme_$roomId", savedTheme).putString("customTheme_$roomId", savedCustomTheme).apply()
-                        }
-                    }
-                } finally { conn.disconnect() }
-            }
+        // Restore only the locally saved lock state while the authenticated
+        // room_snapshot supplies the canonical settings and admin list.
+        val cachedLock = withContext(Dispatchers.IO) {
+            runCatching { NativeIndexDatabase(appContext).loadRoomLock(roomId) }.getOrNull()
+        }
+        if (cachedLock != null) {
+            locked = cachedLock.first
+            if (accountId == roomOwnerAccountId) roomPassword = cachedLock.second
         }
     }
     var followed by remember{mutableStateOf(false)}
     var followedRoomUsers by remember(roomId) { mutableStateOf<List<RoomInfoFollower>>(emptyList()) }
-    LaunchedEffect(roomId, showInfo) {
-        if (!showInfo) return@LaunchedEffect
-        followedRoomUsers = withContext(Dispatchers.IO) {
-            runCatching {
-                val encodedRoom = java.net.URLEncoder.encode(roomId, "UTF-8")
-                val connection = (ZyoraHttpGateway.openConnection("https://zyora-group-voice-chat.onrender.com/api/room-follows?roomId=$encodedRoom") as java.net.HttpURLConnection).apply {
-                    connectTimeout = 10000
-                    readTimeout = 10000
-                    setRequestProperty("Accept", "application/json")
-                }
-                try {
-                    if (connection.responseCode !in 200..299) error("Room members unavailable")
-                    val root = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
-                    val array = root.optJSONArray("followers") ?: JSONArray()
-                    (0 until array.length()).mapNotNull { index ->
-                        val item = array.optJSONObject(index) ?: return@mapNotNull null
-                        val id = item.optString("userId").trim()
-                        if (id.isBlank()) return@mapNotNull null
-                        RoomInfoFollower(id, item.optString("followerName").ifBlank { "User" }, item.optString("followerImage"), item.optString("followerCountry"))
-                    }.distinctBy { it.accountId }
-                } finally { connection.disconnect() }
-            }.getOrDefault(emptyList())
-        }
-    }
-    LaunchedEffect(roomId, accountId) {
-        if (accountId.isBlank() || accountId == "guest") return@LaunchedEffect
-        followed = withContext(Dispatchers.IO) {
-            runCatching {
-                val url = java.net.URL("https://zyora-group-voice-chat.onrender.com/api/room-follows?userId=" + java.net.URLEncoder.encode(accountId, "UTF-8"))
-                val conn = (ZyoraHttpGateway.openConnection(url) as java.net.HttpURLConnection).apply { connectTimeout = 8000; readTimeout = 8000 }
-                try {
-                    val body = conn.inputStream.bufferedReader().use { it.readText() }
-                    val follows = JSONObject(body).optJSONArray("follows") ?: JSONArray()
-                    (0 until follows.length()).any { follows.optJSONObject(it)?.optString("roomId") == roomId }
-                } finally { conn.disconnect() }
-            }.getOrDefault(false)
-        }
-    }
+    // Followers and this user's followed state are hydrated by room_snapshot
+    // and patched by room_follow_updated. No per-open HTTP list/status reads.
     val roomEffectsPrefs = remember { appContext.getSharedPreferences("hurry_room_tools", android.content.Context.MODE_PRIVATE) }
     val entryEffectPrefKey = "entry_effect_$accountId"
     val giftEffectPrefKey = "gift_effect_$accountId"
@@ -2075,29 +1962,78 @@ fun RoomPage(
             if (payload.optString("roomId") != roomId) return@Listener
             presenceListener.call(arrayOf(JSONObject(payload.toString()).put("users", payload.optJSONArray("users") ?: JSONArray())))
             seatListener.call(arrayOf(JSONObject(payload.toString()).put("seats", payload.optJSONArray("seats") ?: JSONArray())))
+            val roomData = payload.optJSONObject("room")
+            val followersArray = payload.optJSONArray("followers")
+                ?: roomData?.optJSONArray("roomFollow") ?: JSONArray()
+            val resolvedFollowers = (0 until followersArray.length()).mapNotNull { index ->
+                val item = followersArray.optJSONObject(index) ?: return@mapNotNull null
+                val id = item.optString("userId").trim()
+                if (id.isBlank()) return@mapNotNull null
+                RoomInfoFollower(
+                    id,
+                    item.optString("followerName").ifBlank { "User" },
+                    item.optString("followerImage"),
+                    item.optString("followerCountry")
+                )
+            }.distinctBy { it.accountId }
+            mainHandler.post {
+                followedRoomUsers = resolvedFollowers
+                followed = payload.optBoolean("followed", resolvedFollowers.any { it.accountId == accountId })
+                if (roomData != null) {
+                    val name = roomData.optString("name", roomData.optString("roomName", "")).trim()
+                    if (name.isNotBlank() && name != "null") roomName = name
+                    val rawImage = sequenceOf("dp", "image", "roomDp").map { roomData.optString(it, "").trim() }
+                        .firstOrNull { it.isNotBlank() && it != "null" && it != "undefined" }.orEmpty()
+                    if (rawImage.startsWith("data:image/", true)) {
+                        roomImage = "https://zyora-group-voice-chat.onrender.com/api/rooms/image?roomId=" +
+                            java.net.URLEncoder.encode(roomId, "UTF-8")
+                    } else if (rawImage.isNotBlank()) {
+                        roomImage = if (rawImage.startsWith("/")) "https://zyora-group-voice-chat.onrender.com$rawImage" else rawImage
+                    }
+                    announcement = roomData.optString("message", "")
+                    showRoomSettingsAnnouncementInChat = announcement.isNotBlank()
+                    val mode = roomData.optInt("micMode", roomMicMode)
+                    if (mode in listOf(5, 10, 15)) roomMicMode = mode
+                    val theme = roomData.optString("theme", "").trim()
+                    if (theme.isNotBlank() && theme != "null") roomTheme = theme
+                    roomCustomThemeUrl = roomData.optString("customTheme", roomCustomThemeUrl)
+                    publicMsgOff = roomData.optBoolean("publicMsgOff", publicMsgOff)
+                    locked = roomData.optBoolean("isLocked", locked)
+                    val admins = roomData.optJSONArray("admin")
+                    if (admins != null) {
+                        roomAdminIds = (0 until admins.length()).mapNotNull { index ->
+                            val value = admins.opt(index)
+                            when (value) {
+                                is JSONObject -> sequenceOf("accountId", "userId", "id", "uid")
+                                    .map { value.optString(it).trim() }.firstOrNull { it.isNotBlank() && it != "null" }
+                                is String -> value.trim().takeIf { it.isNotBlank() && it != "null" }
+                                else -> null
+                            }
+                        }.distinct()
+                    }
+                }
+            }
         }
         val roomFollowListener = Emitter.Listener { args ->
             val payload = args.firstOrNull() as? JSONObject
             if (payload?.optString("roomId") == roomId) {
-                roomIoScope.launch {
-                    val updated = runCatching {
-                        val encodedRoom = java.net.URLEncoder.encode(roomId, "UTF-8")
-                        val connection = (ZyoraHttpGateway.openConnection("https://zyora-group-voice-chat.onrender.com/api/room-follows?roomId=$encodedRoom") as java.net.HttpURLConnection).apply {
-                            connectTimeout = 10000
-                            readTimeout = 10000
-                        }
-                        try {
-                            if (connection.responseCode !in 200..299) error("Room members unavailable")
-                            val array = JSONObject(connection.inputStream.bufferedReader().use { it.readText() }).optJSONArray("followers") ?: JSONArray()
-                            (0 until array.length()).mapNotNull { index ->
-                                val item = array.optJSONObject(index) ?: return@mapNotNull null
-                                val id = item.optString("userId").trim()
-                                if (id.isBlank()) return@mapNotNull null
-                                RoomInfoFollower(id, item.optString("followerName").ifBlank { "User" }, item.optString("followerImage"), item.optString("followerCountry"))
-                            }.distinctBy { it.accountId }
-                        } finally { connection.disconnect() }
-                    }.getOrDefault(emptyList())
+                val followers = payload.optJSONArray("followers")
+                if (followers != null) {
+                    val updated = (0 until followers.length()).mapNotNull { index ->
+                        val item = followers.optJSONObject(index) ?: return@mapNotNull null
+                        val id = item.optString("userId").trim()
+                        if (id.isBlank()) return@mapNotNull null
+                        RoomInfoFollower(
+                            id,
+                            item.optString("followerName").ifBlank { "User" },
+                            item.optString("followerImage"),
+                            item.optString("followerCountry")
+                        )
+                    }.distinctBy { it.accountId }
                     mainHandler.post { followedRoomUsers = updated }
+                }
+                if (payload.optString("userId") == accountId) {
+                    mainHandler.post { followed = payload.optString("action") == "follow" }
                 }
             }
         }
