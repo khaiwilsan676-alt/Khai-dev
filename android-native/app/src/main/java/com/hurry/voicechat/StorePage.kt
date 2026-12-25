@@ -2297,7 +2297,6 @@ fun StorePage(onBack: () -> Unit = {}, initialView: String = "store", userId: St
                                                                         .put("equipped", nextEquipped)
                                                                 )
                                                             }
-                                                            } }
                                                             result.onSuccess {
                                                                 if (nextEquipped) {
                                                                     equippedIds.removeAll { id ->
@@ -2342,7 +2341,6 @@ fun StorePage(onBack: () -> Unit = {}, initialView: String = "store", userId: St
                                                                     .put("image", item.image).put("video", item.video ?: "")
                                                                     .put("duration", item.duration).put("price", item.price)
                                                             )
-                                                        }
                                                         }
                                                         result.onSuccess { json ->
                                                             balance = json.optLong("balance", balance.toLong()).coerceAtLeast(0L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
