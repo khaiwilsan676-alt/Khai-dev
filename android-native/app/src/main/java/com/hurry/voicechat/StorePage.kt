@@ -104,7 +104,7 @@ internal val nativeMedalRefreshVersions = mutableStateMapOf<String, Long>()
 internal val nativeVoiceWaveRefreshVersions = mutableStateMapOf<String, Long>()
 
 private const val NativeStoreCachePrefs = "zyora_store_inventory_cache"
-private fun readNativeStoreInventoryCache(context: android.content.Context, userId: String): JSONArray {
+internal fun readNativeStoreInventoryCache(context: android.content.Context, userId: String): JSONArray {
     if (userId.isBlank()) return JSONArray()
     val raw = context.getSharedPreferences(NativeStoreCachePrefs, android.content.Context.MODE_PRIVATE)
         .getString("inventory_$userId", null) ?: return JSONArray()
@@ -112,9 +112,6 @@ private fun readNativeStoreInventoryCache(context: android.content.Context, user
 }
 private fun writeNativeStoreInventoryCache(context: android.content.Context, userId: String, items: JSONArray) {
     if (userId.isBlank()) return
-    // The server inventory is an authoritative per-account snapshot. Never merge old
-    // entries into it: doing so can resurrect an item's stale equipped=true flag after
-    // another frame was equipped (or after the previous frame was removed).
     val snapshot = JSONArray()
     val now = System.currentTimeMillis()
     for (i in 0 until items.length()) {
@@ -126,35 +123,14 @@ private fun writeNativeStoreInventoryCache(context: android.content.Context, use
     context.getSharedPreferences(NativeStoreCachePrefs, android.content.Context.MODE_PRIVATE)
         .edit().putString("inventory_$userId", snapshot.toString()).apply()
 }
-private suspend fun loadNativeStoreInventorySnapshot(
+internal suspend fun loadNativeStoreInventorySnapshot(
     context: android.content.Context,
     userId: String
 ): JSONArray? {
     if (userId.isBlank()) return null
-    val json = ZyoraDataCache.getJson(
-        context = context,
-        key = "store-inventory:$userId",
-        maxAgeMs = 30_000L
-    ) {
-        val encoded = URLEncoder.encode(userId, "UTF-8")
-        val connection = (URL("https://zyora-group-voice-chat.onrender.com/api/store/inventory/$encoded")
-            .openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
-            connectTimeout = 10_000
-            readTimeout = 12_000
-            setRequestProperty("Accept", "application/json")
-        }
-        try {
-            val status = connection.responseCode
-            if (status !in 200..299) return@getJson null
-            JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
-        } finally {
-            connection.disconnect()
-        }
-    } ?: return null
-    val items = json.optJSONArray("items") ?: JSONArray()
-    writeNativeStoreInventoryCache(context, userId, items)
-    return items
+    // Initial and reconnect snapshots are delivered by store_inventory_subscribe.
+    // All UI consumers read the last socket-confirmed local snapshot; no GET polling.
+    return readNativeStoreInventoryCache(context, userId)
 }
 
 private fun upsertNativeStoreCachedItem(context: android.content.Context, userId: String, item: JSONObject) {
@@ -1840,15 +1816,29 @@ fun StorePage(onBack: () -> Unit = {}, initialView: String = "store", userId: St
                     JSONObject().put("userId", storeInventoryUserId).put("token", token))
             }
         }
-        val connectListener = io.socket.emitter.Emitter.Listener { subscribe() }
+        val walletListener = io.socket.emitter.Emitter.Listener { args ->
+            val event = args.firstOrNull() as? JSONObject ?: return@Listener
+            val eventUserId = event.optString("userId")
+            if (eventUserId.isNotBlank() && eventUserId != storeUserId && eventUserId != storeInventoryUserId) return@Listener
+            balance = event.optLong("balance", balance.toLong()).coerceAtLeast(0L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        }
+        val connectListener = io.socket.emitter.Emitter.Listener {
+            subscribe()
+            storeScope.launch {
+                val token = SocketIOConfig.getFirebaseIdToken() ?: return@launch
+                socket.emit("wallet_snapshot_request", JSONObject().put("userId", storeUserId).put("token", token))
+            }
+        }
         socket.on("store_inventory_snapshot", applyInventory)
         socket.on("store_inventory_updated", applyInventory)
+        socket.on("wallet_balance_updated", walletListener)
         socket.on(io.socket.client.Socket.EVENT_CONNECT, connectListener)
         socket.connect()
         if (socket.connected()) subscribe()
         onDispose {
             socket.off("store_inventory_snapshot", applyInventory)
             socket.off("store_inventory_updated", applyInventory)
+            socket.off("wallet_balance_updated", walletListener)
             socket.off(io.socket.client.Socket.EVENT_CONNECT, connectListener)
             socket.disconnect()
             socket.close()
@@ -1953,77 +1943,8 @@ fun StorePage(onBack: () -> Unit = {}, initialView: String = "store", userId: St
     // category switches are local presentation changes; re-fetching here caused a
     // full inventory + wallet round-trip on every tab tap and made the Store feel slow.
     // Purchases and equip actions update the in-memory snapshot from server responses.
-    LaunchedEffect(storeUserId, storeInventoryUserId) {
-        if (storeUserId.isBlank() || storeInventoryUserId.isBlank()) return@LaunchedEffect
-        withContext(Dispatchers.IO) {
-            runCatching {
-                // Inventory and wallet are independent server reads. Fetch them together
-                // so Store/Bag startup waits for the slower request only once, not twice.
-                coroutineScope {
-                    val inventoryTask = async(Dispatchers.IO) {
-                        loadNativeStoreInventorySnapshot(appContext, storeInventoryUserId)
-                            ?: error("Store inventory unavailable")
-                    }
-                    val walletTask = async(Dispatchers.IO) {
-                        val idToken = SocketIOConfig.getFirebaseIdToken()
-                            ?: error("Please sign in again.")
-                        val walletEncoded = URLEncoder.encode(storeUserId, "UTF-8")
-                        val walletConn = (URL("https://zyora-group-voice-chat.onrender.com/api/lucky-bag/wallet/$walletEncoded")
-                            .openConnection() as HttpURLConnection).apply {
-                            requestMethod = "GET"
-                            setRequestProperty("Authorization", "Bearer $idToken")
-                            connectTimeout = 8000
-                            readTimeout = 8000
-                            useCaches = false
-                            setRequestProperty("Cache-Control", "no-cache, no-store")
-                            setRequestProperty("Pragma", "no-cache")
-                        }
-                        try {
-                            val walletCode = walletConn.responseCode
-                            val stream = if (walletCode in 200..299) walletConn.inputStream else walletConn.errorStream
-                            val walletJson = JSONObject(stream?.bufferedReader()?.use { it.readText() }.orEmpty())
-                            if (walletCode !in 200..299) error("Wallet unavailable")
-                            walletJson.optLong("balance", 0L).coerceAtLeast(0L)
-                                .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-                        } finally {
-                            walletConn.disconnect()
-                        }
-                    }
-                    val inventoryItems = inventoryTask.await()
-                    val serverCoins = walletTask.await()
-                    Triple(serverCoins, inventoryItems.toString(), Unit)
-                }
-            }.onSuccess { result ->
-                serverInventory = JSONArray(result.second)
-                writeNativeStoreInventoryCache(appContext, storeInventoryUserId, serverInventory)
-                balance = result.first
-                // When Bag opens, land on the category containing the newest
-                // owned item instead of always showing an unrelated empty tab.
-                if (currentView == "bag" && serverInventory.length() > 0) {
-                    val newest = (0 until serverInventory.length())
-                        .mapNotNull { serverInventory.optJSONObject(it) }
-                        .filter { it.optString("itemId").isNotBlank() && (it.optLong("expiresAt") <= 0L || it.optLong("expiresAt") > System.currentTimeMillis()) }
-                        .maxByOrNull { it.optLong("purchasedAt", 0L) }
-                    val newestTab = newest?.optString("tab").orEmpty()
-                    if (nativeStoreTabs.any { it.id == newestTab }) activeTab = newestTab
-                }
-                ownedIds.clear()
-                equippedIds.clear()
-                expiryById.clear()
-                for (i in 0 until serverInventory.length()) {
-                    val item = serverInventory.optJSONObject(i) ?: continue
-                    val id = item.optString("itemId")
-                    val expiry = item.optLong("expiresAt")
-                    if (id.isNotBlank() && (expiry <= 0L || expiry > System.currentTimeMillis()) && item.optString("status", "active") != "pending") {
-                        ownedIds.add(id)
-                        if (expiry > 0L) expiryById[id] = expiry
-                        if (item.optBoolean("equipped")) equippedIds.add(id)
-                    }
-                }
-            }.onFailure { purchaseMessage = it.message ?: "Wallet unavailable" }
-        }
-    }
-
+    // Inventory and wallet are restored from local cache and refreshed by the
+    // authenticated Socket.IO snapshot on connect; no startup HTTP GETs.
     // No periodic wallet HTTP polling. Wallet changes are reflected by
     // purchase/equip responses and the authenticated wallet live-sync path.
     val isBag = currentView == "bag"
