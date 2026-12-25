@@ -106,6 +106,8 @@ fun RoomInfo(
             }
         }
     }
+    // All visible room metadata follows the latest in-memory RoomPage socket snapshot.
+    val liveRoomData = displayedRoomData
     var tab by remember { mutableStateOf(0) }
     
     var showShareSheet by remember { mutableStateOf(false) }
