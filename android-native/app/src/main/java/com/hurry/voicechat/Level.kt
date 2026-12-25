@@ -536,24 +536,9 @@ fun Level(onBack: () -> Unit = {}) {
             )
         )
     }
-    var levelRefreshSignal by remember { mutableIntStateOf(0) }
-
     DisposableEffect(profileLookupIds) {
         if (profileLookupId.isBlank()) return@DisposableEffect onDispose { }
         val socket = io.socket.client.IO.socket(SocketIOConfig.BASE_URL)
-        val listener = io.socket.emitter.Emitter.Listener { args ->
-            val payload = args.firstOrNull() as? org.json.JSONObject ?: return@Listener
-            val aliases = payload.optJSONArray("recipientAliases")
-            val eventIds = buildSet {
-                listOf("recipientId", "userId", "accountId", "uid", "id").forEach { key ->
-                    payload.optString(key).trim().takeIf(String::isNotBlank)?.let(::add)
-                }
-                for (index in 0 until (aliases?.length() ?: 0)) {
-                    aliases?.optString(index)?.trim()?.takeIf(String::isNotBlank)?.let(::add)
-                }
-            }
-            if (eventIds.any { it in profileLookupIds }) levelRefreshSignal++
-        }
         val levelListener = io.socket.emitter.Emitter.Listener { args ->
             val payload = args.firstOrNull() as? org.json.JSONObject ?: return@Listener
             val aliases = payload.optJSONArray("aliases")
@@ -574,24 +559,18 @@ fun Level(onBack: () -> Unit = {}) {
                 context.getSharedPreferences("hurry_auth", Context.MODE_PRIVATE).edit()
                     .putInt("level", maxOf(liveLevel, zyoraLevelProgress(authoritativeExp).level))
                     .putLong("levelExp", authoritativeExp).apply()
-                levelRefreshSignal++
             }
         }
-        val reconnectListener = io.socket.emitter.Emitter.Listener { levelRefreshSignal++ }
-        socket.on("profile_gifts_updated", listener)
         socket.on("level_exp_updated", levelListener)
-        socket.on("connect", reconnectListener)
         socket.connect()
         onDispose {
-            socket.off("profile_gifts_updated", listener)
             socket.off("level_exp_updated", levelListener)
-            socket.off("connect", reconnectListener)
             socket.disconnect()
             socket.close()
         }
     }
 
-    LaunchedEffect(profileLookupId, levelRefreshSignal) {
+    LaunchedEffect(profileLookupId) {
         if (profileLookupId.isNotBlank()) {
                 val profile = withContext(Dispatchers.IO) {
                     runCatching {
