@@ -2007,6 +2007,11 @@ fun RoomPage(
                     }
                 }
             }
+            // room_join has completed by the time this snapshot arrives, so this
+            // is the safe point to request the optional Room Info follower list.
+            if (latestShowInfo && roomSocket.connected()) {
+                roomSocket.emit("room_followers_snapshot_request", JSONObject().put("roomId", roomId))
+            }
         }
         val roomFollowersSnapshotListener = Emitter.Listener { args ->
             val payload = args.firstOrNull() as? JSONObject ?: return@Listener
@@ -2249,7 +2254,6 @@ fun RoomPage(
                 }
             }
             roomSocket.emit("room_snapshot_request",JSONObject().put("roomId",roomId))
-            if (latestShowInfo) roomSocket.emit("room_followers_snapshot_request", JSONObject().put("roomId", roomId))
         }
         roomSocket.on("room_snapshot", roomSnapshotListener)
         roomSocket.on("room_presence",presenceListener)
@@ -2292,7 +2296,6 @@ fun RoomPage(
             // do not emit room_join or generate another "Enter the Room" event.
             subscribeRoomWallet()
             roomSocket.emit("room_snapshot_request", JSONObject().put("roomId", roomId))
-            if (latestShowInfo) roomSocket.emit("room_followers_snapshot_request", JSONObject().put("roomId", roomId))
             if (latestShowChat) roomSocket.emit("room_chat_view", JSONObject().put("roomId", roomId).put("userId", accountId).put("active", true))
         } else {
             roomSocket.connect()
