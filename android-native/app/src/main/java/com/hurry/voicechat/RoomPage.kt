@@ -511,35 +511,22 @@ fun RoomPage(
             // server error. A temporary inventory failure must not erase a theme.
             val inventoryLookup = withContext(Dispatchers.IO) {
                 runCatching {
-                    val encoded = java.net.URLEncoder.encode(roomOwner.accountId.ifBlank { roomOwner.id.ifBlank { roomOwner.uid } }, "UTF-8")
-                    val conn = (ZyoraHttpGateway.openConnection("https://zyora-group-voice-chat.onrender.com/api/store/inventory/$encoded") as java.net.HttpURLConnection).apply {
-                        connectTimeout = 8000
-                        readTimeout = 8000
-                        useCaches = false
-                        setRequestProperty("Cache-Control", "no-cache, no-store")
-                        setRequestProperty("Pragma", "no-cache")
-                    }
-                    try {
-                        if (conn.responseCode !in 200..299) error("Theme inventory unavailable")
-                        val root = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
-                        val items = root.optJSONArray("items") ?: JSONArray()
-                        (0 until items.length()).map { items.getJSONObject(it) }
-                            .firstOrNull { it.optString("itemId") == selectedThemeId && it.optString("tab") == "Theme" && it.optLong("expiresAt") > System.currentTimeMillis() }
-                            ?.let { it.optString("image", "") to it.optLong("expiresAt") }
-                    } finally { conn.disconnect() }
+                    val ownerId = roomOwner.accountId.ifBlank { roomOwner.id.ifBlank { roomOwner.uid } }
+                    val items = loadNativeStoreInventorySnapshot(appContext, ownerId) ?: JSONArray()
+                    (0 until items.length()).mapNotNull { items.optJSONObject(it) }
+                        .firstOrNull { it.optString("itemId") == selectedThemeId &&
+                            it.optString("tab") == "Theme" &&
+                            it.optString("status", "active") != "pending" &&
+                            (it.optLong("expiresAt") <= 0L || it.optLong("expiresAt") > System.currentTimeMillis()) }
+                        ?.let { it.optString("image", "") to it.optLong("expiresAt") }
                 }
             }
-            if (inventoryLookup.isSuccess) {
-                val purchased = inventoryLookup.getOrNull()
-                if (purchased == null || purchased.first.isBlank()) {
-                    if (roomTheme == selectedThemeId) {
-                        roomTheme = "forest-night"
-                        appContext.getSharedPreferences("room_settings", android.content.Context.MODE_PRIVATE)
-                            .edit().putString("theme_$roomId", "forest-night").apply()
-                    }
-                } else {
-                    purchasedRoomThemeImage = purchased.first
-                    purchasedRoomThemeExpiresAt = purchased.second
+            // A cold local cache is not proof that the purchase expired. Only apply
+            // a confirmed cached entitlement; never erase a theme because a GET failed.
+            inventoryLookup.getOrNull()?.takeIf { it.first.isNotBlank() }?.let { purchased ->
+                purchasedRoomThemeImage = purchased.first
+                purchasedRoomThemeExpiresAt = purchased.second
+                if (purchased.second > 0L) {
                     delay((purchased.second - System.currentTimeMillis()).coerceAtLeast(0L))
                     if (roomTheme == selectedThemeId && purchasedRoomThemeExpiresAt == purchased.second) {
                         roomTheme = "forest-night"
@@ -654,33 +641,6 @@ fun RoomPage(
                 break
             }
             kotlinx.coroutines.delay(1000L)
-        }
-    }
-
-    LaunchedEffect(roomId, accountId) {
-        withContext(Dispatchers.IO) {
-            runCatching {
-                val encodedRoom = java.net.URLEncoder.encode(roomId, "UTF-8")
-                val connection = (ZyoraHttpGateway.openConnection("https://zyora-group-voice-chat.onrender.com/api/lucky-bag/room/$encodedRoom") as java.net.HttpURLConnection).apply {
-                    connectTimeout = 8000
-                    readTimeout = 8000
-                }
-                try {
-                    if (connection.responseCode in 200..299) {
-                        val root = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
-                        val bag = root.optJSONObject("bag")
-                        if (bag != null) {
-                            withContext(Dispatchers.Main) {
-                                luckyBagId = bag.optString("bagId")
-                                luckyBagExpiresAt = bag.optLong("expiresAt", 0L)
-                                luckyBagSenderName = bag.optString("senderName", "User")
-                                luckyBagSenderImage = bag.optString("senderImage", "")
-                                showFloatingLuckyBag = true
-                            }
-                        }
-                    }
-                } finally { connection.disconnect() }
-            }
         }
     }
 
@@ -1581,6 +1541,17 @@ fun RoomPage(
                 }
             }
         }
+        val luckyBagSnapshotListener = Emitter.Listener { args ->
+            val payload = args.firstOrNull() as? JSONObject ?: return@Listener
+            if (payload.optString("roomId") != roomId) return@Listener
+            mainHandler.post {
+                luckyBagId = payload.optString("bagId")
+                luckyBagExpiresAt = payload.optLong("expiresAt", 0L)
+                luckyBagSenderName = payload.optString("senderName", "User")
+                luckyBagSenderImage = payload.optString("senderImage", "")
+                showFloatingLuckyBag = luckyBagId.isNotBlank() && luckyBagExpiresAt > System.currentTimeMillis()
+            }
+        }
         val luckyBagClaimReservedListener = Emitter.Listener { args ->
             val payload = args.firstOrNull() as? JSONObject ?: return@Listener
             val ownIds = setOf(canonicalWalletUserId, accountId, currentUser.uid, currentUser.id).filter { it.isNotBlank() }.toSet()
@@ -2190,6 +2161,7 @@ fun RoomPage(
             val joinPayload = JSONObject().put("roomId",roomId).put("userId",currentUser.uid.ifBlank{currentUser.id.ifBlank{accountId}}).put("accountId",accountId).put("roomOwnerId",roomOwner.uid.ifBlank{roomOwner.id.ifBlank{roomOwner.accountId.ifBlank{roomId}}}).put("name",latestRoomDisplayName).put("dp",latestRoomDisplayImage).put("roomName",latestRoomName).put("roomImage",latestRoomImage).put("level", maxOf(canonicalOwnLevel.get(), roomAuthPrefs.getInt("level", 0))).put("suppressEntry", joinMessageSent)
             roomSocket.emit("room_join",joinPayload)
             subscribeRoomWallet()
+            roomSocket.emit("lucky_bag_snapshot_request", JSONObject().put("roomId", roomId))
             // Optimistically show the joining account immediately; the authoritative
             // room_presence snapshot replaces this seed as soon as the server replies.
             if (accountId.isNotBlank() && accountId != "guest") {
@@ -2268,6 +2240,7 @@ fun RoomPage(
         roomSocket.on("room_join_blocked", roomJoinBlockedListener)
         roomSocket.on("room_follow_updated", roomFollowListener)
         roomSocket.on("lucky_bag_banner",luckyBagBannerListener)
+        roomSocket.on("lucky_bag_snapshot", luckyBagSnapshotListener)
         roomSocket.on("lucky_bag_transaction",luckyBagTransactionListener)
         roomSocket.on("lucky_bag_claim_reserved", luckyBagClaimReservedListener)
         roomSocket.on(Socket.EVENT_CONNECT,connectListener)
@@ -2326,6 +2299,7 @@ fun RoomPage(
             roomSocket.off("room_join_blocked", roomJoinBlockedListener)
             roomSocket.off("room_follow_updated", roomFollowListener)
             roomSocket.off("lucky_bag_banner",luckyBagBannerListener)
+            roomSocket.off("lucky_bag_snapshot", luckyBagSnapshotListener)
             roomSocket.off("lucky_bag_transaction",luckyBagTransactionListener)
             roomSocket.off("lucky_bag_claim_reserved", luckyBagClaimReservedListener)
             roomSocket.off(Socket.EVENT_CONNECT,connectListener)
