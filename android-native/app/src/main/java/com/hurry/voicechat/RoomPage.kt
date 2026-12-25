@@ -1322,6 +1322,15 @@ fun RoomPage(
         // arrive before the MongoDB profile request and may contain a default Lv.1.
         // Own room-scoped background work so requests cannot outlive this room instance.
         val roomIoScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
+        fun subscribeRoomWallet() {
+            if (canonicalWalletUserId.isBlank() || canonicalWalletUserId == "guest") return
+            roomIoScope.launch {
+                val idToken = SocketIOConfig.getFirebaseIdToken() ?: return@launch
+                if (roomSocket.connected()) {
+                    roomSocket.emit("wallet_subscribe", JSONObject().put("token", idToken))
+                }
+            }
+        }
         // Resolve the authoritative MongoDB profile independently of room presence.
         // If it completes after room_join, send a silent roster refresh so the server
         // stops broadcasting the initial stale/default level for this user.
@@ -2181,15 +2190,6 @@ fun RoomPage(
             }
         }
         var joinMessageSent = false
-        fun subscribeRoomWallet() {
-            if (canonicalWalletUserId.isBlank() || canonicalWalletUserId == "guest") return
-            roomIoScope.launch {
-                val idToken = SocketIOConfig.getFirebaseIdToken() ?: return@launch
-                if (roomSocket.connected()) {
-                    roomSocket.emit("wallet_subscribe", JSONObject().put("token", idToken))
-                }
-            }
-        }
         // Room pages can reuse an already-connected room socket. In that path the
         // server does not emit a new room_vehicle_entry event, so resolve the current
         // user's equipped Bag vehicle directly as a reliable playback fallback.
