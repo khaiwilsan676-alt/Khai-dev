@@ -544,41 +544,21 @@ private fun SellerPeriodRoyalTabs(
 
 private suspend fun fetchSellerLeaderboard(period: String): List<SellerLeaderboardEntry> =
     withContext(Dispatchers.IO) {
-        val firebaseUser = FirebaseAuth.getInstance().currentUser
-            ?: throw IllegalStateException("Please sign in again.")
-        val token = Tasks.await(firebaseUser.getIdToken(false), 30, TimeUnit.SECONDS).token
-            ?.takeIf { it.isNotBlank() }
-            ?: throw IllegalStateException("Could not verify your session.")
-        val connection = (URL("$SellerLeaderboardApi/api/seller/leaderboard?period=$period")
-            .openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
-            connectTimeout = 12000
-            readTimeout = 15000
-            setRequestProperty("Authorization", "Bearer $token")
-            setRequestProperty("Accept", "application/json")
-            setRequestProperty("Cache-Control", "no-store")
-        }
-        try {
-            val status = connection.responseCode
-            val stream = if (status in 200..299) connection.inputStream else connection.errorStream
-            val response = JSONObject(stream?.bufferedReader()?.use { it.readText() } ?: "{}")
-            if (status !in 200..299) {
-                throw IllegalStateException(response.optString("error", "Could not load leaderboard"))
-            }
-            val rows = response.optJSONArray("rows")
-            (0 until (rows?.length() ?: 0)).mapNotNull { index ->
-                val row = rows?.optJSONObject(index) ?: return@mapNotNull null
-                SellerLeaderboardEntry(
-                    userId = row.optString("userId"),
-                    accountId = row.optString("accountId"),
-                    name = row.optString("name").ifBlank { "Seller" },
-                    avatar = row.optString("avatar"),
-                    coins = row.optLong("coins").coerceAtLeast(0L),
-                    transferCount = row.optInt("transferCount").coerceAtLeast(0)
-                )
-            }
-        } finally {
-            connection.disconnect()
+        val response = SocketIOConfig.requestAuthenticatedSnapshot(
+            "seller_leaderboard_snapshot_request",
+            JSONObject().put("period", period)
+        )
+        val rows = response.optJSONArray("rows")
+        (0 until (rows?.length() ?: 0)).mapNotNull { index ->
+            val row = rows?.optJSONObject(index) ?: return@mapNotNull null
+            SellerLeaderboardEntry(
+                userId = row.optString("userId"),
+                accountId = row.optString("accountId"),
+                name = row.optString("name").ifBlank { "Seller" },
+                avatar = row.optString("avatar"),
+                coins = row.optLong("coins").coerceAtLeast(0L),
+                transferCount = row.optInt("transferCount").coerceAtLeast(0)
+            )
         }
     }
 
