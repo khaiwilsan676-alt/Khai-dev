@@ -2252,6 +2252,22 @@ fun RoomPage(
             // room-entry path and delay the authoritative seat/presence snapshots.
             val joinPayload = JSONObject().put("roomId",roomId).put("userId",currentUser.uid.ifBlank{currentUser.id.ifBlank{accountId}}).put("accountId",accountId).put("roomOwnerId",roomOwner.uid.ifBlank{roomOwner.id.ifBlank{roomOwner.accountId.ifBlank{roomId}}}).put("name",latestRoomDisplayName).put("dp",latestRoomDisplayImage).put("roomName",latestRoomName).put("roomImage",latestRoomImage).put("level", maxOf(canonicalOwnLevel.get(), roomAuthPrefs.getInt("level", 0))).put("suppressEntry", joinMessageSent)
             roomSocket.emit("room_join",joinPayload)
+            // Optimistically show the joining account immediately; the authoritative
+            // room_presence snapshot replaces this seed as soon as the server replies.
+            if (accountId.isNotBlank() && accountId != "guest") {
+                mainHandler.post {
+                    if (backendRoomUsers.none { it.accountId == accountId }) {
+                        backendRoomUsers.add(ActiveUserNative(
+                            accountId = accountId,
+                            name = latestRoomDisplayName.ifBlank { "User" },
+                            image = latestRoomDisplayImage,
+                            country = "",
+                            level = maxOf(canonicalOwnLevel.get(), roomAuthPrefs.getInt("level", 0)).coerceIn(0, 100),
+                            gender = ""
+                        ))
+                    }
+                }
+            }
             roomIoScope.launch {
                 runCatching {
                     val profileDb = NativeIndexDatabase(appContext)
@@ -2431,7 +2447,7 @@ fun RoomPage(
                     .padding(horizontal = 14.dp, vertical = 9.dp)
             )
         }
-        JitsiRoomAudio(roomId=roomId,userName=roomDisplayName,localAccountId=accountId,canSpeak=seats.any { it.number <= roomMicMode && it.occupied && it.accountId == accountId && !it.muted && !it.selfMuted },canShareMusic=seats.any { it.occupied && it.accountId == accountId },playbackVoiceEnabled=speaker,roomSocket=roomSocketRef.value,musicUri=miniMusicTrack?.url ?: MusicPlaybackState.currentPlayingUri,musicPlaying=isMusicPlaying,onSpeakingChanged={localVoiceSpeaking=it},onMusicActivityChanged={publisherId,active -> if(active) activeMusicSpeakerIds.add(publisherId) else activeMusicSpeakerIds.remove(publisherId)})
+        JitsiRoomAudio(roomId=roomId,userName=roomDisplayName,localAccountId=accountId,canSpeak=seats.any { it.number <= roomMicMode && it.occupied && it.accountId == accountId && !it.muted && !it.selfMuted },hasActiveSpeaker=seats.any { it.number <= roomMicMode && it.occupied && !it.muted && !it.selfMuted },canShareMusic=seats.any { it.occupied && it.accountId == accountId },playbackVoiceEnabled=speaker,roomSocket=roomSocketRef.value,musicUri=miniMusicTrack?.url ?: MusicPlaybackState.currentPlayingUri,musicPlaying=isMusicPlaying,onSpeakingChanged={localVoiceSpeaking=it},onMusicActivityChanged={publisherId,active -> if(active) activeMusicSpeakerIds.add(publisherId) else activeMusicSpeakerIds.remove(publisherId)})
         AsyncImage(model=when(roomTheme) {
             "forest-night" -> "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/1784875884052~2.jpg"
             "mood-light" -> "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/1784533036732~2.jpg"
