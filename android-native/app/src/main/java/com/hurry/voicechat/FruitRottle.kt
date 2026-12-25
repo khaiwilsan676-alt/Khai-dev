@@ -3453,7 +3453,7 @@ fun FruitRottle(onClose: () -> Unit = {}) {
     val resultHistory = remember {
         val cached = runCatching {
             val values = JSONArray(resultHistoryPrefs.getString("round_history", "[]") ?: "[]")
-            (0 until values.length()).mapNotNull { values.optString(it).takeIf(String::isNotBlank) }.take(8)
+            (0 until values.length()).mapNotNull { values.optString(it).takeIf { it.isNotBlank() } }.take(8)
         }.getOrDefault(emptyList())
         mutableStateListOf<String>().apply {
             addAll(cached.ifEmpty {
