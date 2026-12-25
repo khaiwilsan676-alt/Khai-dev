@@ -145,7 +145,6 @@ object SocketIOConfig {
                 reconnectionDelayMax = 5000
                 timeout = 12000
                 extraHeaders = mapOf("Authorization" to listOf("Bearer $token"))
-                auth = mapOf("token" to token)
             }).also { it.connect() }
         }.getOrNull()
     }
