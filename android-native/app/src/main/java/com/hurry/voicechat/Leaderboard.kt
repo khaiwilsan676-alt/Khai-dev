@@ -955,10 +955,10 @@ private suspend fun loadZyoraLeaderboard(tab: String, period: String): ZyoraLead
     }
 
 private suspend fun fetchLeaderboardTabData(tab: String, period: String): ZyoraLeaderboardData? =
-    runCatching {
-        if (tab == "charm") loadZyoraLeaderboard(tab, period)
-        else loadZyoraLeaderboardFromXml(tab, period)
-    }.getOrNull()
+    // All leaderboard tabs use the same Redis-backed live XML stream.
+    // A tab/period switch reads the latest in-memory snapshot; socket updates
+    // re-run this parser. Never issue a second HTTP leaderboard request.
+    runCatching { loadZyoraLeaderboardFromXml(tab, period) }.getOrNull()
 
 private suspend fun loadZyoraOwnRoom(ownUserIds: Set<String>, ownName: String): ZyoraOwnRoom? =
     withContext(Dispatchers.IO) {
