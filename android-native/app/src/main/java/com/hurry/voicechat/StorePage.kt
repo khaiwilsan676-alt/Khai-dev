@@ -1826,7 +1826,7 @@ fun StorePage(onBack: () -> Unit = {}, initialView: String = "store", userId: St
             subscribe()
             storeScope.launch {
                 val token = SocketIOConfig.getFirebaseIdToken() ?: return@launch
-                socket.emit("wallet_snapshot_request", JSONObject().put("userId", storeUserId).put("token", token))
+                socket.emit("wallet_subscribe", JSONObject().put("token", token))
             }
         }
         socket.on("store_inventory_snapshot", applyInventory)
