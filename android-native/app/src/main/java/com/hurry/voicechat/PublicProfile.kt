@@ -431,6 +431,18 @@ fun PublicProfileScreen(
             profileRequestTarget?.id.orEmpty(), profileRequestTarget?.uid.orEmpty())
             .filter { it.isNotBlank() && it != "—" }.toSet()
     }
+    val profileBundleCacheIdentity = remember(profileRequestTarget) {
+        val uid = listOf(profileRequestTarget?.uid, profileRequestTarget?.id)
+            .firstOrNull { !it.isNullOrBlank() && it != "—" }.orEmpty().trim()
+        val accountId = listOf(profileRequestTarget?.accountId, profileRequestTarget?.displayAccountNumber)
+            .firstOrNull { !it.isNullOrBlank() && it != "—" }.orEmpty().trim()
+        listOf(uid, accountId).filter { it.isNotBlank() }.distinct().sorted().joinToString("|")
+    }
+    val invalidatePublicProfileBundleSnapshot = {
+        if (profileBundleCacheIdentity.isNotBlank()) {
+            ZyoraDataCache.invalidate("public-user-profile:bundle:$profileBundleCacheIdentity", context)
+        }
+    }
     var liveRoomId by remember(targetPresenceId) { mutableStateOf("") }
     val publicProfileGiftPrefs = remember(context) { context.getSharedPreferences("public_profile_gifts", Context.MODE_PRIVATE) }
     val giftCacheKey = remember(targetPresenceIds) { targetPresenceIds.sorted().joinToString("|") }
@@ -457,7 +469,6 @@ fun PublicProfileScreen(
         }
         publicProfileGiftPrefs.edit().putString("gifts:$giftCacheKey", array.toString()).apply()
     }
-    var followRefreshTick by remember(targetPresenceIds) { mutableIntStateOf(0) }
     val followPrefs = remember(context) { context.getSharedPreferences("hurry_auth", Context.MODE_PRIVATE) }
     val myFollowIdentity = followPrefs.getString("accountId", "").orEmpty().ifBlank { followPrefs.getString("uid", "").orEmpty() }
     val targetFollowIdentity = targetUser?.accountId?.takeIf { it.isNotBlank() } ?: targetUser?.uid?.takeIf { it.isNotBlank() } ?: targetUser?.id.orEmpty()
@@ -563,6 +574,7 @@ fun PublicProfileScreen(
                     else current.add(image to delta)
                     receivedGifts = current
                     persistPublicProfileGifts(current)
+                    invalidatePublicProfileBundleSnapshot()
                 }
             }
         }
@@ -587,6 +599,7 @@ fun PublicProfileScreen(
                     if (profileCacheKey.isNotBlank()) {
                         publicProfileSnapshotPrefs.edit().putString("profile:$profileCacheKey", patched.toString()).apply()
                     }
+                    invalidatePublicProfileBundleSnapshot()
                     data.optString("name").takeIf { it.isNotBlank() && it != "null" }?.let { userName = it }
                     sequenceOf("image", "dp", "photo", "photoURL", "photoUrl", "avatar", "avatarUrl", "profileImage", "profileImageUrl", "profile_image", "imageUrl", "picture")
                         .mapNotNull { key -> usableProfileImage(data.optString(key, "")) }.firstOrNull()?.let { selectedAvatarUri = it }
@@ -620,6 +633,7 @@ fun PublicProfileScreen(
                     if (tab.isBlank() || tab.equals("Vehicle", true)) targetPresenceIds.forEach { id -> nativeVehicleRefreshVersions[id] = (nativeVehicleRefreshVersions[id] ?: 0L) + 1L }
                     if (tab.isBlank() || tab.equals("Medal", true)) targetPresenceIds.forEach { id -> nativeMedalRefreshVersions[id] = (nativeMedalRefreshVersions[id] ?: 0L) + 1L }
                     if (tab.equals("Avatar Frame", true)) targetPresenceIds.forEach { id -> nativeAvatarFrameRefreshVersions[id] = (nativeAvatarFrameRefreshVersions[id] ?: 0L) + 1L }
+                    invalidatePublicProfileBundleSnapshot()
                 }
             }
         }
@@ -841,7 +855,7 @@ fun PublicProfileScreen(
     }
 
 
-    LaunchedEffect(myFollowIdentity, targetFollowIdentity, followRefreshTick) {
+    LaunchedEffect(myFollowIdentity, targetFollowIdentity) {
         if (myFollowIdentity.isNotBlank() && targetFollowIdentity.isNotBlank() && !followBusy) {
             val requestVersion = followStateVersion
             val isOwnProfile = myFollowIdentity == targetFollowIdentity
