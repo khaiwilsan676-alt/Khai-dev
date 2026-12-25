@@ -200,39 +200,31 @@ fun Family(onBack: () -> Unit, onOpenFamily: (String) -> Unit = {}) {
             reconnection = true
             reconnectionAttempts = Int.MAX_VALUE
         })
-        var refreshJob: Job? = null
-        val refreshLeaderboard = {
-            refreshJob?.cancel()
-            refreshJob = scope.launch {
-                // Coalesce bursts of family gifts into one authoritative leaderboard read.
-                delay(350L)
-                runCatching { FamilyProfileApi.leaderboard(currentRankingPeriod) }
-                    .onSuccess { latest ->
-                        topFamilies = latest
-                        withContext(Dispatchers.IO) {
-                            FamilyProfileApi.saveLeaderboardCache(context, latest, currentRankingPeriod)
-                        }
+        val leaderboardListener = Emitter.Listener { args ->
+            val payload = args.firstOrNull() as? JSONObject ?: return@Listener
+            val eventPeriod = payload.optString("period", "this_week")
+            val changedFamilyId = payload.optString("familyId").trim()
+            val updatedCoins = payload.optLong("weeklyCoinsSent", -1L)
+            if (eventPeriod == currentRankingPeriod && changedFamilyId.isNotBlank() && updatedCoins >= 0L) {
+                val updated = topFamilies
+                    .map { family ->
+                        if (family.id == changedFamilyId) family.copy(totalCoinsSent = updatedCoins)
+                        else family
                     }
+                    .sortedByDescending { it.totalCoinsSent }
+                topFamilies = updated
+                scope.launch(Dispatchers.IO) {
+                    FamilyProfileApi.saveLeaderboardCache(context, updated, eventPeriod)
+                }
             }
         }
-        val leaderboardListener = Emitter.Listener { args ->
-            val payload = args.firstOrNull() as? JSONObject ?: JSONObject()
-            val eventPeriod = payload.optString("period", "this_week")
-            if (eventPeriod == currentRankingPeriod) refreshLeaderboard()
-        }
-        val membershipListener = Emitter.Listener { refreshLeaderboard() }
-        val connectListener = Emitter.Listener { refreshLeaderboard() }
-
+        // Membership notifications are not leaderboard invalidations. The
+        // family screen updates its member snapshot from family-specific events.
         socket.on("family_leaderboard_updated", leaderboardListener)
-        socket.on("family_members_updated", membershipListener)
-        socket.on(Socket.EVENT_CONNECT, connectListener)
         socket.connect()
 
         onDispose {
-            refreshJob?.cancel()
             socket.off("family_leaderboard_updated", leaderboardListener)
-            socket.off("family_members_updated", membershipListener)
-            socket.off(Socket.EVENT_CONNECT, connectListener)
             socket.disconnect()
             socket.close()
         }
