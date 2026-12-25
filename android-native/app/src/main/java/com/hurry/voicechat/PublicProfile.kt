@@ -174,89 +174,6 @@ private fun cropSquareAvatarToDataUri(
     "data:image/jpeg;base64," + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
 }.getOrNull()
 
-private suspend fun loadAuthoritativePublicProfileGifts(
-    target: TargetUser?,
-    baseUrl: String
-): List<Pair<String, Int>>? = withContext(Dispatchers.IO) {
-    // Public Profile must use the dedicated giftsOnly contract. The generic
-    // /api/users identity-search response intentionally omits receivedGifts,
-    // so parsing that response made real gift history look empty and hid both
-    // gift artwork and counts even though the server still had the receipts.
-    // Send each stable identity alias using the parameter names supported by
-    // giftsOnly; never use the generic search-only "q" parameter here.
-    // One stable identity is enough: the giftsOnly endpoint matches that value
-    // against uid, Firebase UID, account ID, legacy ID and display-number fields.
-    // Avoid serial 8-second requests for every alias when the first lookup is slow.
-    val lookups = listOf(
-        "accountId" to target?.accountId.orEmpty(),
-        "uid" to target?.uid.orEmpty(),
-        "uid" to target?.id.orEmpty(),
-        "accountId" to target?.displayAccountNumber.orEmpty()
-    ).filter { it.second.isNotBlank() && it.second != "—" }.distinct()
-    var successfulEmpty: List<Pair<String, Int>>? = null
-    for ((key, value) in lookups) {
-        val result = runCatching {
-            val encoded = java.net.URLEncoder.encode(value, "UTF-8")
-            val connection = (URL("$baseUrl/api/users?giftsOnly=true&$key=$encoded").openConnection() as HttpURLConnection).apply {
-                connectTimeout = 8000
-                readTimeout = 8000
-                useCaches = false
-                setRequestProperty("Cache-Control", "no-cache, no-store")
-                setRequestProperty("Pragma", "no-cache")
-            }
-            try {
-                val code = connection.responseCode
-                if (code !in 200..299) return@runCatching null
-                val response = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
-                val user = response.optJSONObject("user")
-                    ?: response.optJSONArray("users")?.optJSONObject(0)
-                    ?: response.optJSONObject("profile")
-                if (user == null) null else normalizePublicProfileReceivedGifts(user)
-            } finally { connection.disconnect() }
-        }.getOrNull() ?: continue
-        // A matched profile with zero gifts is still a successful authoritative
-        // snapshot. Do not issue more alias requests and stack their latency.
-        return@withContext result
-    }
-    // A successful Mongo-backed API response (including an empty list) is authoritative.
-    // Consult the XML mirror only when every API lookup failed, never let an older mirror
-    // overwrite newer gift history returned by the server.
-    if (successfulEmpty != null) return@withContext successfulEmpty
-    val mirrorGifts = runCatching {
-        val root = ZyoraXmlMirror.fetch() ?: return@runCatching null
-        val profiles = root.optJSONObject("publicProfiles")?.optJSONArray("profiles") ?: JSONArray()
-        val aliases = setOf(target?.uid, target?.id, target?.accountId, target?.displayAccountNumber)
-            .filterNotNull().map { it.trim() }.filter { it.isNotBlank() && it != "—" }.toSet()
-        val profile = (0 until profiles.length()).mapNotNull { profiles.optJSONObject(it) }.firstOrNull { item ->
-            val ids = listOf("_xmlId", "uid", "id", "appLongId", "accountId", "accountNumber",
-                "displayUserNumber", "displayAccountNumber")
-                .map { item.optString(it).trim() }.filter { it.isNotBlank() }.toSet()
-            ids.any { it in aliases }
-        }
-        profile?.let(::normalizePublicProfileReceivedGifts)
-    }.getOrNull()
-    mirrorGifts
-}
-
-private fun mergePublicProfileGifts(
-    existing: List<Pair<String, Int>>,
-    incoming: List<Pair<String, Int>>
-): List<Pair<String, Int>> {
-    val merged = linkedMapOf<String, Pair<String, Int>>()
-    (existing + incoming).forEach { (image, count) ->
-        if (image.isBlank() || count <= 0) return@forEach
-        val key = runCatching {
-            URL(image).path.substringAfterLast("/public/", image).trimStart('/').removePrefix("public/").lowercase()
-        }.getOrElse {
-            image.substringAfterLast("/public/", image).trimStart('/').removePrefix("public/").lowercase()
-        }
-        if (key.isBlank()) return@forEach
-        val previous = merged[key]
-        merged[key] = (previous?.first ?: image) to max(previous?.second ?: 0, count)
-    }
-    return merged.values.toList()
-}
-
 private fun normalizePublicProfileReceivedGifts(profile: JSONObject?): List<Pair<String, Int>> = runCatching {
     val giftArray = profile?.optJSONArray("receivedGifts")
         ?: org.json.JSONArray(profile?.optString("receivedGifts", "[]") ?: "[]")
@@ -432,7 +349,6 @@ fun PublicProfileScreen(
             .filter { it.isNotBlank() && it != "—" }.toSet()
     }
     var liveRoomId by remember(targetPresenceId) { mutableStateOf("") }
-    var giftRefreshTick by remember(targetPresenceIds) { mutableIntStateOf(0) }
     val publicProfileGiftPrefs = remember(context) { context.getSharedPreferences("public_profile_gifts", Context.MODE_PRIVATE) }
     val giftCacheKey = remember(targetPresenceIds) { targetPresenceIds.sorted().joinToString("|") }
     var receivedGifts by remember(giftCacheKey) {
@@ -458,8 +374,6 @@ fun PublicProfileScreen(
         }
         publicProfileGiftPrefs.edit().putString("gifts:$giftCacheKey", array.toString()).apply()
     }
-    var levelRefreshTick by remember(targetPresenceIds) { mutableIntStateOf(0) }
-    var profileSectionRefreshTick by remember(targetPresenceIds) { mutableIntStateOf(0) }
     var familyRefreshTick by remember(targetPresenceIds) { mutableIntStateOf(0) }
     var followRefreshTick by remember(targetPresenceIds) { mutableIntStateOf(0) }
     var periodicProfileRefreshTick by remember(targetPresenceIds) { mutableIntStateOf(0) }
@@ -468,8 +382,6 @@ fun PublicProfileScreen(
         while (true) {
             kotlinx.coroutines.delay(20_000L)
             periodicProfileRefreshTick++
-            levelRefreshTick++
-            profileSectionRefreshTick++
             familyRefreshTick++
             followRefreshTick++
         }
@@ -504,9 +416,8 @@ fun PublicProfileScreen(
             val changedUserId = payload.optString("userId").trim()
             if (changedUserId.isNotBlank() && changedUserId in targetPresenceIds) {
                 mainHandler.post {
-                    targetPresenceIds.forEach { id ->
-                        nativeAvatarFrameRefreshVersions[id] = (nativeAvatarFrameRefreshVersions[id] ?: 0L) + 1L
-                    }
+                    ProfilePersistence.invalidatePublicProfileBundle(profileRequestTarget, context)
+                    periodicProfileRefreshTick++
                 }
             }
         }
@@ -580,8 +491,8 @@ fun PublicProfileScreen(
                     receivedGifts = current
                     persistPublicProfileGifts(current)
                 }
-                giftRefreshTick++
-                levelRefreshTick++
+                ProfilePersistence.invalidatePublicProfileBundle(profileRequestTarget, context)
+                periodicProfileRefreshTick++
             }
         }
         // User profile writes broadcast this event. Refresh the profile snapshot only
@@ -590,7 +501,10 @@ fun PublicProfileScreen(
             val payload = args.firstOrNull() as? JSONObject ?: return@Listener
             val changedIds = listOf(payload.optString("uid"), payload.optString("accountId"), payload.optString("userId"), payload.optString("id"))
                 .map { it.trim() }.filter { it.isNotBlank() }
-            if (changedIds.any { it in targetPresenceIds }) mainHandler.post { profileSectionRefreshTick++ }
+            if (changedIds.any { it in targetPresenceIds }) mainHandler.post {
+                ProfilePersistence.invalidatePublicProfileBundle(profileRequestTarget, context)
+                periodicProfileRefreshTick++
+            }
         }
         val familyUpdatedListener = Emitter.Listener { args ->
             val payload = args.firstOrNull() as? JSONObject ?: return@Listener
@@ -601,11 +515,9 @@ fun PublicProfileScreen(
             val payload = args.firstOrNull() as? JSONObject ?: return@Listener
             val changedIds = listOf(payload.optString("userId"), payload.optString("accountId"), payload.optString("uid")).map { it.trim() }.filter { it.isNotBlank() }
             if (changedIds.any { it in targetPresenceIds }) {
-                val tab = payload.optString("tab").trim()
                 mainHandler.post {
-                    if (tab.isBlank() || tab.equals("Vehicle", true)) targetPresenceIds.forEach { id -> nativeVehicleRefreshVersions[id] = (nativeVehicleRefreshVersions[id] ?: 0L) + 1L }
-                    if (tab.isBlank() || tab.equals("Medal", true)) targetPresenceIds.forEach { id -> nativeMedalRefreshVersions[id] = (nativeMedalRefreshVersions[id] ?: 0L) + 1L }
-                    if (tab.equals("Avatar Frame", true)) targetPresenceIds.forEach { id -> nativeAvatarFrameRefreshVersions[id] = (nativeAvatarFrameRefreshVersions[id] ?: 0L) + 1L }
+                    ProfilePersistence.invalidatePublicProfileBundle(profileRequestTarget, context)
+                    periodicProfileRefreshTick++
                 }
             }
         }
@@ -848,21 +760,16 @@ fun PublicProfileScreen(
     }
 
     LaunchedEffect(profileRequestTarget?.uid, profileRequestTarget?.id, profileRequestTarget?.accountId, profileCacheKey, periodicProfileRefreshTick) {
-        // Fetch independent server snapshots concurrently. Serial requests made every
-        // time this screen is opened multiplied backend latency and made the profile
-        // appear to reload repeatedly when returning from Me.
+        // One bundled request supplies profile, canonical level, gifts and owned inventory.
         val (remote, levelSnapshot, ownFamilySnapshot) = kotlinx.coroutines.coroutineScope {
-            val profileRequest = async { ProfilePersistence.load(profileRequestTarget) }
-            val levelRequest = async {
-                runCatching { ProfilePersistence.loadLevelProfile(profileRequestTarget) }.getOrNull()
-            }
+            val profileRequest = async { ProfilePersistence.loadPublicProfileBundle(profileRequestTarget) }
+            val levelRequest = async { null as JSONObject? }
             val familyRequest = async {
                 if (!isOtherUser) runCatching { FamilyProfileApi.mine() }.getOrNull() else null
             }
             Triple(profileRequest.await(), levelRequest.await(), familyRequest.await())
         }
-        // Profile, level and family snapshots are fetched concurrently in a child scope.
-        // Awaiting the three results above keeps their lifecycle bound to this effect.
+        // The optional own-family membership check remains separate; public profile data is bundled.
         // Restore membership from MongoDB even if the public profile family fields were deleted.
         ownFamilySnapshot?.let { myFamily ->
             if (myFamily.id.isNotBlank()) {
@@ -1164,11 +1071,12 @@ fun PublicProfileScreen(
         // Generic profile refreshes can omit receivedGifts. Missing data is not
         // an empty gift snapshot, so keep the already-visible/cached gift section.
         if (merged.has("receivedGifts") && !merged.isNull("receivedGifts")) {
+            // The combined response is authoritative, including an empty list.
+            // Do not merge stale device gifts back into MongoDB's current snapshot.
             val refreshedGifts = normalizePublicProfileReceivedGifts(merged)
-            val preservedGifts = mergePublicProfileGifts(receivedGifts, refreshedGifts)
-            if (preservedGifts != receivedGifts) {
-                receivedGifts = preservedGifts
-                persistPublicProfileGifts(preservedGifts)
+            if (refreshedGifts != receivedGifts) {
+                receivedGifts = refreshedGifts
+                persistPublicProfileGifts(refreshedGifts)
             }
         }
 
@@ -1183,49 +1091,6 @@ fun PublicProfileScreen(
                 coverPhotos = emptyList() 
             }
         }
-    }
-
-    // Level/EXP is an independent section: gift/level events fetch only the level
-    // snapshot and patch its fields without rerunning the initial profile/family load.
-    LaunchedEffect(levelRefreshTick, targetPresenceId) {
-        if (levelRefreshTick <= 0 || targetPresenceId.isBlank()) return@LaunchedEffect
-        val latestLevel = withContext(Dispatchers.IO) {
-            runCatching { ProfilePersistence.loadLevelProfile(profileRequestTarget) }.getOrNull()
-        }
-        if (latestLevel != null) {
-            val patched = JSONObject(liveProfileTags?.toString() ?: "{}")
-            listOf("levelExp", "exp", "level", "userLevel", "lv").forEach { key ->
-                if (latestLevel.has(key) && !latestLevel.isNull(key)) patched.put(key, latestLevel.opt(key))
-            }
-            liveProfileTags = patched
-        }
-    }
-
-    // Generic profile metadata refresh is event-driven. It never reloads family,
-    // gifts, or the whole screen; only changed profile fields are patched in place.
-    LaunchedEffect(profileSectionRefreshTick, targetPresenceId) {
-        if (profileSectionRefreshTick <= 0 || targetPresenceId.isBlank()) return@LaunchedEffect
-        val latest = withContext(Dispatchers.IO) {
-            runCatching { ProfilePersistence.load(profileRequestTarget) }.getOrNull()
-        } ?: return@LaunchedEffect
-        val patched = JSONObject(liveProfileTags?.toString() ?: "{}")
-        val fields = listOf("name", "displayName", "userName", "nickname", "image", "dp", "photo", "photoURL", "photoUrl", "avatar", "avatarUrl", "profileImage", "profileImageUrl", "profile_image", "imageUrl", "picture", "bio", "age", "gender", "country", "countryName", "countryCode", "country_code", "nationality", "location", "officialHeadTag", "officialTag", "adminTag", "serviceTag", "csTag", "hostTag", "isHost", "coinSellerTag", "coinSeller", "sellerTag", "vipId", "vipIdDays", "vipIdAssignedAt", "vipIdExpiresAt", "vipIdBadge", "vipIdBadgeType", "ownerImageTag", "ownerImageTagExpiresAt", "newTagImage", "newTagExpiresAt")
-        fields.forEach { key -> if (latest.has(key)) patched.put(key, latest.opt(key)) }
-        liveProfileTags = patched
-        if (profileCacheKey.isNotBlank()) {
-            runCatching {
-                publicProfileSnapshotPrefs.edit()
-                    .putString("profile:$profileCacheKey", patched.toString())
-                    .apply()
-            }
-        }
-        latest.optString("name").takeIf { it.isNotBlank() && it != "null" }?.let { userName = it }
-        sequenceOf("image", "dp", "photo", "photoURL", "photoUrl", "avatar", "avatarUrl", "profileImage", "profileImageUrl", "profile_image", "imageUrl", "picture")
-            .mapNotNull { key -> usableProfileImage(latest.optString(key, "")) }.firstOrNull()?.let { selectedAvatarUri = it }
-        if (latest.has("bio")) userBio = latest.optString("bio", "")
-        if (latest.has("age")) userAge = latest.optInt("age", userAge)
-        latest.optString("gender").takeIf { it.isNotBlank() && it != "null" }?.let { userGender = it }
-        sequenceOf("country", "countryName", "countryCode", "country_code", "nationality", "location").map { latest.optString(it, "").trim() }.firstOrNull { it.isNotBlank() && it != "null" }?.let { location = it }
     }
 
     LaunchedEffect(familyRefreshTick, ownFamilyCode, isOtherUser, targetPresenceIds) {
@@ -1258,18 +1123,6 @@ fun PublicProfileScreen(
         }
     }
 
-    // Paint the saved gift snapshot immediately, then revalidate from MongoDB
-    // whenever this profile is opened. null means lookup failed or no matching
-    // identity was found; an empty list is a confirmed server snapshot with no
-    // active gifts (including gifts whose seven-day expiry has passed).
-    LaunchedEffect(targetPresenceIds, giftRefreshTick) {
-        if (targetPresenceIds.isEmpty()) return@LaunchedEffect
-        val latestGifts = loadAuthoritativePublicProfileGifts(profileRequestTarget, SocketIOConfig.BASE_URL)
-        if (latestGifts != null && latestGifts != receivedGifts) {
-            receivedGifts = latestGifts
-            persistPublicProfileGifts(latestGifts)
-        }
-    }
     val avatarLetter = userName.take(1).uppercase()
     
     Box(
@@ -1730,7 +1583,9 @@ fun PublicProfileScreen(
                                     ?: targetUser?.id?.takeIf { it.isNotBlank() }
                                     ?: targetUser?.uid?.takeIf { it.isNotBlank() }
                                     ?: currentUserId,
-                                onDataLoaded = { hasData -> hasVehicle = hasData }
+                                onDataLoaded = { hasData -> hasVehicle = hasData },
+                                inventorySnapshot = liveProfileTags?.optJSONArray("_publicProfileInventory"),
+                                useProvidedSnapshot = true
                             )
                         }
 
@@ -1755,7 +1610,9 @@ fun PublicProfileScreen(
                                 ?: targetUser?.id?.takeIf { it.isNotBlank() }
                                 ?: targetUser?.uid?.takeIf { it.isNotBlank() }
                                 ?: currentUserId,
-                            onDataLoaded = { hasData -> hasMedal = hasData }
+                            onDataLoaded = { hasData -> hasMedal = hasData },
+                            inventorySnapshot = liveProfileTags?.optJSONArray("_publicProfileInventory"),
+                            useProvidedSnapshot = true
                         )
                         if (!hasMedal) {
                             EmptySectionCard(iconPath = "/public/IMG_20261113_121816.png", text = "No medal yet", profileAsset = profileAsset)
@@ -1777,7 +1634,9 @@ fun PublicProfileScreen(
                                     ?: targetUser?.id?.takeIf { it.isNotBlank() }
                                     ?: targetUser?.uid?.takeIf { it.isNotBlank() }
                                     ?: currentUserId,
-                                onDataLoaded = { hasData -> hasFrame = hasData }
+                                onDataLoaded = { hasData -> hasFrame = hasData },
+                                inventorySnapshot = liveProfileTags?.optJSONArray("_publicProfileInventory"),
+                                useProvidedSnapshot = true
                             )
                         }
                         
