@@ -969,8 +969,19 @@ export default function StaffPanel() {
       const matches = (user: any) =>
         (!!uid && [user.id, user.uid, user.appLongId].some((value) => String(value || '') === uid)) ||
         (!!accountId && [user.hurryId, user.accountId, user.accountNumber].some((value) => String(value || '') === accountId));
-      // Retain every known Owner-panel user row; delete notifications never wipe the catalogue.
-      if (payload?.deleted) return;
+      if (payload?.deleted) {
+        setUsers((current) => {
+          const next = current.filter((user: any) => !matches(user));
+          try {
+            localStorage.setItem('zyora_owner_users_cache_v1', JSON.stringify(next));
+            localStorage.setItem('zyora_owner_users_cache_sync_v1', String(Date.now()));
+          } catch (cacheError) {
+            console.warn('Owner user deletion cache update skipped:', cacheError);
+          }
+          return next;
+        });
+        return;
+      }
       try {
         const data: any = await socket.timeout(10000).emitWithAck('owner_user_snapshot_request', {
           ownerToken: ownerSessionToken,
