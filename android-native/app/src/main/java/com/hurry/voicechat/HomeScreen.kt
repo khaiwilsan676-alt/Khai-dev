@@ -193,9 +193,35 @@ internal fun requestHomeRoomRefresh() {
 
 // Process-wide avatar cache keeps daily leaderboard cards warm across tab navigation.
 private object NativeLeaderboardAvatarCache {
+    private const val PREFS = "zyora_home_leaderboard_avatars_v1"
     val avatars = mutableStateMapOf<String, List<String>>()
     var lastRefreshAt: Long = 0L
     var refreshInFlight: Boolean = false
+
+    fun hydrate(context: Context) {
+        if (avatars.isNotEmpty()) return
+        runCatching {
+            val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            listOf("honour", "charm", "room").forEach { category ->
+                val raw = prefs.getString(category, null) ?: return@forEach
+                val saved = JSONArray(raw)
+                val values = (0 until saved.length()).map { saved.optString(it).trim() }
+                if (values.size == 3 && values.all { it.isNotBlank() }) avatars[category] = values
+            }
+            lastRefreshAt = prefs.getLong("last_refresh_at", 0L)
+        }
+    }
+
+    fun save(context: Context, category: String, values: List<String>) {
+        if (values.size != 3 || values.any { it.isBlank() }) return
+        runCatching {
+            context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .edit()
+                .putString(category, JSONArray(values).toString())
+                .putLong("last_refresh_at", lastRefreshAt)
+                .apply()
+        }
+    }
 }
 
 // Prevent repeated Daily Check-in GETs when Home is recreated during tab navigation.
@@ -691,6 +717,9 @@ fun HomeScreen(
         // Existing in-memory avatars remain visible while fresh data is fetched in parallel.
         withFrameNanos { }
         val cache = NativeLeaderboardAvatarCache
+        // Restore the last confirmed three-card snapshot before any network request,
+        // so process death/reopen never flashes the default avatar unnecessarily.
+        withContext(Dispatchers.IO) { cache.hydrate(context) }
         val expectedCategories = listOf("honour", "charm", "room")
         val cacheHasAllDailyAvatars = expectedCategories.all { category ->
             cache.avatars[category]?.size == 3 &&
@@ -781,6 +810,7 @@ fun HomeScreen(
                                 // Update this category snapshot only; never clear other cards
                                 // because one category's request failed or returned no data.
                                 cache.avatars[category] = avatars
+                                cache.save(context, category, avatars)
                                 successfulCategories++
                             }
                         }
