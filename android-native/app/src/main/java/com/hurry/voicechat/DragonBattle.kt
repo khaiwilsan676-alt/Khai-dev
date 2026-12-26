@@ -1680,11 +1680,17 @@ private fun DragonBattleMainOverlay(
             dragonGameSocket?.emit("dragonbattle_top_winners_request", JSONObject().put("round", activeDragonRoundId))
             publishCurrentDragonWinner()
         }
-        dragonGameSocket?.on("dragonbattle_top_winners_v2", onWinners)
+        val universalWinnersListener = Emitter.Listener { args ->
+            val event = args.firstOrNull() as? JSONObject ?: return@Listener
+            if (event.optInt("schemaVersion") != 1 || event.optString("category") != "games" || event.optString("action") != "dragonbattle_top_winners_v2") return@Listener
+            val payload = event.optJSONObject("payload") ?: return@Listener
+            onWinners.call(payload)
+        }
+        dragonGameSocket?.on("zyora_universal_event", universalWinnersListener)
         dragonGameSocket?.on(Socket.EVENT_CONNECT, onConnect)
         dragonGameSocket?.connect()
         onDispose {
-            dragonGameSocket?.off("dragonbattle_top_winners_v2", onWinners)
+            dragonGameSocket?.off("zyora_universal_event", universalWinnersListener)
             dragonGameSocket?.off(Socket.EVENT_CONNECT, onConnect)
             dragonGameSocket?.disconnect()
             dragonGameSocket?.close()
