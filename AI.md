@@ -2424,3 +2424,11 @@ Current documentation does not certify that all historical features are build-, 
 - The listener is registered alongside the existing owner user subscription and removed during effect cleanup. No polling, extra HTTP refresh, new database writes, or wallet mutation logic was added.
 - The backend's existing wallet credit path already emits `wallet_balance_updated` for the recipient's UID/account-ID aliases after the MongoDB balance update and Redis wallet-cache sync.
 - Status: **Implemented in repository**. Web build, deployed Owner Panel, Render runtime, and live owner-panel verification remain pending.
+
+
+## 2026-12-26 — GitHub Raw static avatar loading and image cache
+- Native `FallbackAsyncImage.kt`: plain static asset filenames now resolve directly to the repository's GitHub Raw `public/` directory instead of adding an avoidable Render request. Explicit dynamic API/upload paths remain on the active Zyora backend, and absolute legacy Zyora backend URLs are normalized to the current host.
+- Avatar and gender-fallback image requests explicitly enable Coil memory, disk, and HTTP cache policies so repeat renders/navigation can reuse decoded/downloaded images. Existing gender fallback and error fallback behavior remain intact.
+- No screen, UI element, avatar selection rule, or feature was removed.
+- Status: **Implemented in repository** (commit `4433eac49be9418c707947a5a36418c24886698d`). Native APK workflow run #3711 is pending; runtime image-load timing and offline-cache behavior are not yet device-verified.
+- API batching: the initial source audit found existing shared profile-bundle/socket snapshot paths already consolidating some profile reads. Further API aggregation must be done page-by-page against the live `Zyora-Server` route contracts; unrelated state-changing actions and realtime Socket.IO events must not be collapsed into one request.
