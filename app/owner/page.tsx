@@ -933,6 +933,39 @@ export default function StaffPanel() {
         console.warn('Owner user delta sync skipped:', error);
       }
     };
+    // Wallet credits/debits are already committed by the server; apply the
+    // authoritative balance event directly to the matching Manage Users row.
+    // This is event-driven only: no user-list HTTP refresh or polling.
+    const refreshUserWallet = (payload: any) => {
+      const userId = String(payload?.userId || payload?.uid || '').trim();
+      if (!userId) return;
+      const balanceValue = payload?.balance ?? payload?.coins ?? payload?.wallet?.coins;
+      const balance = Number(balanceValue);
+      if (!Number.isFinite(balance) || balance < 0) return;
+      setUsers((current) => {
+        let changed = false;
+        const next = current.map((user: any) => {
+          const ids = [
+            user.id, user.uid, user.firebaseUid, user.firebaseUID, user.appLongId,
+            user.hurryId, user.accountId, user.accountNumber,
+            user.displayAccountNumber, user.displayUserNumber, user.longId
+          ].map((value) => String(value || '').trim()).filter(Boolean);
+          if (!ids.includes(userId) || Number(user.coins ?? 0) === balance) return user;
+          changed = true;
+          return { ...user, coins: balance };
+        });
+        if (changed) {
+          try {
+            localStorage.setItem('zyora_owner_users_cache_v1', JSON.stringify(next));
+            localStorage.setItem('zyora_owner_users_cache_sync_v1', String(Date.now()));
+          } catch (cacheError) {
+            console.warn('Owner wallet live cache update skipped:', cacheError);
+          }
+        }
+        return changed ? next : current;
+      });
+    };
+    socket.on('wallet_balance_updated', refreshUserWallet);
     socket.on('owner_users_changed', refreshUserDelta);
     if (!socket.connected) socket.connect();
 
@@ -952,6 +985,7 @@ export default function StaffPanel() {
     return () => {
       isMounted = false;
       socket.off('owner_users_changed', refreshUserDelta);
+      socket.off('wallet_balance_updated', refreshUserWallet);
       unsubscribe();
     };
   }, [ownerSessionToken, sharedSnapshotLoaded]);
