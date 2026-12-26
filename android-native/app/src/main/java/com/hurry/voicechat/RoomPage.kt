@@ -1274,6 +1274,16 @@ fun RoomPage(
                 mainHandler.post { backendRoomUsers.clear(); backendRoomUsers.addAll(parsed) }
             }
         }
+        // Room roster snapshots are consumed from the single versioned
+        // universal transport. Keep the same parser as the legacy room_presence
+        // listener during the server/client rollout.
+        val universalRoomPresenceListener = Emitter.Listener { args ->
+            val envelope = args.firstOrNull() as? JSONObject ?: return@Listener
+            if (envelope.optInt("schemaVersion", 0) != 1 ||
+                envelope.optString("action") != "room_presence") return@Listener
+            val payload = envelope.optJSONObject("payload") ?: return@Listener
+            presenceListener.call(payload)
+        }
         val messageListener = Emitter.Listener { args ->
             val payload = args.firstOrNull() as? JSONObject
             if (payload != null && payload.optString("roomId") == roomId) {
@@ -2241,6 +2251,7 @@ fun RoomPage(
         }
         roomSocket.on("room_snapshot", roomSnapshotListener)
         roomSocket.on("room_presence",presenceListener)
+        roomSocket.on("zyora_universal_event", universalRoomPresenceListener)
         roomSocket.on("room_vehicle_entry", vehicleEntryListener)
         roomSocket.on("zyora_universal_event", giftVideoListener)
         roomSocket.on("avatar_frame_updated", avatarFrameUpdatedListener)
@@ -2309,6 +2320,7 @@ fun RoomPage(
             roomSocket.emit("room_leave",JSONObject().put("roomId",roomId).put("userId",accountId).put("accountId",accountId))
             roomSocket.off("room_snapshot", roomSnapshotListener)
             roomSocket.off("room_presence",presenceListener)
+            roomSocket.off("zyora_universal_event", universalRoomPresenceListener)
             roomSocket.off("room_vehicle_entry", vehicleEntryListener)
             roomSocket.off("zyora_universal_event", giftVideoListener)
             roomSocket.off("avatar_frame_updated", avatarFrameUpdatedListener)
