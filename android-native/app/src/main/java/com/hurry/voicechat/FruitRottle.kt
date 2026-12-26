@@ -3323,8 +3323,9 @@ fun FruitRottle(onClose: () -> Unit = {}) {
     var winnerSoundReady by remember { mutableStateOf(false) }
     var winnerSoundPlayed by remember { mutableStateOf(false) }
 
-    DisposableEffect(Unit) {
-        fun prepareAudio(player: MediaPlayer, url: String, looping: Boolean, onReady: () -> Unit) {
+    LaunchedEffect(Unit) {
+        suspend fun prepareCachedAudio(player: MediaPlayer, url: String, looping: Boolean, onReady: () -> Unit) {
+            val cachedFile = cacheZyoraGameAudio(context, url) ?: return
             runCatching {
                 player.setAudioAttributes(
                     android.media.AudioAttributes.Builder()
@@ -3332,7 +3333,7 @@ fun FruitRottle(onClose: () -> Unit = {}) {
                         .setContentType(if (looping) android.media.AudioAttributes.CONTENT_TYPE_MUSIC else android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION)
                         .build()
                 )
-                player.setDataSource(url)
+                player.setDataSource(cachedFile.absolutePath)
                 player.isLooping = looping
                 player.setOnPreparedListener { mp ->
                     val vol = if (looping) latestMusicVolume.coerceIn(0f, 1f) else latestSoundVolume.coerceIn(0f, 1f)
@@ -3342,11 +3343,14 @@ fun FruitRottle(onClose: () -> Unit = {}) {
                 }
                 player.setOnErrorListener { _, _, _ -> true }
                 player.prepareAsync()
-            }.onFailure { android.util.Log.e("FruitRottleAudio", "Audio prepare failed: $url", it) }
+            }.onFailure { android.util.Log.e("FruitRottleAudio", "Cached GitHub audio prepare failed", it) }
         }
-        prepareAudio(chipClickPlayer, FR_CHIP_CLICK_SOUND, false) { chipClickReady = true }
-        prepareAudio(backgroundMusicPlayer, FR_BACKGROUND_MUSIC, true) { backgroundMusicReady = true }
-        prepareAudio(winnerSoundPlayer, FR_WINNER_SOUND, false) { winnerSoundReady = true }
+        prepareCachedAudio(chipClickPlayer, FR_CHIP_CLICK_SOUND, false) { chipClickReady = true }
+        prepareCachedAudio(backgroundMusicPlayer, FR_BACKGROUND_MUSIC, true) { backgroundMusicReady = true }
+        prepareCachedAudio(winnerSoundPlayer, FR_WINNER_SOUND, false) { winnerSoundReady = true }
+    }
+
+    DisposableEffect(Unit) {
         onDispose {
             listOf(chipClickPlayer, backgroundMusicPlayer, winnerSoundPlayer).forEach { player ->
                 runCatching { if (player.isPlaying) player.stop() }
