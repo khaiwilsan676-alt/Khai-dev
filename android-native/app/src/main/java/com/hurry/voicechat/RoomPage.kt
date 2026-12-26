@@ -1628,7 +1628,11 @@ fun RoomPage(
             }
         }
         val luckyGiftReceivedListener = Emitter.Listener { args ->
-            val payload = args.firstOrNull() as? JSONObject ?: return@Listener
+            val incoming = args.firstOrNull() as? JSONObject ?: return@Listener
+            val payload = if (incoming.optInt("schemaVersion", 0) == 1) {
+                if (incoming.optString("action") != "zyora_room_live_update") return@Listener
+                incoming.optJSONObject("payload") ?: return@Listener
+            } else incoming
             if (payload.optString("roomId") != roomId) return@Listener
             val senderId = payload.optString("senderId").trim()
             val transferId = payload.optString("transferId").trim()
@@ -2248,6 +2252,7 @@ fun RoomPage(
         roomSocket.on("pk_started",pkStartedRoomListener)
         roomSocket.on("room_seats",seatListener)
         roomSocket.on("wallet_balance_updated", walletBalanceListener)
+        roomSocket.on("zyora_universal_event", luckyGiftReceivedListener)
         roomSocket.on("zyora_room_live_update", luckyGiftReceivedListener)
         roomSocket.on("coin_transfer_failed", coinTransferFailedListener)
         roomSocket.on("room_voice_speaker",voiceSpeakerListener)
@@ -2315,6 +2320,7 @@ fun RoomPage(
             roomSocket.off("pk_started",pkStartedRoomListener)
             roomSocket.off("room_seats",seatListener)
             roomSocket.off("wallet_balance_updated", walletBalanceListener)
+            roomSocket.off("zyora_universal_event", luckyGiftReceivedListener)
             roomSocket.off("zyora_room_live_update", luckyGiftReceivedListener)
             roomSocket.off("coin_transfer_failed", coinTransferFailedListener)
             roomSocket.off("room_voice_speaker",voiceSpeakerListener)
