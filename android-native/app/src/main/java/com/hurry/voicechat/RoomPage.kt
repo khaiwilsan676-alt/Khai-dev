@@ -2273,7 +2273,7 @@ fun RoomPage(
             // do not emit room_join or generate another "Enter the Room" event.
             subscribeRoomWallet()
             
-            roomSocket.emit("room_snapshot_request", JSONObject().put("roomId", roomId))
+            roomSocket.emit("room_snapshot_request", JSONObject().put("roomId", roomId).put("includeLuckyBag", true))
             if (latestShowChat) roomSocket.emit("room_chat_view", JSONObject().put("roomId", roomId).put("userId", accountId).put("active", true))
         } else {
             roomSocket.connect()
