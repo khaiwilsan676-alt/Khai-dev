@@ -330,8 +330,15 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
             ) else null
         )
     }
-    // Restore this account's existing room from the server after app reinstall/data refresh.
+    // A first-time profile has no owned room yet, so avoid one guaranteed-empty
+    // server round trip. Keep the restore lookup for returning accounts/reinstalls.
     LaunchedEffect(userId) {
+        val isFreshlyCreatedAccount = authPrefs.getBoolean("new_account_profile_created", false)
+        if (isFreshlyCreatedAccount) {
+            authPrefs.edit().remove("new_account_profile_created").apply()
+            return@LaunchedEffect
+        }
+        // Restore this account's existing room from the server after app reinstall/data refresh.
         val stableOwnerId = authPrefs.getString("accountId", userId).orEmpty().ifBlank { userId }
         if (stableOwnerId.isNotBlank()) {
             withContext(Dispatchers.IO) {
