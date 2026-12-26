@@ -157,7 +157,8 @@ object SocketIOConfig {
                     timeout = 8000
                     extraHeaders = mapOf("Authorization" to listOf("Bearer $token"))
                 })
-                socialFollowCommandSocket = active
+                val connectingSocket = active ?: error("Follow connection unavailable")
+                socialFollowCommandSocket = connectingSocket
                 socialFollowCommandToken = token
                 withTimeout(10_000L) {
                     suspendCancellableCoroutine<Unit> { continuation ->
@@ -169,12 +170,12 @@ object SocketIOConfig {
                                 IllegalStateException(args.firstOrNull()?.toString() ?: "Follow connection failed")
                             )
                         }
-                        active!!.once(Socket.EVENT_CONNECT, connected)
-                        active.once(Socket.EVENT_CONNECT_ERROR, failed)
-                        active.connect()
+                        connectingSocket.once(Socket.EVENT_CONNECT, connected)
+                        connectingSocket.once(Socket.EVENT_CONNECT_ERROR, failed)
+                        connectingSocket.connect()
                         continuation.invokeOnCancellation {
-                            active.off(Socket.EVENT_CONNECT, connected)
-                            active.off(Socket.EVENT_CONNECT_ERROR, failed)
+                            connectingSocket.off(Socket.EVENT_CONNECT, connected)
+                            connectingSocket.off(Socket.EVENT_CONNECT_ERROR, failed)
                         }
                     }
                 }
