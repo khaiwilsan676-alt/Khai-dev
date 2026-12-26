@@ -249,6 +249,72 @@ fun MeScreen(onOpen: (String) -> Unit = {}, onPublicProfile: (RoomProfileUser) -
             ?.let { photo = it }
     }
 
+
+    // Me listens to the same versioned universal profile stream as Public Profile.
+    // This is event-driven: no timer, polling loop, or profile HTTP reload is added.
+    DisposableEffect(uid, account) {
+        if (uid.isBlank()) return@DisposableEffect onDispose { }
+        val profileSocket = IO.socket(SocketIOConfig.BASE_URL, IO.Options().apply {
+            transports = arrayOf("websocket")
+            reconnection = true
+            reconnectionAttempts = Int.MAX_VALUE
+        })
+        val aliases = setOf(uid, account, savedAccount, prefs.getString("accountId", "").orEmpty(), prefs.getString("id", "").orEmpty())
+            .map { it.trim() }.filter { it.isNotBlank() }.toSet()
+        val profileEventListener = Emitter.Listener { args ->
+            val envelope = args.firstOrNull() as? JSONObject ?: return@Listener
+            if (envelope.optInt("schemaVersion", 0) != 1 || envelope.optString("category") !in setOf("profile", "owner")) return@Listener
+            val action = envelope.optString("action")
+            if (action !in setOf("profile_updated", "owner_users_changed", "level_exp_updated")) return@Listener
+            val payload = envelope.optJSONObject("payload") ?: return@Listener
+            val changedIds = listOf("uid", "accountId", "userId", "id").map { payload.optString(it).trim() }.filter { it.isNotBlank() }
+            if (changedIds.none { it in aliases }) return@Listener
+            val data = payload.optJSONObject("profile") ?: payload.optJSONObject("user") ?: payload
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                val patched = JSONObject(cachedProfile?.toString() ?: "{}")
+                val fields = listOf(
+                    "name", "displayName", "userName", "nickname", "image", "dp", "photo", "photoURL", "photoUrl",
+                    "avatar", "avatarUrl", "profileImage", "profileImageUrl", "profile_image", "imageUrl", "picture",
+                    "bio", "age", "gender", "country", "countryName", "countryCode", "country_code", "nationality",
+                    "location", "officialHeadTag", "officialTag", "adminTag", "serviceTag", "csTag", "hostTag",
+                    "isHost", "coinSellerTag", "coinSeller", "sellerTag", "vipId", "vipIdExpiresAt", "vipIdBadge",
+                    "levelExp", "exp", "level", "userLevel", "lv"
+                )
+                fields.forEach { key -> if (data.has(key)) patched.put(key, data.opt(key)) }
+                cachedProfile = patched
+                data.optString("name").takeIf { it.isNotBlank() && it != "null" }?.let { name = it }
+                sequenceOf("image", "dp", "photo", "photoURL", "photoUrl", "avatar", "avatarUrl", "profileImage", "profileImageUrl", "profile_image", "imageUrl", "picture")
+                    .map { data.optString(it, "").trim() }
+                    .firstOrNull { it.isNotBlank() && it != "null" && it != "undefined" }?.let { photo = it }
+                sequenceOf("country", "countryName", "countryCode", "country_code", "nationality", "location")
+                    .map { data.optString(it, "").trim() }.firstOrNull { it.isNotBlank() && it != "null" }?.let { profileCountry = it }
+                if (data.has("level") || data.has("userLevel") || data.has("lv") || data.has("levelExp") || data.has("exp")) {
+                    val nextLevel = zyoraPublicLevel(data).coerceIn(0, 100)
+                    authoritativeLevel = nextLevel
+                    prefs.edit().putInt("level", nextLevel).putLong("levelExp", zyoraLevelExp(data).coerceAtLeast(0L)).apply()
+                }
+                if (data.has("coinSellerTag") || data.has("coinSeller") || data.has("sellerTag")) {
+                    sellerCenterActive = data.optBoolean("coinSellerTag", false) || data.optBoolean("coinSeller", false) || data.optBoolean("sellerTag", false)
+                    sellerStatusAuthoritative = true
+                }
+                cdKeyScope.launch(Dispatchers.IO) {
+                    runCatching {
+                        val db = NativeIndexDatabase(context)
+                        db.saveProfileIfChanged(uid, patched)
+                        if (account.isNotBlank() && account != uid) db.saveProfileIfChanged(account, patched)
+                    }
+                }
+            }
+        }
+        profileSocket.on("zyora_universal_event", profileEventListener)
+        profileSocket.connect()
+        onDispose {
+            profileSocket.off("zyora_universal_event", profileEventListener)
+            profileSocket.disconnect()
+            profileSocket.close()
+        }
+    }
+
     val topItems = buildList {
         add(MeMenu("CD-Key", "IMG_20261125_223626.png"))
         add(MeMenu("Medal", "IMG_20260915_225426.png"))
