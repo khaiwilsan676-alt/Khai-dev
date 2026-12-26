@@ -201,10 +201,10 @@ fun RoomInfo(
                 (0 until (aliases?.length() ?: 0)).any { aliases?.optString(it) == roomOwnerIdentity }
             if (matches) ownerLevelRefreshSignal++
         }
-        socket.on("profile_gifts_updated", listener)
+        socket.on("profile_event", listener)
         socket.connect()
         onDispose {
-            socket.off("profile_gifts_updated", listener)
+            socket.off("profile_event", listener)
             socket.disconnect()
             socket.close()
         }
