@@ -2087,10 +2087,23 @@ fun PublicProfileScreen(
                                             if (ownerId.isBlank()) error("Account ID is missing. Please sign in again.")
                                             val ownerAccountId = authPrefs.getString("accountId", "").orEmpty()
                                                 .ifBlank { targetUser?.accountId.orEmpty() }
+                                            // Render the finished crop immediately. The network upload
+                                            // and MongoDB persistence continue in the background, so
+                                            // profile/home cards never wait on image hosting.
+                                            val previousAvatar = selectedAvatarUri
+                                            selectedAvatarUri = croppedImageData
+                                            val fields = mapOf(
+                                                "image" to croppedImageData, "photo" to croppedImageData,
+                                                "photoURL" to croppedImageData, "avatar" to croppedImageData,
+                                                "avatarUrl" to croppedImageData, "profileImageUrl" to croppedImageData
+                                            )
                                             val hostedUrl = withContext(Dispatchers.IO) {
                                                 ProfilePersistence.uploadImageToMongoDB(croppedImageData, ownerId)
-                                            } ?: error("Photo upload failed. Check MongoDB image storage and try again.")
-                                            val fields = mapOf(
+                                            } ?: run {
+                                                selectedAvatarUri = previousAvatar
+                                                error("Photo upload failed. Check MongoDB image storage and try again.")
+                                            }
+                                            val permanentFields = mapOf(
                                                 "image" to hostedUrl, "photo" to hostedUrl,
                                                 "photoURL" to hostedUrl, "avatar" to hostedUrl,
                                                 "avatarUrl" to hostedUrl, "profileImageUrl" to hostedUrl
@@ -2101,7 +2114,7 @@ fun PublicProfileScreen(
                                             // a duplicate/old user document.
                                             selectedAvatarUri = hostedUrl
                                             val updatedProfile = JSONObject(liveProfileTags?.toString() ?: "{}")
-                                            fields.forEach { (key, value) -> updatedProfile.put(key, value) }
+                                            permanentFields.forEach { (key, value) -> updatedProfile.put(key, value) }
                                             liveProfileTags = updatedProfile
                                             if (profileCacheKey.isNotBlank()) {
                                                 publicProfileSnapshotPrefs.edit()
@@ -2111,7 +2124,7 @@ fun PublicProfileScreen(
                                             ProfilePersistence.updateCache(
                                                 context,
                                                 (profileCacheKeys + listOf(ownerId, ownerAccountId)).filter { it.isNotBlank() }.distinct(),
-                                                fields
+                                                permanentFields
                                             )
                                             authPrefs.edit().putString("image", hostedUrl).apply()
                                             Toast.makeText(context, "Profile photo saved", Toast.LENGTH_SHORT).show()
