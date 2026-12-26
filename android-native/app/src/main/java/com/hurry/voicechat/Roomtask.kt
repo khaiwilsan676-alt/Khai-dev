@@ -57,6 +57,27 @@ import kotlin.coroutines.resumeWithException
 private data class NativeRoomTaskRow(val title: String, val reward: String, val icon: String)
 private data class NativeRoomTaskStatus(val complete: Boolean, val claimed: Boolean, val progress: Float = 0f)
 
+private fun mergeNativeRoomTaskClaimState(response: JSONObject, cached: JSONObject): JSONObject {
+    val serverDayKey = response.optString("dayKey")
+    val cachedDayKey = cached.optString("dayKey")
+    if (serverDayKey.isBlank() || serverDayKey != cachedDayKey) return response
+
+    val merged = JSONObject(response.toString())
+    val serverTasks = merged.optJSONArray("tasks") ?: return merged
+    val cachedTasks = cached.optJSONArray("tasks") ?: return merged
+    val locallyClaimed = buildSet {
+        for (index in 0 until cachedTasks.length()) {
+            val item = cachedTasks.optJSONObject(index) ?: continue
+            if (item.optBoolean("claimed")) add(item.optInt("taskId"))
+        }
+    }
+    for (index in 0 until serverTasks.length()) {
+        val item = serverTasks.optJSONObject(index) ?: continue
+        if (item.optInt("taskId") in locallyClaimed) item.put("claimed", true)
+    }
+    return merged
+}
+
 private fun parseNativeRoomTaskStatuses(response: JSONObject): Map<Int, NativeRoomTaskStatus> {
     val array = response.optJSONArray("tasks") ?: return emptyMap()
     return (0 until array.length()).mapNotNull { index ->
@@ -257,8 +278,12 @@ fun Roomtask(roomId: String, onBack: () -> Unit = {}) {
                         val refreshed = NativeRoomTaskApi.request(taskRoomId)
                         val array = refreshed.optJSONArray("tasks")
                         if (array != null) {
-                            taskStatuses = parseNativeRoomTaskStatuses(refreshed)
-                            taskStatusPrefs.edit().putString(taskCacheKey, refreshed.toString()).apply()
+                            val cachedSnapshot = runCatching {
+                                JSONObject(taskStatusPrefs.getString(taskCacheKey, "{}") ?: "{}")
+                            }.getOrDefault(JSONObject())
+                            val mergedResponse = mergeNativeRoomTaskClaimState(refreshed, cachedSnapshot)
+                            taskStatuses = parseNativeRoomTaskStatuses(mergedResponse)
+                            taskStatusPrefs.edit().putString(taskCacheKey, mergedResponse.toString()).apply()
                         } else {
                             taskStatuses = taskStatuses + (completedTaskId to NativeRoomTaskStatus(true, false, 1f))
                         }
@@ -280,8 +305,12 @@ fun Roomtask(roomId: String, onBack: () -> Unit = {}) {
                     val response = result.getOrThrow()
                     val array = response.optJSONArray("tasks")
                     if (array != null) {
-                        taskStatuses = parseNativeRoomTaskStatuses(response)
-                        taskStatusPrefs.edit().putString(taskCacheKey, response.toString()).apply()
+                        val cachedSnapshot = runCatching {
+                            JSONObject(taskStatusPrefs.getString(taskCacheKey, "{}") ?: "{}")
+                        }.getOrDefault(JSONObject())
+                        val mergedResponse = mergeNativeRoomTaskClaimState(response, cachedSnapshot)
+                        taskStatuses = parseNativeRoomTaskStatuses(mergedResponse)
+                        taskStatusPrefs.edit().putString(taskCacheKey, mergedResponse.toString()).apply()
                     }
                     lastError = null
                     return@LaunchedEffect
@@ -703,8 +732,12 @@ fun Roomtask(roomId: String, onBack: () -> Unit = {}) {
                                                                 }
                                                             }
                                                             .onFailure { error ->
-                                                                taskStatuses = taskStatuses + (taskId to previousStatus)
-                                                                persistNativeRoomTaskStatus(taskStatusPrefs, taskCacheKey, taskId, previousStatus)
+                                                                val alreadyClaimed = error.message?.contains("Already claimed", ignoreCase = true) == true
+                                                                val failureStatus = if (alreadyClaimed) {
+                                                                    NativeRoomTaskStatus(true, true, 1f)
+                                                                } else previousStatus
+                                                                taskStatuses = taskStatuses + (taskId to failureStatus)
+                                                                persistNativeRoomTaskStatus(taskStatusPrefs, taskCacheKey, taskId, failureStatus)
                                                                 // Roll back only if no newer wallet event has replaced our optimistic value.
                                                                 if (optimisticCachedBalance >= 0L &&
                                                                     walletPrefs.getLong("balance_$walletUserId", -1L) == optimisticCachedBalance) {
