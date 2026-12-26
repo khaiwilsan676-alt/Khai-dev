@@ -44,6 +44,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.awaitCancellation
 import kotlin.coroutines.resume
 import com.google.firebase.auth.FirebaseUser
 import java.util.Calendar
@@ -296,6 +297,68 @@ fun Roomtask(roomId: String, onBack: () -> Unit = {}) {
                     android.widget.Toast.LENGTH_LONG
                 ).show()
             }
+        }
+    }
+
+    // Subscribe to the room-task stream and consume the versioned universal envelope.
+    // The server authorizes this subscription against the signed-in room owner.
+    LaunchedEffect(taskRoomId) {
+        if (taskRoomId.isBlank()) return@LaunchedEffect
+        var taskSocket: Socket? = null
+        try {
+            val user = NativeRoomTaskApi.run { FirebaseAuth.getInstance().currentUser }
+                ?: return@LaunchedEffect
+            val token = withContext(Dispatchers.IO) {
+                Tasks.await(user.getIdToken(false), 30, TimeUnit.SECONDS).token
+            } ?: return@LaunchedEffect
+            val options = IO.Options().apply {
+                transports = arrayOf("websocket")
+                reconnection = true
+                timeout = 15000
+            }
+            val liveSocket = IO.socket("https://zyora-group-voice-chat.onrender.com", options)
+            taskSocket = liveSocket
+            val connectListener = Emitter.Listener {
+                liveSocket.emit(
+                    "room_task_subscribe",
+                    JSONObject().put("roomId", taskRoomId).put("token", token),
+                    Ack { args ->
+                        val result = args.firstOrNull() as? JSONObject
+                        if (result?.optBoolean("success") != true) {
+                            android.util.Log.w("ZyoraRoomTask", "Task subscription rejected: ${result?.optString("error")}")
+                        }
+                    }
+                )
+            }
+            val universalListener = Emitter.Listener { args ->
+                val envelope = args.firstOrNull() as? JSONObject ?: return@Listener
+                if (envelope.optInt("schemaVersion") != 1 ||
+                    envelope.optString("category") != "tasks" ||
+                    envelope.optString("action") != "room_task_claimed") return@Listener
+                val payload = envelope.optJSONObject("payload") ?: return@Listener
+                if (payload.optString("roomId") != taskRoomId || !payload.optBoolean("claimed")) return@Listener
+                val taskId = payload.optInt("taskId", 0)
+                if (taskId <= 0) return@Listener
+                val updated = NativeRoomTaskStatus(true, true, 1f)
+                taskStatuses = taskStatuses + (taskId to updated)
+                persistNativeRoomTaskStatus(taskStatusPrefs, taskCacheKey, taskId, updated)
+            }
+            liveSocket.on(Socket.EVENT_CONNECT, connectListener)
+            liveSocket.on("zyora_universal_event", universalListener)
+            liveSocket.connect()
+            try {
+                awaitCancellation()
+            } finally {
+                liveSocket.off(Socket.EVENT_CONNECT, connectListener)
+                liveSocket.off("zyora_universal_event", universalListener)
+            }
+        } catch (error: kotlinx.coroutines.CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            android.util.Log.w("ZyoraRoomTask", "Universal task stream unavailable", error)
+        } finally {
+            taskSocket?.disconnect()
+            taskSocket?.close()
         }
     }
 

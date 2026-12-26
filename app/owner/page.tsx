@@ -965,8 +965,35 @@ export default function StaffPanel() {
         return changed ? next : current;
       });
     };
+    const refreshSellerWallet = (payload: any) => {
+      const userId = String(payload?.userId || payload?.uid || '').trim();
+      const balance = Number(payload?.balance ?? payload?.sellerBalance ?? payload?.sellerWalletCoins);
+      if (!userId || !Number.isFinite(balance) || balance < 0) return;
+      setUsers((current) => {
+        let changed = false;
+        const next = current.map((user: any) => {
+          const ids = [user.id, user.uid, user.firebaseUid, user.firebaseUID, user.appLongId, user.hurryId, user.accountId, user.accountNumber, user.longId]
+            .map((value) => String(value || '').trim()).filter(Boolean);
+          if (!ids.includes(userId) || Number(user.sellerWalletCoins ?? -1) === balance) return user;
+          changed = true;
+          return { ...user, sellerWalletCoins: balance };
+        });
+        if (changed) {
+          try { localStorage.setItem('zyora_owner_users_cache_v1', JSON.stringify(next)); } catch {}
+        }
+        return changed ? next : current;
+      });
+    };
+    const onUniversalEvent = (envelope: any) => {
+      if (!envelope || Number(envelope.schemaVersion) !== 1 || !envelope.action) return;
+      const payload = envelope.payload;
+      if (envelope.action === 'owner_users_changed') refreshUserDelta(payload);
+      else if (envelope.action === 'wallet_balance_updated') refreshUserWallet(payload);
+      else if (envelope.action === 'seller_wallet_balance_updated') refreshSellerWallet(payload);
+    };
     socket.on('wallet_balance_updated', refreshUserWallet);
     socket.on('owner_users_changed', refreshUserDelta);
+    socket.on('zyora_universal_event', onUniversalEvent);
     if (!socket.connected) socket.connect();
 
     const unsubscribe = onAuthStateChanged(auth, (authUser) => {
@@ -986,6 +1013,7 @@ export default function StaffPanel() {
       isMounted = false;
       socket.off('owner_users_changed', refreshUserDelta);
       socket.off('wallet_balance_updated', refreshUserWallet);
+      socket.off('zyora_universal_event', onUniversalEvent);
       unsubscribe();
     };
   }, [ownerSessionToken, sharedSnapshotLoaded]);
