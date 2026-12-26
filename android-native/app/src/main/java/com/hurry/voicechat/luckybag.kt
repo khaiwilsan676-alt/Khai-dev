@@ -80,27 +80,8 @@ fun LuckyBag(senderId: String, senderName: String, senderImage: String, roomId: 
     val scope = rememberCoroutineScope()
 
     suspend fun refreshClaimDetails() {
-        claimLoading = true
-        // Render the device snapshot first so the details surface opens immediately.
-        val localRows = withContext(Dispatchers.IO) {
-            runCatching { NativeIndexDatabase(context).loadLuckyBagClaimsForRoom(roomId) }.getOrDefault(emptyList())
-        }
-        val localBagId = localRows.firstOrNull()?.optString("bagId").orEmpty()
-        val matchingLocal = localRows.filter { it.optString("bagId") == localBagId }
-        if (matchingLocal.isNotEmpty()) {
-            val first = matchingLocal.first()
-            claimBagData = JSONObject()
-                .put("bagId", localBagId)
-                .put("amount", first.optLong("bagAmount"))
-                .put("recipients", first.optInt("recipients"))
-                .put("claimedCount", first.optInt("claimedCount"))
-                .put("claimedTotal", first.optLong("claimedTotal"))
-            claimRows = matchingLocal
-            claimLoading = false
-        }
-
-        // Redis-first Socket.IO room snapshot below supplies current bag details
-        // and claims; this loader never performs a second HTTP read.
+        // Do not persist Lucky Bag claims on-device. Redis Socket.IO snapshot is authoritative.
+        claimRows = emptyList()
         claimLoading = false
     }
 
@@ -149,10 +130,7 @@ fun LuckyBag(senderId: String, senderName: String, senderImage: String, roomId: 
             }
             claimBagData = JSONObject(snapshot.toString())
             claimRows = rows
-            scope.launch(Dispatchers.IO) {
-                val db = NativeIndexDatabase(context)
-                rows.forEach { row -> db.saveLuckyBagClaim(bagId, roomId, row.optString("userId"), row) }
-            }
+
         }
         val connectListener = io.socket.emitter.Emitter.Listener {
             socket.emit("lucky_bag_snapshot_request", JSONObject().put("roomId", roomId))
