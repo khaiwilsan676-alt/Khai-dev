@@ -556,7 +556,9 @@ private fun WalletNativePage(onBack: () -> Unit, initialTab: Int, onChat: (Strin
             val nextDiamonds = payload.optLong("diamonds", cachedDiamonds).coerceAtLeast(0L)
             val updatedAt = payload.optLong("updatedAt", 0L).coerceAtLeast(0L)
             val currentVersion = walletCachePrefs.getLong("wallet_version_$walletUserId", 0L)
-            if (updatedAt > 0L && updatedAt < currentVersion) return@Listener
+            // The same balance may arrive once as the universal envelope and once
+            // as the legacy event during migration. Ignore equal/older snapshots.
+            if (updatedAt > 0L && updatedAt <= currentVersion) return@Listener
             val pendingCoins = NativeWalletPending.delta(context, walletUserId)
             walletCachePrefs.edit()
                 .putLong("balance_$walletUserId", balance)
@@ -576,6 +578,17 @@ private fun WalletNativePage(onBack: () -> Unit, initialTab: Int, onChat: (Strin
                     ))
                 }
             }
+        }
+        // Universal wallet updates use the same authenticated private wallet room.
+        // Keep the legacy listener during rollout; timestamp guarding above deduplicates
+        // the mirrored delivery so wallet balances are applied only once.
+        val universalWalletListener = Emitter.Listener { args ->
+            val envelope = args.firstOrNull() as? JSONObject ?: return@Listener
+            if (envelope.optInt("schemaVersion", 0) != 1) return@Listener
+            if (envelope.optString("category") != "wallet") return@Listener
+            if (envelope.optString("action") != "wallet_balance_updated") return@Listener
+            val payload = envelope.optJSONObject("payload") ?: return@Listener
+            walletListener.call(payload)
         }
         val connectListener = Emitter.Listener {
             scope.launch {
@@ -600,12 +613,14 @@ private fun WalletNativePage(onBack: () -> Unit, initialTab: Int, onChat: (Strin
             }.getOrNull() ?: return@launch
             liveSocket = active
             active.on(Socket.EVENT_CONNECT, connectListener)
+            active.on("zyora_universal_event", universalWalletListener)
             active.on("wallet_balance_updated", walletListener)
             active.connect()
         }
         onDispose {
             connectionJob.cancel()
             liveSocket?.off(Socket.EVENT_CONNECT, connectListener)
+            liveSocket?.off("zyora_universal_event", universalWalletListener)
             liveSocket?.off("wallet_balance_updated", walletListener)
             liveSocket?.disconnect()
             liveSocket?.close()
