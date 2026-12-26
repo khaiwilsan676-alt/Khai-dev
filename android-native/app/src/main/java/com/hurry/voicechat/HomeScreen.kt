@@ -450,6 +450,29 @@ fun HomeScreen(
                         }
                     }
                     NativeRoomMemoryCache.liveRoomCounts = counts
+                    val metadataById = buildMap<String, JSONObject> {
+                        for (index in 0 until rows.length()) {
+                            val item = rows.optJSONObject(index) ?: continue
+                            val id = item.optString("roomId").trim()
+                            if (id.isNotBlank()) put(id, item)
+                        }
+                    }
+                    NativeRoomMemoryCache.rooms = NativeRoomMemoryCache.rooms?.map { room ->
+                        val item = metadataById[room.id] ?: metadataById[room.accountId] ?: return@map room
+                        val rawImage = item.optString("roomImage", item.optString("dp", "")).trim()
+                        val image = when {
+                            rawImage.startsWith("data:image/", true) ->
+                                SocketIOConfig.BASE_URL + "/api/rooms/image?roomId=" + java.net.URLEncoder.encode(room.id, "UTF-8")
+                            rawImage.startsWith("/") -> SocketIOConfig.BASE_URL + rawImage
+                            rawImage.isNotBlank() && rawImage != "null" && rawImage != "undefined" -> rawImage
+                            else -> room.image
+                        }
+                        room.copy(
+                            name = item.optString("roomName").takeIf { it.isNotBlank() && it != "null" } ?: room.name,
+                            image = image,
+                            country = item.optString("country").takeIf { it.isNotBlank() && it != "null" } ?: room.country
+                        )
+                    }
                     roomPresenceRevision++
                 }
                 fun parseCatalogueRoom(item: JSONObject): HurryRoom? {
