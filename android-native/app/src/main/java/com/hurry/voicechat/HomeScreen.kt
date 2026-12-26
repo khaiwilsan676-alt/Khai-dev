@@ -688,6 +688,7 @@ fun HomeScreen(
                         leaderboards.optJSONObject(index)?.let(::applyLeaderboardSnapshot)
                     }
                 }
+                var universalHomeBootstrapReceived = false
                 // All migrated realtime categories arrive through one versioned event.
                 val universalEventListener = Emitter.Listener { args ->
                     val envelope = args.firstOrNull() as? JSONObject ?: return@Listener
@@ -695,6 +696,7 @@ fun HomeScreen(
                     when (envelope.optString("action")) {
                         "home_bootstrap_snapshot" -> {
                             val snapshot = envelope.optJSONObject("payload") ?: return@Listener
+                            universalHomeBootstrapReceived = true
                             applyHomeBootstrap(snapshot)
                         }
                     }
@@ -728,10 +730,13 @@ fun HomeScreen(
                         val token = SocketIOConfig.getFirebaseIdToken() ?: return@launch
                         // Store inventory is a live subscription, not a homepage data fetch.
                         socket.emit("store_inventory_subscribe", JSONObject().put("userId", checkInUserId).put("token", token))
-                        // One request returns the complete initial Home payload.
+                        // The ACK is a compatibility fallback if the universal push is missed.
+                        universalHomeBootstrapReceived = false
                         socket.emit("home_bootstrap_snapshot_request", JSONObject().put("token", token), Ack { ackArgs ->
                             val payload = ackArgs.firstOrNull() as? JSONObject ?: return@Ack
-                            if (!payload.optBoolean("ok")) return@Ack
+                            if (payload.optBoolean("ok") && !universalHomeBootstrapReceived) {
+                                applyHomeBootstrap(payload)
+                            }
                         })
                     }
                 }
