@@ -561,10 +561,10 @@ fun Level(onBack: () -> Unit = {}) {
                     .putLong("levelExp", authoritativeExp).apply()
             }
         }
-        socket.on("level_exp_updated", levelListener)
+        socket.on("level_event", levelListener)
         socket.connect()
         onDispose {
-            socket.off("level_exp_updated", levelListener)
+            socket.off("level_event", levelListener)
             socket.disconnect()
             socket.close()
         }
