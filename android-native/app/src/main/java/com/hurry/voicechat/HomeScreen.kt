@@ -481,10 +481,19 @@ fun HomeScreen(
                     }.distinctBy { it.id }
                     val cachedRooms = NativeRoomMemoryCache.rooms
                     val previous = cachedRooms.orEmpty()
-                    val changed = cachedRooms == null || parsed != previous
+                    // Empty/partial snapshots must never blank already-rendered cards.
+                    // Deletions arrive as explicit catalogue-delete events.
+                    if (parsed.isEmpty() && previous.isNotEmpty()) return
+                    val previousById = previous.associateBy { it.id }
+                    val stableParsed = parsed.map { incoming ->
+                        val old = previousById[incoming.id]
+                        if (incoming.image.isBlank() && !old?.image.isNullOrBlank()) incoming.copy(image = old!!.image)
+                        else incoming
+                    }
+                    val changed = cachedRooms == null || stableParsed != previous
                     // A successful refresh is reconciliation, not a reason to rebuild
                     // an unchanged catalogue or flash/rebind every visible room card.
-                    if (changed) NativeRoomMemoryCache.rooms = parsed
+                    if (changed) NativeRoomMemoryCache.rooms = stableParsed
                     NativeRoomMemoryCache.lastRefreshAt = System.currentTimeMillis()
                     roomSyncPrefs.edit().putLong("last_sync_at", NativeRoomMemoryCache.lastRefreshAt).apply()
                     if (changed) {
@@ -496,7 +505,7 @@ fun HomeScreen(
                                     database.insertAll(parsed.map {
                                         RoomEntity(it.id, it.name, it.country, it.image, it.accountId, System.currentTimeMillis(), it.locked)
                                     })
-                                    database.deleteMissing(parsed.map { it.id })
+                                    database.deleteMissing(stableParsed.map { it.id })
                                 }
                             }
                         }
