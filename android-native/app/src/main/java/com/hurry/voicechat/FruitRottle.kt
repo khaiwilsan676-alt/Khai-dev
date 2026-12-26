@@ -3284,7 +3284,7 @@ fun FruitRottle(onClose: () -> Unit = {}) {
         if (currentRound > 0 && fruitGameSocket?.connected() == true) {
             fruitGameSocket?.emit("game_round_result_update", JSONObject()
                 .put("game", "fruitparty").put("round", currentRound))
-            fruitGameSocket?.emit("fruitrottle_round_request", JSONObject().put("round", currentRound))
+            // Round bets snapshot is already requested once by the round-transition loop.
             fruitGameSocket?.emit("fruitparty_top_winners_request", JSONObject().put("round", currentRound - 1))
             fruitGameSocket?.emit("fruitparty_top_winners_request", JSONObject().put("round", currentRound))
         }
