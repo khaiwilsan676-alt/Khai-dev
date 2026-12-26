@@ -93,6 +93,16 @@ private val CHARM_BG = R.drawable.charm_bg
 private val ROOM_BG = R.drawable.room_bg
 private val CARD_FRAME = R.drawable.home_card_frame
 
+// Ignore generic fallback URLs from partial room snapshots; they are not a
+// replacement for a room's already-confirmed custom image.
+private fun isPlaceholderRoomImage(value: String): Boolean {
+    val image = value.trim().substringBefore("?").lowercase()
+    return image.isBlank() || image == "null" || image == "undefined" ||
+        image == "/default-avatar.png" || image == "default-avatar.png" ||
+        image.endsWith("/default-avatar.png") ||
+        image.endsWith("/file_00000000d0408211a5b096ee1cc2d12a.png")
+}
+
 // MePage wala exact gradient
 private val MePageTopGradient = androidx.compose.ui.graphics.Brush.verticalGradient(
     0.0f  to Color(0xFF2563EB),
@@ -466,12 +476,11 @@ fun HomeScreen(
                     NativeRoomMemoryCache.rooms = NativeRoomMemoryCache.rooms?.map { room ->
                         val item = metadataById[room.id] ?: metadataById[room.accountId] ?: return@map room
                         val rawImage = item.optString("roomImage", item.optString("dp", "")).trim()
-                        val image = when {
+                        val image = if (isPlaceholderRoomImage(rawImage)) room.image else when {
                             rawImage.startsWith("data:image/", true) ->
                                 SocketIOConfig.BASE_URL + "/api/rooms/image?roomId=" + java.net.URLEncoder.encode(room.id, "UTF-8")
                             rawImage.startsWith("/") -> SocketIOConfig.BASE_URL + rawImage
-                            rawImage.isNotBlank() && rawImage != "null" && rawImage != "undefined" -> rawImage
-                            else -> room.image
+                            else -> rawImage
                         }
                         room.copy(
                             name = item.optString("roomName").takeIf { it.isNotBlank() && it != "null" } ?: room.name,
@@ -487,7 +496,7 @@ fun HomeScreen(
                         .firstOrNull { it.isNotBlank() && it != "null" } ?: return null
                     val rawImage = sequenceOf("dp", "image", "roomDp", "Room dp")
                         .map { item.optString(it).trim() }
-                        .firstOrNull { it.isNotBlank() && it != "null" && it != "undefined" }.orEmpty()
+                        .firstOrNull { !isPlaceholderRoomImage(it) }.orEmpty()
                     val image = if (rawImage.startsWith("data:image/", true)) {
                         SocketIOConfig.BASE_URL + "/api/rooms/image?roomId=" + java.net.URLEncoder.encode(id, "UTF-8")
                     } else if (rawImage.startsWith("/")) SocketIOConfig.BASE_URL + rawImage else rawImage
@@ -519,8 +528,9 @@ fun HomeScreen(
                     val previousById = previous.associateBy { it.id }
                     val stableParsed = parsed.map { incoming ->
                         val old = previousById[incoming.id]
-                        if (incoming.image.isBlank() && !old?.image.isNullOrBlank()) incoming.copy(image = old!!.image)
-                        else incoming
+                        if (isPlaceholderRoomImage(incoming.image) && !old?.image.isNullOrBlank()) {
+                            incoming.copy(image = old!!.image)
+                        } else incoming
                     }
                     val changed = cachedRooms == null || stableParsed != previous
                     // A successful refresh is reconciliation, not a reason to rebuild
@@ -1664,28 +1674,16 @@ private fun KeptRoomFloatingButton(
     }
 }
 
-// Match LeaderboardRealAvatar exactly: use Coil's shared ImageLoader/cache and
-// keep the standard Zyora fallback visible during loading or when an image fails.
+// Use Zyora's shared cache-aware, reactive fallback image pipeline. The old
+// custom painter had no loading placeholder and its last-good URL was scoped to
+// this composable, so switching tabs disposed it and exposed a blank avatar.
 @Composable
 private fun HomeLeaderboardAvatar(
     model: String,
     modifier: Modifier
 ) {
-    // Keep the last known-good avatar painted while Coil loads a refreshed URL.
-    // Showing DefaultUserAvatarIcon for Loading/Empty made real Top-3 users flash
-    // to the default DP on every Home recomposition or cache miss.
-    var lastGoodModel by remember { mutableStateOf(model) }
-    val requestedPainter = coil3.compose.rememberAsyncImagePainter(model = model)
-    val requestedState by requestedPainter.state.collectAsState()
-    LaunchedEffect(model, requestedState) {
-        if (requestedState is coil3.compose.AsyncImagePainter.State.Success) lastGoodModel = model
-    }
-    val displayModel = if (requestedState is coil3.compose.AsyncImagePainter.State.Error && lastGoodModel != model) {
-        lastGoodModel
-    } else model
-    val displayPainter = coil3.compose.rememberAsyncImagePainter(model = displayModel)
-    Image(
-        painter = displayPainter,
+    FallbackAsyncImage(
+        model = model,
         contentDescription = "Daily top avatar",
         modifier = modifier,
         contentScale = ContentScale.Crop
