@@ -58,6 +58,20 @@ object SocketIOConfig {
     @Volatile private var authenticatedRequestSocket: Socket? = null
     @Volatile private var authenticatedRequestToken: String = ""
 
+    // A persistent authenticated socket must never survive logout/account switch.
+    private val authenticatedSocketAuthListener = FirebaseAuth.AuthStateListener { auth ->
+        if (auth.currentUser == null) {
+            val stale = authenticatedRequestSocket
+            authenticatedRequestSocket = null
+            authenticatedRequestToken = ""
+            runCatching { stale?.disconnect(); stale?.close() }
+        }
+    }
+
+    init {
+        FirebaseAuth.getInstance().addAuthStateListener(authenticatedSocketAuthListener)
+    }
+
     private suspend fun sharedAuthenticatedRequestSocket(token: String): Socket =
         authenticatedRequestSocketMutex.withLock {
             var active = authenticatedRequestSocket
