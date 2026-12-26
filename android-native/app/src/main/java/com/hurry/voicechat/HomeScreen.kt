@@ -208,14 +208,14 @@ private object NativeLeaderboardAvatarCache {
                 val raw = prefs.getString(category, null) ?: return@forEach
                 val saved = JSONArray(raw)
                 val values = (0 until saved.length()).map { saved.optString(it).trim() }
-                if (values.size == 3 && values.all { it.isNotBlank() }) avatars[category] = values
+                if (values.size == 3 && values.any { it.isNotBlank() }) avatars[category] = values
             }
             if (lastRefreshAt <= 0L) lastRefreshAt = prefs.getLong("last_refresh_at", 0L)
         }
     }
 
     fun save(context: Context, category: String, values: List<String>) {
-        if (values.size != 3 || values.any { it.isBlank() }) return
+        if (values.size != 3 || values.all { it.isBlank() }) return
         runCatching {
             context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .edit()
