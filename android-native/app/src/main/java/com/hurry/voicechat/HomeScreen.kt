@@ -751,6 +751,9 @@ fun HomeScreen(
                         .putLong("sync_at:$checkInUserId", System.currentTimeMillis()).apply()
                 }
                 val connectListener = Emitter.Listener {
+                    // Fetch the three daily Top-3 snapshots immediately on socket
+                    // connect; do not wait for a later leaderboard update/bootstrap.
+                    requestHomeLeaderboardSnapshots()
                     roomScope.launch {
                         val token = SocketIOConfig.getFirebaseIdToken() ?: return@launch
                         // Store inventory is a live subscription, not a homepage data fetch.
@@ -1630,18 +1633,25 @@ private fun HomeLeaderboardAvatar(
     model: String,
     modifier: Modifier
 ) {
-    val painter = coil3.compose.rememberAsyncImagePainter(model = model)
-    val state by painter.state.collectAsState()
-    if (state is coil3.compose.AsyncImagePainter.State.Success) {
-        Image(
-            painter = painter,
-            contentDescription = "Daily top avatar",
-            modifier = modifier,
-            contentScale = ContentScale.Crop
-        )
-    } else {
-        DefaultUserAvatarIcon(modifier = modifier)
+    // Keep the last known-good avatar painted while Coil loads a refreshed URL.
+    // Showing DefaultUserAvatarIcon for Loading/Empty made real Top-3 users flash
+    // to the default DP on every Home recomposition or cache miss.
+    var lastGoodModel by remember { mutableStateOf(model) }
+    val requestedPainter = coil3.compose.rememberAsyncImagePainter(model = model)
+    val requestedState by requestedPainter.state.collectAsState()
+    LaunchedEffect(model, requestedState) {
+        if (requestedState is coil3.compose.AsyncImagePainter.State.Success) lastGoodModel = model
     }
+    val displayModel = if (requestedState is coil3.compose.AsyncImagePainter.State.Error && lastGoodModel != model) {
+        lastGoodModel
+    } else model
+    val displayPainter = coil3.compose.rememberAsyncImagePainter(model = displayModel)
+    Image(
+        painter = displayPainter,
+        contentDescription = "Daily top avatar",
+        modifier = modifier,
+        contentScale = ContentScale.Crop
+    )
 }
 
 @Composable
