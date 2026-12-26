@@ -2184,7 +2184,7 @@ fun RoomPage(
             val joinPayload = JSONObject().put("roomId",roomId).put("userId",currentUser.uid.ifBlank{currentUser.id.ifBlank{accountId}}).put("accountId",accountId).put("roomOwnerId",roomOwner.uid.ifBlank{roomOwner.id.ifBlank{roomOwner.accountId.ifBlank{roomId}}}).put("name",latestRoomDisplayName).put("dp",latestRoomDisplayImage).put("roomName",latestRoomName).put("roomImage",latestRoomImage).put("level", maxOf(canonicalOwnLevel.get(), roomAuthPrefs.getInt("level", 0))).put("suppressEntry", joinMessageSent)
             roomSocket.emit("room_join",joinPayload)
             subscribeRoomWallet()
-            roomSocket.emit("lucky_bag_snapshot_request", JSONObject().put("roomId", roomId))
+            
             // Optimistically show the joining account immediately; the authoritative
             // room_presence snapshot replaces this seed as soon as the server replies.
             if (accountId.isNotBlank() && accountId != "guest") {
@@ -2229,7 +2229,7 @@ fun RoomPage(
                     }
                 }
             }
-            roomSocket.emit("room_snapshot_request",JSONObject().put("roomId",roomId))
+            roomSocket.emit("room_snapshot_request",JSONObject().put("roomId",roomId).put("includeLuckyBag",true))
         }
         roomSocket.on("room_snapshot", roomSnapshotListener)
         roomSocket.on("room_presence",presenceListener)
@@ -2272,7 +2272,7 @@ fun RoomPage(
             // The retained socket is already a room member. Only refresh snapshots;
             // do not emit room_join or generate another "Enter the Room" event.
             subscribeRoomWallet()
-            roomSocket.emit("lucky_bag_snapshot_request", JSONObject().put("roomId", roomId))
+            
             roomSocket.emit("room_snapshot_request", JSONObject().put("roomId", roomId))
             if (latestShowChat) roomSocket.emit("room_chat_view", JSONObject().put("roomId", roomId).put("userId", accountId).put("active", true))
         } else {
