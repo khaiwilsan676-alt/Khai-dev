@@ -46,7 +46,11 @@ object SocketIOConfig {
                     else if (!result.optBoolean("success")) continuation.resumeWithException(IllegalStateException(result.optString("error", "Game wallet request failed")))
                     else continuation.resume(result)
                 }
-                active.emit(event, payload, ack)
+                val envelope = JSONObject()
+                    .put("category", "games")
+                    .put("action", event)
+                    .put("payload", JSONObject(payload.toString()))
+                active.emit("zyora_event", envelope, ack)
             }
         }
     }
