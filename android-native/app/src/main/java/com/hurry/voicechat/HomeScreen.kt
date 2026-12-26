@@ -197,7 +197,14 @@ internal fun requestHomeRoomRefresh() {
                     item.optBoolean("isLocked", false), item.optString("accountId", id).ifBlank { id }))
             }
         }.distinctBy { it.id }
-        NativeRoomMemoryCache.rooms = parsed
+        val previousById = NativeRoomMemoryCache.rooms.orEmpty().associateBy { it.id }
+        val stableParsed = parsed.map { incoming ->
+            val previous = previousById[incoming.id]
+            if (isPlaceholderRoomImage(incoming.image) && !previous?.image.isNullOrBlank()) {
+                incoming.copy(image = previous!!.image)
+            } else incoming
+        }
+        NativeRoomMemoryCache.rooms = stableParsed
     })
 }
 
@@ -560,7 +567,11 @@ fun HomeScreen(
                 val catalogueUpsertListener = Emitter.Listener { args ->
                     val payload = args.firstOrNull() as? JSONObject ?: return@Listener
                     val item = payload.optJSONObject("room") ?: return@Listener
-                    val room = parseCatalogueRoom(item) ?: return@Listener
+                    val incomingRoom = parseCatalogueRoom(item) ?: return@Listener
+                    val previousRoom = NativeRoomMemoryCache.rooms.orEmpty().firstOrNull { it.id == incomingRoom.id }
+                    val room = if (isPlaceholderRoomImage(incomingRoom.image) && !previousRoom?.image.isNullOrBlank()) {
+                        incomingRoom.copy(image = previousRoom!!.image)
+                    } else incomingRoom
                     val updated = (listOf(room) + NativeRoomMemoryCache.rooms.orEmpty().filterNot { it.id == room.id })
                     NativeRoomMemoryCache.rooms = updated
                     NativeRoomMemoryCache.lastRefreshAt = System.currentTimeMillis()
