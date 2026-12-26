@@ -996,6 +996,11 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
         }
         val dailyResetListener = Emitter.Listener {
             mainHandler.post {
+                // A confirmed daily reset is the one event that clears the saved
+                // Home Top-3 avatars. Empty snapshots and normal reconnects do not.
+                listOf("honour", "charm", "room").forEach { category ->
+                    NativeLeaderboardAvatarCache.reset(context, category)
+                }
                 listOf("honour", "charm", "room").forEach { requestTabSnapshot(it, "daily") }
                 if (latestLeaderboardPeriod.value != "daily") requestCurrentPeriod()
             }
