@@ -676,6 +676,32 @@ fun HomeScreen(
                         })
                     }
                 }
+                fun applyHomeBootstrap(payload: JSONObject) {
+                    payload.optJSONObject("account")?.let(::applyHomeAccountSnapshot)
+                    val bannerRows = payload.optJSONArray("banners") ?: JSONArray()
+                    remoteBanners = buildList {
+                        for (index in 0 until bannerRows.length()) {
+                            val item = bannerRows.optJSONObject(index) ?: continue
+                            val image = item.optString("imageUrl").trim()
+                            if (image.startsWith("https://")) add(HomeBanner(image, item.optString("link").trim()))
+                        }
+                    }
+                    applyRoomCatalogueSnapshot(payload.optJSONArray("rooms") ?: JSONArray())
+                    val presenceRows = payload.optJSONArray("presence") ?: JSONArray()
+                    val liveCounts = buildMap<String, Int> {
+                        for (index in 0 until presenceRows.length()) {
+                            val item = presenceRows.optJSONObject(index) ?: continue
+                            val id = item.optString("roomId").trim()
+                            val count = item.optInt("activeUserCount", 0).coerceAtLeast(0)
+                            if (id.isNotBlank() && count > 0) put(id, count)
+                        }
+                    }
+                    NativeRoomMemoryCache.liveRoomCounts = liveCounts
+                    val leaderboards = payload.optJSONArray("leaderboards") ?: JSONArray()
+                    for (index in 0 until leaderboards.length()) {
+                        leaderboards.optJSONObject(index)?.let(::applyLeaderboardSnapshot)
+                    }
+                }
                 val storeInventoryListener = Emitter.Listener { args ->
                     val payload = args.firstOrNull() as? JSONObject ?: return@Listener
                     val eventUserId = payload.optString("userId")
@@ -701,28 +727,16 @@ fun HomeScreen(
                         .putLong("sync_at:$checkInUserId", System.currentTimeMillis()).apply()
                 }
                 val connectListener = Emitter.Listener {
-                    requestHomeAccountSnapshot()
-                    socket.emit("home_banners_snapshot_request", JSONObject(), Ack { ackArgs ->
-                        val payload = ackArgs.firstOrNull() as? JSONObject ?: return@Ack
-                        if (payload.optBoolean("ok")) {
-                            val rows = payload.optJSONArray("banners") ?: JSONArray()
-                            remoteBanners = buildList {
-                                for (index in 0 until rows.length()) {
-                                    val item = rows.optJSONObject(index) ?: continue
-                                    val image = item.optString("imageUrl").trim()
-                                    if (image.startsWith("https://")) add(HomeBanner(image, item.optString("link").trim()))
-                                }
-                            }
-                        }
-                    })
-                    requestHomeLeaderboardSnapshots()
-                    socket.emit("global_room_presence_request")
-                    socket.emit("room_catalogue_snapshot_request", JSONObject(), Ack { ackArgs ->
-                        val payload = ackArgs.firstOrNull() as? JSONObject ?: return@Ack
-                        if (payload.optBoolean("ok")) {
-                            applyRoomCatalogueSnapshot(payload.optJSONArray("rooms") ?: JSONArray())
-                        }
-                    })
+                    roomScope.launch {
+                        val token = SocketIOConfig.getFirebaseIdToken() ?: return@launch
+                        // Store inventory is a live subscription, not a homepage data fetch.
+                        socket.emit("store_inventory_subscribe", JSONObject().put("userId", checkInUserId).put("token", token))
+                        // One request returns the complete initial Home payload.
+                        socket.emit("home_bootstrap_snapshot_request", JSONObject().put("token", token), Ack { ackArgs ->
+                            val payload = ackArgs.firstOrNull() as? JSONObject ?: return@Ack
+                            if (payload.optBoolean("ok")) applyHomeBootstrap(payload)
+                        })
+                    }
                 }
                 socket.on("home_banners_updated", homeBannersListener)
                 socket.on("home_account_snapshot", homeAccountListener)
