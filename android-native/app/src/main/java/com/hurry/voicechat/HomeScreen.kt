@@ -388,6 +388,12 @@ fun HomeScreen(
 ) {
     val mine = mineSelected
     val context = LocalContext.current
+    // Restore the last confirmed Top-3 images before the first Home frame is drawn.
+    // This prevents empty/default avatar flashes while Compose is entering Home.
+    val leaderboardAvatarCacheHydrated = remember(context) {
+        NativeLeaderboardAvatarCache.hydrate(context)
+        true
+    }
     val dao = remember {
         runCatching { HurryDatabase.get(context).roomDao() }.getOrNull()
     }
@@ -729,8 +735,25 @@ fun HomeScreen(
                 val universalEventListener = Emitter.Listener { args ->
                     val envelope = args.firstOrNull() as? JSONObject ?: return@Listener
                     if (envelope.optInt("schemaVersion", 0) != 1) return@Listener
-                    when (envelope.optString("action")) {
-                        "home_bootstrap_snapshot" -> {
+                    when {
+                        envelope.optString("category") == "leaderboard" &&
+                            envelope.optString("action") == "leaderboard_updated" -> {
+                            val payload = envelope.optJSONObject("payload") ?: return@Listener
+                            // If the universal event already carries a leaderboard snapshot,
+                            // apply it directly. Otherwise request only the affected daily tab(s)
+                            // over the existing Socket.IO channel, once for this event.
+                            val snapshot = payload.optJSONObject("snapshot") ?: payload
+                            if (snapshot.has("leaderboard")) {
+                                applyLeaderboardSnapshot(snapshot)
+                            } else {
+                                val tab = snapshot.optString("tab").lowercase()
+                                requestHomeLeaderboardSnapshots(
+                                    if (tab in listOf("honour", "charm", "room")) listOf(tab)
+                                    else listOf("honour", "charm", "room")
+                                )
+                            }
+                        }
+                        envelope.optString("action") == "home_bootstrap_snapshot" -> {
                             val snapshot = envelope.optJSONObject("payload") ?: return@Listener
                             universalHomeBootstrapReceived = true
                             applyHomeBootstrap(snapshot)
@@ -890,9 +913,8 @@ fun HomeScreen(
     }
     // Homepage leaderboard avatars are hydrated from disk immediately.
     // Live updates and first/reconnect snapshots arrive only through Socket.IO.
-    LaunchedEffect(selectedTab) {
-        if (selectedTab != HurryTab.HOME) return@LaunchedEffect
-        NativeLeaderboardAvatarCache.hydrate(context)
+    LaunchedEffect(selectedTab, leaderboardAvatarCacheHydrated) {
+        if (selectedTab != HurryTab.HOME || !leaderboardAvatarCacheHydrated) return@LaunchedEffect
         val categories = listOf("honour", "charm", "room")
         if (categories.all { category ->
                 NativeLeaderboardAvatarCache.avatars[category]?.size == 3 &&
