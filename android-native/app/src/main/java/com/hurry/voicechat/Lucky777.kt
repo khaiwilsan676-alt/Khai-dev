@@ -2763,7 +2763,12 @@ fun Lucky777(
             balance = cachedSnapshot.first
             history = cachedSnapshot.second
         }
-        loadingProgress = 1f
+        // Preserve the original in-game loading screen and its progress animation.
+        for (step in 1..50) {
+            loadingProgress = step / 50f
+            delay(24)
+        }
+        delay(120)
         loading = false
     }
 
