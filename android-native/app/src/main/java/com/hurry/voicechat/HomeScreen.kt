@@ -418,6 +418,7 @@ fun HomeScreen(
     var claimedToday by remember(checkInUserId) { mutableStateOf(checkInPrefs.getString("date:$checkInUserId", "") == checkInToday) }
     val checkInScope = rememberCoroutineScope()
     var checkInSubmitting by remember { mutableStateOf(false) }
+    var roomPresenceRevision by remember { mutableIntStateOf(0) }
     // Live active-room counts are Room presence data. Receive them on the
     // existing Room Socket.IO event channel; do not keep an HTTP/SSE stream open.
     DisposableEffect(mine, checkInUserId) {
@@ -448,15 +449,8 @@ fun HomeScreen(
                             put(id, item.optInt("activeUserCount", 0).coerceAtLeast(0))
                         }
                     }
-                    if (counts.isNotEmpty()) {
-                        NativeRoomMemoryCache.liveRoomCounts =
-                            NativeRoomMemoryCache.liveRoomCounts + counts
-                    }
-                }
-                // Legacy listener remains for older servers during rollout.
-                val presenceListener = Emitter.Listener { args ->
-                    val payload = args.firstOrNull() as? JSONObject ?: return@Listener
-                    applyRoomPresenceSnapshot(payload)
+                    NativeRoomMemoryCache.liveRoomCounts = counts
+                    roomPresenceRevision++
                 }
                 fun parseCatalogueRoom(item: JSONObject): HurryRoom? {
                     val id = sequenceOf("roomId", "accountId", "id", "_id")
@@ -701,6 +695,7 @@ fun HomeScreen(
                         }
                     }
                     NativeRoomMemoryCache.liveRoomCounts = liveCounts
+                    roomPresenceRevision++
                     val leaderboards = payload.optJSONArray("leaderboards") ?: JSONArray()
                     for (index in 0 until leaderboards.length()) {
                         leaderboards.optJSONObject(index)?.let(::applyLeaderboardSnapshot)
@@ -777,7 +772,6 @@ fun HomeScreen(
                 socket.on("daily_checkin_updated", dailyCheckinUpdatedListener)
                 socket.on("leaderboard_snapshot_updated", leaderboardSnapshotListener)
                 socket.on("leaderboard_updated", leaderboardUpdatedListener)
-                socket.on("global_room_presence", presenceListener)
                 socket.on("room_catalogue_upsert", catalogueUpsertListener)
                 socket.on("room_catalogue_delete", catalogueDeleteListener)
                 socket.on(Socket.EVENT_CONNECT, connectListener)
@@ -792,7 +786,6 @@ fun HomeScreen(
                     socket.off("daily_checkin_updated", dailyCheckinUpdatedListener)
                     socket.off("leaderboard_snapshot_updated", leaderboardSnapshotListener)
                     socket.off("leaderboard_updated", leaderboardUpdatedListener)
-                    socket.off("global_room_presence", presenceListener)
                     socket.off("room_catalogue_upsert", catalogueUpsertListener)
                     socket.off("room_catalogue_delete", catalogueDeleteListener)
                     socket.off(Socket.EVENT_CONNECT, connectListener)
@@ -898,7 +891,7 @@ fun HomeScreen(
     // Render only six room cards initially; append another six near the list end.
     var visibleRoomCount by remember(selectedCountry) { mutableIntStateOf(6) }
     var loadingMoreRooms by remember { mutableStateOf(false) }
-    LaunchedEffect(rooms, selectedCountry, NativeRoomMemoryCache.liveRoomCounts) {
+    LaunchedEffect(rooms, selectedCountry, roomPresenceRevision) {
         filteredRoomsPrepared = false
         val sourceRooms = rooms.orEmpty()
         val country = selectedCountry

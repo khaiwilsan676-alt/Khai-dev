@@ -462,19 +462,22 @@ fun RoomSettingPage(
         }
     }
 
+    var roomDpToCrop by remember { mutableStateOf<String?>(null) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri != null) scope.launch {
-            runCatching { cropImageToDataUrl(context, uri) }
-                .onSuccess { dataUrl ->
-                    if (pendingPicker == "photo") {
-                        performSave(state.copy(roomDp = dataUrl))
-                    } else {
-                        pendingCustomThemeImage = dataUrl
-                    }
-                }
-                .onFailure { saveError = it.message ?: "Could not load image" }
+        if (uri != null) {
+            if (pendingPicker == "photo") roomDpToCrop = uri.toString()
+            else scope.launch {
+                runCatching { cropImageToDataUrl(context, uri) }
+                    .onSuccess { dataUrl -> pendingCustomThemeImage = dataUrl }
+                    .onFailure { saveError = it.message ?: "Could not load image" }
+            }
         }
     }
+    if (roomDpToCrop != null) RoomAvatarCropDialog(
+        uriToCrop = roomDpToCrop,
+        onCancel = { roomDpToCrop = null },
+        onSave = { dataUrl -> roomDpToCrop = null; performSave(state.copy(roomDp = dataUrl)) }
+    )
 
     val settingsCachePrefs = remember(roomOwnerId) {
         context.getSharedPreferences("room_settings_inventory_cache", Context.MODE_PRIVATE)

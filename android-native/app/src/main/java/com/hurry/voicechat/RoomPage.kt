@@ -2151,6 +2151,13 @@ fun RoomPage(
                 }
             }
         }
+        val universalRoomSettingsListener = Emitter.Listener { args ->
+            val envelope = args.firstOrNull() as? JSONObject ?: return@Listener
+            if (envelope.optInt("schemaVersion", 0) != 1 ||
+                envelope.optString("action") != "room_settings_updated") return@Listener
+            val payload = envelope.optJSONObject("payload") ?: return@Listener
+            settingsListener.call(payload)
+        }
         var joinMessageSent = false
         // Room pages can reuse an already-connected room socket. In that path the
         // server does not emit a new room_vehicle_entry event, so resolve the current
@@ -2278,7 +2285,7 @@ fun RoomPage(
                 mainHandler.postDelayed({ showPublicMessageClosedToast = false }, 1800)
             }
         }
-        roomSocket.on("room_settings_updated",settingsListener)
+        roomSocket.on("zyora_universal_event", universalRoomSettingsListener)
         roomSocket.on("room_public_message_blocked", roomPublicMessageBlockedListener)
         roomSocket.on("room_join_blocked", roomJoinBlockedListener)
         roomSocket.on("room_locked", roomLockedListener)
@@ -2341,7 +2348,7 @@ fun RoomPage(
             roomSocket.off("coin_transfer_failed", coinTransferFailedListener)
             roomSocket.off("room_voice_speaker",voiceSpeakerListener)
             mainHandler.post { activeVoiceSpeakerIds.clear() }
-            roomSocket.off("room_settings_updated",settingsListener)
+            roomSocket.off("zyora_universal_event", universalRoomSettingsListener)
             roomSocket.off("room_public_message_blocked", roomPublicMessageBlockedListener)
             roomSocket.off("room_join_blocked", roomJoinBlockedListener)
             roomSocket.off("room_locked", roomLockedListener)
