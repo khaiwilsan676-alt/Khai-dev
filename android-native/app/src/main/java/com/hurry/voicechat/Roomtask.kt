@@ -589,16 +589,42 @@ fun Roomtask(roomId: String, onBack: () -> Unit = {}) {
                                                     val optimisticStatus = NativeRoomTaskStatus(true, true, 1f)
                                                     taskStatuses = taskStatuses + (taskId to optimisticStatus)
                                                     persistNativeRoomTaskStatus(taskStatusPrefs, taskCacheKey, taskId, optimisticStatus)
+                                                    // Optimistically reflect the reward in the local wallet immediately.
+                                                    // MongoDB remains authoritative; the socket acknowledgement reconciles this value.
+                                                    val authPrefs = context.getSharedPreferences("hurry_auth", android.content.Context.MODE_PRIVATE)
+                                                    val walletUserId = authPrefs.getString("uid", null)?.takeIf { it.isNotBlank() }
+                                                        ?: authPrefs.getString("accountId", "").orEmpty()
+                                                    val walletPrefs = context.getSharedPreferences("zyora_wallet_cache", android.content.Context.MODE_PRIVATE)
+                                                    val rewardCoins = task.reward.replace(",", "").toLongOrNull() ?: 0L
+                                                    val previousCachedBalance = walletPrefs.getLong("balance_$walletUserId", -1L)
+                                                    val optimisticCachedBalance = if (previousCachedBalance >= 0L) previousCachedBalance + rewardCoins else -1L
+                                                    if (optimisticCachedBalance >= 0L) {
+                                                        walletPrefs.edit().putLong("balance_$walletUserId", optimisticCachedBalance)
+                                                            .putLong("last_sync_$walletUserId", System.currentTimeMillis()).apply()
+                                                    }
                                                     scope.launch {
+                                                        var previousDaoBalance: Long? = null
+                                                        var optimisticDaoBalance: Long? = null
+                                                        runCatching {
+                                                            withContext(Dispatchers.IO) {
+                                                                val dao = WalletDatabase.get(context).walletDao()
+                                                                val current = dao.getUserData() ?: UserDataEntity()
+                                                                previousDaoBalance = current.balance
+                                                                val base = if (previousCachedBalance >= 0L) previousCachedBalance else current.balance
+                                                                optimisticDaoBalance = base + rewardCoins
+                                                                if (optimisticCachedBalance < 0L) {
+                                                                    walletPrefs.edit().putLong("balance_$walletUserId", base + rewardCoins)
+                                                                        .putLong("last_sync_$walletUserId", System.currentTimeMillis()).apply()
+                                                                }
+                                                                dao.saveUserData(current.copy(balance = base + rewardCoins))
+                                                            }
+                                                        }
                                                         runCatching { NativeRoomTaskApi.claimRealtime(taskRoomId, taskId) }
                                                             .onSuccess { response ->
                                                                 val newBalance = response.optLong("balance", -1L)
                                                                 if (newBalance >= 0L) {
-                                                                    val authPrefs = context.getSharedPreferences("hurry_auth", android.content.Context.MODE_PRIVATE)
-                                                                    val walletUserId = authPrefs.getString("uid", null)?.takeIf { it.isNotBlank() }
-                                                                        ?: authPrefs.getString("accountId", "").orEmpty()
-                                                                    context.getSharedPreferences("zyora_wallet_cache", android.content.Context.MODE_PRIVATE)
-                                                                        .edit().putLong("balance_$walletUserId", newBalance).putLong("last_sync_$walletUserId", System.currentTimeMillis()).apply()
+                                                                    walletPrefs.edit().putLong("balance_$walletUserId", newBalance)
+                                                                        .putLong("last_sync_$walletUserId", System.currentTimeMillis()).apply()
                                                                     withContext(Dispatchers.IO) {
                                                                         val dao = WalletDatabase.get(context).walletDao()
                                                                         val current = dao.getUserData() ?: UserDataEntity()
@@ -616,6 +642,20 @@ fun Roomtask(roomId: String, onBack: () -> Unit = {}) {
                                                             .onFailure { error ->
                                                                 taskStatuses = taskStatuses + (taskId to previousStatus)
                                                                 persistNativeRoomTaskStatus(taskStatusPrefs, taskCacheKey, taskId, previousStatus)
+                                                                // Roll back only if no newer wallet event has replaced our optimistic value.
+                                                                if (optimisticCachedBalance >= 0L &&
+                                                                    walletPrefs.getLong("balance_$walletUserId", -1L) == optimisticCachedBalance) {
+                                                                    walletPrefs.edit().putLong("balance_$walletUserId", previousCachedBalance)
+                                                                        .putLong("last_sync_$walletUserId", System.currentTimeMillis()).apply()
+                                                                }
+                                                                withContext(Dispatchers.IO) {
+                                                                    val dao = WalletDatabase.get(context).walletDao()
+                                                                    val latest = dao.getUserData()
+                                                                    if (latest != null && optimisticDaoBalance != null &&
+                                                                        latest.balance == optimisticDaoBalance) {
+                                                                        dao.saveUserData(latest.copy(balance = previousDaoBalance ?: latest.balance))
+                                                                    }
+                                                                }
                                                                 android.widget.Toast.makeText(context, error.message ?: "Unable to claim reward.", android.widget.Toast.LENGTH_SHORT).show()
                                                             }
                                                         claimingTask = 0
