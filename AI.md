@@ -2417,3 +2417,10 @@ Current documentation does not certify that all historical features are build-, 
 - Backend `server.js`: after a successful MongoDB family contribution increment from a room gift, publish `family_leaderboard_updated` with the family ID, period and committed weekly total. Failed/no-op contribution updates do not emit.
 - MongoDB remains the durable source of truth; Redis and the existing family cache remain unchanged. The event is an invalidation signal, not a replacement for the authoritative leaderboard API.
 - Validation still required: backend syntax/CI, Android build, and two-account live family leaderboard/reconnect tests. Not yet deployed.
+
+
+## 2026-12-26 — Owner Manage Users live wallet coins
+- `app/owner/page.tsx`: Owner Panel now listens to the existing `wallet_balance_updated` Socket.IO event and patches the matching Manage Users row's `coins` value immediately using the authoritative `userId` + `balance` payload. It also updates the existing local users snapshot so the live value survives a panel reload.
+- The listener is registered alongside the existing owner user subscription and removed during effect cleanup. No polling, extra HTTP refresh, new database writes, or wallet mutation logic was added.
+- The backend's existing wallet credit path already emits `wallet_balance_updated` for the recipient's UID/account-ID aliases after the MongoDB balance update and Redis wallet-cache sync.
+- Status: **Implemented in repository**. Web build, deployed Owner Panel, Render runtime, and live owner-panel verification remain pending.
