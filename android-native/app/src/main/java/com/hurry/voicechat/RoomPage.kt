@@ -2248,7 +2248,7 @@ fun RoomPage(
         roomSocket.on("pk_started",pkStartedRoomListener)
         roomSocket.on("room_seats",seatListener)
         roomSocket.on("wallet_balance_updated", walletBalanceListener)
-        roomSocket.on("coin_transfer_received", luckyGiftReceivedListener)
+        roomSocket.on("zyora_room_live_update", luckyGiftReceivedListener)
         roomSocket.on("coin_transfer_failed", coinTransferFailedListener)
         roomSocket.on("room_voice_speaker",voiceSpeakerListener)
         val roomPublicMessageBlockedListener = Emitter.Listener { args ->
@@ -2315,7 +2315,7 @@ fun RoomPage(
             roomSocket.off("pk_started",pkStartedRoomListener)
             roomSocket.off("room_seats",seatListener)
             roomSocket.off("wallet_balance_updated", walletBalanceListener)
-            roomSocket.off("coin_transfer_received", luckyGiftReceivedListener)
+            roomSocket.off("zyora_room_live_update", luckyGiftReceivedListener)
             roomSocket.off("coin_transfer_failed", coinTransferFailedListener)
             roomSocket.off("room_voice_speaker",voiceSpeakerListener)
             mainHandler.post { activeVoiceSpeakerIds.clear() }
