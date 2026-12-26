@@ -743,6 +743,19 @@ private fun parseSocketLeaderboardSnapshot(root: JSONObject, tab: String): Zyora
     val isRoomTab = tab == "room"
     val rows = (0 until minOf(array.length(), 50)).mapNotNull { index ->
         val item = array.optJSONObject(index) ?: return@mapNotNull null
+        // Leaderboard APIs may embed the authoritative user profile instead of
+        // flattening its avatar onto the ranked row. Resolve all supported shapes
+        // before publishing the shared Home top-three cache.
+        val profileObj = item.optJSONObject("profile") ?: item.optJSONObject("userData")
+            ?: item.optJSONObject("user") ?: item.optJSONObject("owner") ?: item.optJSONObject("host")
+        val imageKeys = listOf("image", "dp", "photoURL", "photoUrl", "avatar", "avatarUrl",
+            "profileImage", "profileImageUrl", "profilePic", "profilePicture", "picture",
+            "userImage", "senderImage", "imageUrl", "photo", "photo_url")
+        val resolvedImage = (imageKeys.map { item.optString(it).trim() } +
+            imageKeys.map { profileObj?.optString(it)?.trim().orEmpty() })
+            .firstOrNull { value -> value.isNotBlank() && value != "null" && value != "undefined" &&
+                !value.equals("/default-avatar.png", true) && !value.equals("default-avatar.png", true) }
+            .orEmpty()
         val ownerObj = item.optJSONObject("owner") ?: item.optJSONObject("host")
         val parsedOwnerId = listOf("ownerId", "hostId", "creatorId", "userId", "ownerUid", "hostUid", "uid")
             .firstNotNullOfOrNull { key -> item.optString(key).takeIf { it.isNotBlank() } }
@@ -756,8 +769,9 @@ private fun parseSocketLeaderboardSnapshot(root: JSONObject, tab: String): Zyora
             id = item.optString(if (isRoomTab) "roomId" else "userId")
                 .ifBlank { item.optString("id").ifBlank { item.optString("_id") } },
             name = item.optString("name", "User"),
-            image = item.optString("image")
-                .ifBlank { item.optString("avatar").ifBlank { item.optString("roomImage").ifBlank { item.optString("cover") } } },
+            image = resolvedImage.ifBlank {
+                item.optString("roomImage").ifBlank { item.optString("cover") }
+            },
             coins = item.optLong("coins"),
             country = item.optString("country"),
             gender = item.optString("gender").ifBlank { "Male" },
