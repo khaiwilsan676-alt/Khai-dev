@@ -50,6 +50,8 @@ import coil3.compose.AsyncImage
 import io.socket.client.IO
 import io.socket.client.Socket
 import io.socket.emitter.Emitter
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONArray
@@ -2643,18 +2645,28 @@ fun Lucky777(
     var gameMusicReady by remember { mutableStateOf(false) }
     var winnerSoundReady by remember { mutableStateOf(false) }
 
-    DisposableEffect(Unit) {
-        try {
-            gameMusicPlayer.setDataSource(LUCKY777_GAME_MUSIC)
-            gameMusicPlayer.isLooping = true
-            gameMusicPlayer.setVolume(1f, 1f)
-            gameMusicPlayer.setOnPreparedListener {
-                gameMusicReady = true
-                if (!muted) it.start()
+    var cachedWinnerAudioPath by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(Unit) {
+        val musicFile = cacheZyoraGameAudio(context, LUCKY777_GAME_MUSIC)
+        val winnerFile = cacheZyoraGameAudio(context, LUCKY777_WINNER_SOUND)
+        cachedWinnerAudioPath = winnerFile?.absolutePath
+        if (musicFile != null) {
+            runCatching {
+                gameMusicPlayer.setDataSource(musicFile.absolutePath)
+                gameMusicPlayer.isLooping = true
+                gameMusicPlayer.setVolume(1f, 1f)
+                gameMusicPlayer.setOnPreparedListener {
+                    gameMusicReady = true
+                    if (!muted) it.start()
+                }
+                gameMusicPlayer.setOnErrorListener { _, _, _ -> true }
+                gameMusicPlayer.prepareAsync()
             }
-            gameMusicPlayer.setOnErrorListener { _, _, _ -> true }
-            gameMusicPlayer.prepareAsync()
-        } catch (_: Exception) { }
+        }
+    }
+
+    DisposableEffect(Unit) {
         onDispose {
             try { gameMusicPlayer.stop() } catch (_: Exception) { }
             try { gameMusicPlayer.release() } catch (_: Exception) { }
@@ -2682,7 +2694,7 @@ fun Lucky777(
         if (winnerOpen) {
             try {
                 winnerSoundPlayer.reset()
-                winnerSoundPlayer.setDataSource(LUCKY777_WINNER_SOUND)
+                winnerSoundPlayer.setDataSource(cachedWinnerAudioPath ?: return@LaunchedEffect)
                 winnerSoundPlayer.isLooping = false
                 winnerSoundPlayer.setVolume(if (muted) 0f else 1f, if (muted) 0f else 1f)
                 winnerSoundPlayer.setOnPreparedListener { player ->
