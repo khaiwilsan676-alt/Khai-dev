@@ -5,11 +5,9 @@ import android.os.Handler
 import android.os.Looper
 import android.graphics.BitmapFactory
 import android.util.LruCache
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -924,15 +922,9 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
 
     // Warm in-memory + disk cache so screen doesn't reload again & again
     var leaderboardCache by remember { mutableStateOf(LeaderboardSmartCache.snapshot()) }
-    var initialPreloadReady by remember {
-        mutableStateOf(LeaderboardSmartCache.initialSplashCompleted && LeaderboardSmartCache.hasAllTabs("daily"))
-    }
-    var showSplashLoading by remember {
-        mutableStateOf(!LeaderboardSmartCache.initialSplashCompleted)
-    }
-    var splashProgress by remember {
-        mutableFloatStateOf(if (LeaderboardSmartCache.hasAllTabs("daily")) 0.45f else 0.14f)
-    }
+    // Never cover the leaderboard UI while waiting for remote tabs. Render the
+    // selected tab immediately (cached rows when available, normal placeholders
+    // on a fresh install) and let Socket.IO fill it in the background.
 
     var leaderboardSocket by remember { mutableStateOf<Socket?>(null) }
     var leaderboardSocketConnected by remember { mutableStateOf(false) }
@@ -965,15 +957,6 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
                             syncHomeLeaderboardAvatarCache(context, tabName, merged.rows.map { it.rank to it.image })
                         }
                         if (changed) leaderboardCache = leaderboardCache + (key to merged)
-                        if (periodName == latestLeaderboardPeriod.value && !initialPreloadReady) {
-                            val hasCurrentPeriod = listOf("honour", "charm", "room").all { LeaderboardSmartCache.get("$it|$periodName") != null }
-                            if (hasCurrentPeriod) {
-                                initialPreloadReady = true
-                                LeaderboardSmartCache.initialSplashCompleted = true
-                                showSplashLoading = false
-                                splashProgress = 1f
-                            }
-                        }
                     }
                 }
             })
@@ -1177,12 +1160,6 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
         }
         if (hydrated.isNotEmpty()) {
             leaderboardCache = leaderboardCache + hydrated
-        }
-        if (listOf("honour", "charm", "room").all { LeaderboardSmartCache.get("$it|$period") != null }) {
-            initialPreloadReady = true
-            LeaderboardSmartCache.initialSplashCompleted = true
-            showSplashLoading = false
-            splashProgress = 1f
         }
     }
 
@@ -1733,17 +1710,6 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
                     )
                 }
             }
-        }
-
-        // SAME-TO-SAME WHITE SPLASH LOADING PAGE (3-dot ZyoraLoadingCard hata diya)
-        AnimatedVisibility(
-            visible = showSplashLoading,
-            exit = fadeOut(animationSpec = tween(durationMillis = 180))
-        ) {
-            LeaderboardSplashLoadingPage(
-                progress = splashProgress,
-                modifier = Modifier.fillMaxSize()
-            )
         }
 
         if (showRules) {
