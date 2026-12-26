@@ -1303,11 +1303,17 @@ fun Wildparty(onClose:()->Unit={},onMinimize:()->Unit={},modifier:Modifier=Modif
    }
    val onGameConnect = Emitter.Listener { requestWinners(); publishCurrentWinner() }
    gameSocket?.on(Socket.EVENT_CONNECT, onGameConnect)
-   gameSocket?.on("wildparty_top_winners_v2", onWinners)
+   val universalWinnersListener = Emitter.Listener { args ->
+    val event = args.firstOrNull() as? JSONObject ?: return@Listener
+    if (event.optInt("schemaVersion") != 1 || event.optString("category") != "games" || event.optString("action") != "wildparty_top_winners_v2") return@Listener
+    val payload = event.optJSONObject("payload") ?: return@Listener
+    onWinners.call(payload)
+   }
+   gameSocket?.on("zyora_universal_event", universalWinnersListener)
    if (gameSocket?.connected() != true) gameSocket?.connect() else { requestWinners(); publishCurrentWinner() }
    onDispose {
     gameSocket?.off(Socket.EVENT_CONNECT, onGameConnect)
-    gameSocket?.off("wildparty_top_winners_v2", onWinners)
+    gameSocket?.off("zyora_universal_event", universalWinnersListener)
     gameSocket?.disconnect(); gameSocket?.close()
    }
   }
