@@ -600,13 +600,13 @@ private fun WalletNativePage(onBack: () -> Unit, initialTab: Int, onChat: (Strin
             }.getOrNull() ?: return@launch
             liveSocket = active
             active.on(Socket.EVENT_CONNECT, connectListener)
-            active.on("wallet_balance_updated", walletListener)
+            active.on("wallet_event", walletListener)
             active.connect()
         }
         onDispose {
             connectionJob.cancel()
             liveSocket?.off(Socket.EVENT_CONNECT, connectListener)
-            liveSocket?.off("wallet_balance_updated", walletListener)
+            liveSocket?.off("wallet_event", walletListener)
             liveSocket?.disconnect()
             liveSocket?.close()
             liveSocket = null
