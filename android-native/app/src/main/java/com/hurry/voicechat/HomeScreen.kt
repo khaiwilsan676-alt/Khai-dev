@@ -244,6 +244,41 @@ private object NativeLeaderboardAvatarCache {
     }
 }
 
+/**
+ * Shared top-three avatar snapshot for Home cards and the full Leaderboard.
+ * The full screen can receive richer profile data, so publish its resolved URLs
+ * into the same observable/persisted cache used by Home.
+ */
+internal fun syncHomeLeaderboardAvatarCache(
+    context: Context,
+    category: String,
+    rankedImages: List<Pair<Int, String>>
+) {
+    if (category !in listOf("honour", "charm", "room")) return
+    val ranked = rankedImages.filter { it.first in 1..3 }.associate { it.first to it.second.trim() }
+    val ordered = listOf(2, 1, 3).map { rank ->
+        val raw = ranked[rank].orEmpty()
+        when {
+            raw.isBlank() || raw.equals("null", true) || raw.equals("undefined", true) -> ""
+            raw.startsWith("data:image/", true) || raw.startsWith("content:", true) || raw.startsWith("file:", true) -> raw
+            raw.startsWith("http://", true) || raw.startsWith("https://", true) -> raw.replace(
+                Regex("^https?://(?:zyora-group-voice-chat|zyora-server(?:-[a-z0-9]+)?)\\.onrender\\.com", RegexOption.IGNORE_CASE),
+                SocketIOConfig.BASE_URL.trimEnd('/')
+            )
+            raw.startsWith("/") -> SocketIOConfig.BASE_URL.trimEnd('/') + raw
+            else -> RAW + raw.trimStart('/')
+        }
+    }
+    val previous = NativeLeaderboardAvatarCache.avatars[category].orEmpty().let {
+        if (it.size == 3) it else listOf("", "", "")
+    }
+    val merged = ordered.mapIndexed { index, value -> value.ifBlank { previous[index] } }
+    if (merged != previous && merged.any(String::isNotBlank)) {
+        NativeLeaderboardAvatarCache.avatars[category] = merged
+        NativeLeaderboardAvatarCache.save(context, category, merged)
+    }
+}
+
 // Prevent repeated Daily Check-in GETs when Home is recreated during tab navigation.
 private object NativeDailyCheckInSyncCache {
     private const val MIN_SYNC_INTERVAL_MS = 150_000L
@@ -385,8 +420,8 @@ fun HomeScreen(
     var checkInSubmitting by remember { mutableStateOf(false) }
     // Live active-room counts are Room presence data. Receive them on the
     // existing Room Socket.IO event channel; do not keep an HTTP/SSE stream open.
-    DisposableEffect(mine, checkInUserId, selectedTab) {
-        if (checkInUserId.isBlank() || selectedTab != HurryTab.HOME) {
+    DisposableEffect(mine, checkInUserId) {
+        if (checkInUserId.isBlank()) {
             onDispose { }
         } else {
             val options = IO.Options().apply {
@@ -543,19 +578,7 @@ fun HomeScreen(
                             else -> RAW + raw.trimStart('/')
                         }
                     }
-                    val next = (0..2).map { ranked.getOrNull(it).orEmpty() }
-                    val ordered = listOf(next.getOrNull(1).orEmpty(), next[0], next.getOrNull(2).orEmpty())
-                    val previous = NativeLeaderboardAvatarCache.avatars[category].orEmpty().let { old ->
-                        if (old.size == 3) old else listOf("", "", "")
-                    }
-                    val merged = ordered.mapIndexed { index, incoming ->
-                        incoming.takeIf { it.isNotBlank() } ?: previous[index]
-                    }
-                    // Never replace a working avatar with an empty/default URL.
-                    if (merged.any { it.isNotBlank() } && merged != previous) {
-                        NativeLeaderboardAvatarCache.avatars[category] = merged
-                        NativeLeaderboardAvatarCache.save(context, category, merged)
-                    }
+                    syncHomeLeaderboardAvatarCache(context, category, ranked.mapIndexed { index, url -> (index + 1) to url })
                     if (listOf("honour", "charm", "room").all { key ->
                             NativeLeaderboardAvatarCache.avatars[key]?.size == 3 &&
                                 NativeLeaderboardAvatarCache.avatars[key].orEmpty().all(String::isNotBlank)
@@ -1588,7 +1611,6 @@ private fun HurryCategoryCard(
     modifier: Modifier = Modifier,
     onClick: () -> Unit = {}
 ) {
-    val context = LocalContext.current
     Box(modifier.height(92.dp).clip(RoundedCornerShape(16.dp)).clickable { onClick() }) {
         Image(painter = painterResource(id = bg), contentDescription = label, modifier = Modifier.fillMaxSize().offset(y = 1.dp).graphicsLayer { val s = if (label.equals("Honour", true)) 1.08f else 1.02f; scaleX = s; scaleY = s }, contentScale = ContentScale.Fit)
         Text(text = label.uppercase(), modifier = Modifier.fillMaxWidth().padding(top = 16.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center, fontSize = 11.sp, fontWeight = FontWeight.Black, color = Color.White)
