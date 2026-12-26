@@ -445,6 +445,9 @@ fun Newuserafterlogin(onBack: () -> Unit, onComplete: () -> Unit) {
                                 .putInt("age", age)
                                 .putBoolean("needsProfileSetup", false)
                                 .putBoolean("profileSetupComplete", true)
+                                // This account has just been created; it cannot own a room yet.
+                                // Skip the otherwise redundant owner-room restore lookup once.
+                                .putBoolean("new_account_profile_created", true)
                                 .apply()
                             onComplete()
                         } catch (t: Throwable) { error = t.message ?: "Could not save profile. Please try again." }
