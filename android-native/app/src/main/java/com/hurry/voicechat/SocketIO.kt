@@ -7,6 +7,8 @@ import io.socket.client.Socket
 import org.json.JSONObject
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
@@ -133,6 +135,66 @@ object SocketIOConfig {
             socket.close()
         }
     }
+
+    // Reuse one authenticated WebSocket for social follow reads and mutations.
+    // Creating a fresh TLS/WebSocket connection for every tap adds avoidable latency.
+    private val socialFollowCommandMutex = Mutex()
+    @Volatile private var socialFollowCommandSocket: Socket? = null
+    @Volatile private var socialFollowCommandToken: String = ""
+
+    suspend fun requestSocialFollowCommand(event: String, payload: JSONObject): JSONObject =
+        socialFollowCommandMutex.withLock {
+            val token = getFirebaseIdToken() ?: error("Please sign in again.")
+            var active = socialFollowCommandSocket
+            if (active == null || !active.connected() || socialFollowCommandToken != token) {
+                runCatching { active?.disconnect(); active?.close() }
+                active = IO.socket(BASE_URL, IO.Options().apply {
+                    transports = arrayOf("websocket")
+                    reconnection = true
+                    reconnectionAttempts = Int.MAX_VALUE
+                    reconnectionDelay = 500
+                    reconnectionDelayMax = 3000
+                    timeout = 8000
+                    extraHeaders = mapOf("Authorization" to listOf("Bearer $token"))
+                })
+                socialFollowCommandSocket = active
+                socialFollowCommandToken = token
+                withTimeout(10_000L) {
+                    suspendCancellableCoroutine<Unit> { continuation ->
+                        val connected = io.socket.emitter.Emitter.Listener {
+                            if (continuation.isActive) continuation.resume(Unit)
+                        }
+                        val failed = io.socket.emitter.Emitter.Listener { args ->
+                            if (continuation.isActive) continuation.resumeWithException(
+                                IllegalStateException(args.firstOrNull()?.toString() ?: "Follow connection failed")
+                            )
+                        }
+                        active!!.once(Socket.EVENT_CONNECT, connected)
+                        active.once(Socket.EVENT_CONNECT_ERROR, failed)
+                        active.connect()
+                        continuation.invokeOnCancellation {
+                            active.off(Socket.EVENT_CONNECT, connected)
+                            active.off(Socket.EVENT_CONNECT_ERROR, failed)
+                        }
+                    }
+                }
+            }
+            val commandSocket = active ?: error("Follow connection unavailable")
+            withTimeout(12_000L) {
+                suspendCancellableCoroutine { continuation ->
+                    val command = JSONObject(payload.toString()).put("token", token)
+                    commandSocket.emit(event, command, Ack { args ->
+                        if (!continuation.isActive) return@Ack
+                        val response = args.firstOrNull() as? JSONObject
+                        if (response == null || !response.optBoolean("success")) {
+                            continuation.resumeWithException(IllegalStateException(
+                                response?.optString("error")?.ifBlank { null } ?: "Follow update failed"
+                            ))
+                        } else continuation.resume(response)
+                    })
+                }
+            }
+        }
 
     suspend fun createAuthenticatedSocket(): Socket? {
         val token = getFirebaseIdToken() ?: return null
