@@ -1,6 +1,8 @@
 package com.hurry.voicechat
 
 import androidx.compose.animation.core.*
+import android.os.SystemClock
+import android.util.Log
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -109,6 +111,7 @@ fun SearchPage(onBack:()->Unit={},onOpenProfile:(RoomProfileUser)->Unit={},onOpe
         }
         if (cached != null) searchResultCache.remove(cacheKey)
         if (requestToken == requestId) { searching=true; hasSearched=true }
+        val searchStartedAt = SystemClock.elapsedRealtime()
         val fetched = withContext(Dispatchers.IO) {
             runCatching {
                 if (tab == "Room") {
@@ -191,12 +194,13 @@ fun SearchPage(onBack:()->Unit={},onOpenProfile:(RoomProfileUser)->Unit={},onOpe
                 }
             }.getOrNull()
         }
+        Log.d("ZyoraSearchTiming", "tab=" + tab + " queryLength=" + q.length + " elapsedMs=" + (SystemClock.elapsedRealtime() - searchStartedAt) + " resultCount=" + (fetched?.size ?: -1))
         if (requestToken == requestId) {
             // A transport/server failure is not a confirmed empty search result.
             if (fetched != null) {
                 results = fetched
                 if (fetched.isNotEmpty()) {
-                    searchResultCache[cacheKey] = System.currentTimeMillis() + 2500L to fetched
+                    searchResultCache[cacheKey] = System.currentTimeMillis() + 30_000L to fetched
                     if (searchResultCache.size > 30) searchResultCache.remove(searchResultCache.keys.first())
                 }
             }
