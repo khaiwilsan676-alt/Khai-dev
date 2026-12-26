@@ -192,7 +192,7 @@ internal fun requestHomeRoomRefresh() {
 }
 
 // Process-wide avatar cache keeps daily leaderboard cards warm across tab navigation.
-private object NativeLeaderboardAvatarCache {
+internal object NativeLeaderboardAvatarCache {
     private const val PREFS = "zyora_home_leaderboard_avatars_v1"
     val avatars = mutableStateMapOf<String, List<String>>()
     var lastRefreshAt: Long = 0L
