@@ -28,6 +28,7 @@ internal object ZyoraDataCache {
 
     private const val DB_PREFIX = "zyora_api_snapshot:"
     private const val MAX_MEMORY_ENTRIES = 128
+    private const val MAX_METADATA_ENTRIES = 512
 
     private val memory = object : LinkedHashMap<String, Entry>(32, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Entry>?): Boolean =
@@ -122,12 +123,31 @@ internal object ZyoraDataCache {
                 ?: cached?.let { runCatching { JSONObject(it.payload) }.getOrNull() }
         }
         if (!mutex.isLocked) locks.remove(key, mutex)
+        pruneMetadataIfNeeded()
         return result
+    }
+
+    /**
+     * Generations are only needed while a key is active or cached. Bound this
+     * bookkeeping independently from the LRU payload cache so browsing many
+     * one-off profile/search IDs cannot grow process memory forever.
+     * Active keys are never pruned, preserving mutation-vs-refresh protection.
+     */
+    private fun pruneMetadataIfNeeded() {
+        if (generations.size <= MAX_METADATA_ENTRIES) return
+        val cachedKeys = synchronized(memory) { memory.keys.toHashSet() }
+        generations.keys.toList().forEach { candidate ->
+            if (generations.size <= MAX_METADATA_ENTRIES) return
+            if (candidate !in cachedKeys && !locks.containsKey(candidate)) {
+                generations.remove(candidate)
+            }
+        }
     }
 
     fun invalidate(key: String, context: Context? = null) {
         generations.computeIfAbsent(key) { AtomicLong(0L) }.incrementAndGet()
         synchronized(memory) { memory.remove(key) }
+        pruneMetadataIfNeeded()
         if (context != null) {
             // Mark persistence invalid before scheduling disk cleanup. A concurrent
             // read must not resurrect the pre-mutation SQLite snapshot.
@@ -150,6 +170,7 @@ internal object ZyoraDataCache {
             val keys = memory.keys.filter { it.startsWith(prefix) }
             keys.forEach(memory::remove)
         }
+        pruneMetadataIfNeeded()
         if (context != null) {
             invalidatedPrefixes.add(prefix)
             CoroutineScope(Dispatchers.IO).launch {
