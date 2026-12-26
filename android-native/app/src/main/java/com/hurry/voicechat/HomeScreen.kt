@@ -266,7 +266,7 @@ internal fun syncHomeLeaderboardAvatarCache(
                 SocketIOConfig.BASE_URL.trimEnd('/')
             )
             raw.startsWith("/") -> SocketIOConfig.BASE_URL.trimEnd('/') + raw
-            else -> RAW + raw.trimStart("/")
+            else -> RAW + raw.trimStart('/')
         }
     }
     val previous = NativeLeaderboardAvatarCache.avatars[category].orEmpty().let {
