@@ -611,18 +611,11 @@ fun HomeScreen(
                         requestHomeLeaderboardSnapshots()
                     }
                 }
-                val leaderboardResetListener = Emitter.Listener { args ->
-                    // Reset is an explicit lifecycle event: immediately show the
-                    // built-in fallback avatars, then accept fresh Socket.IO rankings.
-                    val payload = args.firstOrNull() as? JSONObject
-                    val category = payload?.optString("tab").orEmpty().lowercase()
-                    if (category in listOf("honour", "charm", "room")) {
-                        NativeLeaderboardAvatarCache.reset(context, category)
-                    } else {
-                        listOf("honour", "charm", "room").forEach {
-                            NativeLeaderboardAvatarCache.reset(context, it)
-                        }
-                    }
+                val leaderboardResetListener = Emitter.Listener { _ ->
+                    // A leaderboard reset changes ranking data, not the Home card's
+                    // last-known-good avatar artwork. Keep the cached category DPs
+                    // visible until a valid replacement snapshot supplies new images.
+                    // The full Leaderboard screen handles its own reset/empty state.
                     requestHomeLeaderboardSnapshots()
                 }
                 fun applyHomeAccountSnapshot(payload: JSONObject) {
