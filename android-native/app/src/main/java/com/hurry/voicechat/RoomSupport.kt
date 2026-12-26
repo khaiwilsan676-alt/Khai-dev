@@ -263,7 +263,14 @@ fun RoomSupportContent(bgColor:Color,onShowPopup:(String)->Unit,onBack:()->Unit,
  val cachePrefs=remember(context){context.getSharedPreferences("zyora_room_support_cache",android.content.Context.MODE_PRIVATE)}
  val cacheKey=remember { "snapshot_" + (FirebaseAuth.getInstance().currentUser?.uid.orEmpty().ifBlank { "current_user" }) }
  var data by remember(cachePrefs,cacheKey) {
-  mutableStateOf(runCatching { cachePrefs.getString(cacheKey,null)?.let { parseRoomSupport(JSONObject(it)) } }.getOrNull() ?: RoomSupportSnapshot())
+  mutableStateOf(runCatching {
+   cachePrefs.getString(cacheKey,null)?.let { parseRoomSupport(JSONObject(it)) }
+  }.getOrNull()?.let { cached ->
+   // Reuse RoomCup.kt's already-loaded weekly total for the same room.
+   val weeklyCupPrefs = context.getSharedPreferences("zyora_room_cup_weekly_cache", android.content.Context.MODE_PRIVATE)
+   val weeklyCupCoins = weeklyCupPrefs.getLong("weekly_room_coins_${cached.roomId}", -1L)
+   if (cached.roomId.isNotBlank() && weeklyCupCoins >= 0L) cached.copy(roomCoins = weeklyCupCoins) else cached
+  } ?: RoomSupportSnapshot())
  }
  var token by remember{mutableStateOf("")}
  var loading by remember{mutableStateOf(data.roomId.isBlank())}
