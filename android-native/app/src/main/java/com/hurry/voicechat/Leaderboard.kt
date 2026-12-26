@@ -988,7 +988,11 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
         }
         socket.on(Socket.EVENT_CONNECT, connectListener)
         socket.on(Socket.EVENT_DISCONNECT, disconnectListener)
-        socket.on("leaderboard_updated", leaderboardUpdateListener)
+        val universalLeaderboardListener = Emitter.Listener { args ->
+            val event = args.firstOrNull() as? JSONObject ?: return@Listener
+            if (event.optInt("schemaVersion") == 1 && event.optString("category") == "leaderboard" && event.optString("action") == "leaderboard_updated") leaderboardUpdateListener.call(event.optJSONObject("payload"))
+        }
+        socket.on("zyora_universal_event", universalLeaderboardListener)
         socket.on("leaderboard_daily_reset", dailyResetListener)
         leaderboardSocket = socket
         socket.connect()
@@ -997,7 +1001,7 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
             refreshRunnable?.let(mainHandler::removeCallbacks)
             socket.off(Socket.EVENT_CONNECT, connectListener)
             socket.off(Socket.EVENT_DISCONNECT, disconnectListener)
-            socket.off("leaderboard_updated", leaderboardUpdateListener)
+            socket.off("zyora_universal_event", universalLeaderboardListener)
             socket.off("leaderboard_daily_reset", dailyResetListener)
             socket.disconnect()
             socket.close()

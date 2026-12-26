@@ -63,7 +63,9 @@ fun RoomDailyCupTotal(roomId: String, roomSocket: Socket? = null) {
     }
     DisposableEffect(roomSocket, roomId) {
         val listener = Emitter.Listener { args ->
-            val payload = args.firstOrNull() as? JSONObject ?: return@Listener
+            val event = args.firstOrNull() as? JSONObject ?: return@Listener
+            if (event.optInt("schemaVersion") != 1 || event.optString("action") != "room_cup_updated") return@Listener
+            val payload = event.optJSONObject("payload") ?: return@Listener
             if (payload.optString("roomId") != roomId) return@Listener
             val todayKey = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
                 timeZone = TimeZone.getTimeZone("Asia/Kolkata")
@@ -77,7 +79,9 @@ fun RoomDailyCupTotal(roomId: String, roomSocket: Socket? = null) {
             if (delta > 0L) total += delta
         }
         val snapshotListener = Emitter.Listener { args ->
-            val payload = args.firstOrNull() as? JSONObject ?: return@Listener
+            val event = args.firstOrNull() as? JSONObject ?: return@Listener
+            if (event.optInt("schemaVersion") != 1 || event.optString("action") != "room_cup_snapshot") return@Listener
+            val payload = event.optJSONObject("payload") ?: return@Listener
             if (payload.optString("roomId") != roomId) return@Listener
             val todayKey = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
                 timeZone = TimeZone.getTimeZone("Asia/Kolkata")
@@ -85,14 +89,14 @@ fun RoomDailyCupTotal(roomId: String, roomSocket: Socket? = null) {
             if (todayKey != totalDayKey) { totalDayKey = todayKey; total = 0L }
             total = payload.optLong("totalRoomCoins", total).coerceAtLeast(0L)
         }
-        roomSocket?.on("room_cup_updated", listener)
-        roomSocket?.on("room_cup_snapshot", snapshotListener)
+        roomSocket?.on("zyora_universal_event", listener)
+        roomSocket?.on("zyora_universal_event", snapshotListener)
         if (roomSocket?.connected() == true) {
             roomSocket.emit("room_cup_snapshot_request", JSONObject().put("roomId", roomId).put("period", "daily"))
         }
         onDispose {
-            roomSocket?.off("room_cup_updated", listener)
-            roomSocket?.off("room_cup_snapshot", snapshotListener)
+            roomSocket?.off("zyora_universal_event", listener)
+            roomSocket?.off("zyora_universal_event", snapshotListener)
         }
     }
     Text(
@@ -129,7 +133,9 @@ fun RoomCupSheet(roomId:String,userId:String,userName:String,userImage:String,on
     // changes are applied directly from the server's Socket.IO payload.
     DisposableEffect(roomSocket, roomId, period, userId) {
         val listener = Emitter.Listener { args ->
-            val payload = args.firstOrNull() as? JSONObject ?: return@Listener
+            val event = args.firstOrNull() as? JSONObject ?: return@Listener
+            if (event.optInt("schemaVersion") != 1 || event.optString("action") != "room_cup_updated") return@Listener
+            val payload = event.optJSONObject("payload") ?: return@Listener
             if (payload.optString("roomId") != roomId) return@Listener
             val senderId = payload.optString("senderId").trim()
             val amount = payload.optLong("amount", 0L).coerceAtLeast(0L)
@@ -173,7 +179,9 @@ fun RoomCupSheet(roomId:String,userId:String,userName:String,userImage:String,on
             if (userId in aliases || mine?.id?.let { it in aliases } == true) mine = updated
         }
         val snapshotListener = Emitter.Listener { args ->
-            val payload = args.firstOrNull() as? JSONObject ?: return@Listener
+            val event = args.firstOrNull() as? JSONObject ?: return@Listener
+            if (event.optInt("schemaVersion") != 1 || event.optString("action") != "room_cup_snapshot") return@Listener
+            val payload = event.optJSONObject("payload") ?: return@Listener
             if (payload.optString("roomId") != roomId || payload.optString("period") != period) return@Listener
             val array = payload.optJSONArray("leaderboard") ?: JSONArray()
             fun parseSnapshotEntry(o: JSONObject): CupEntry {
@@ -206,13 +214,13 @@ fun RoomCupSheet(roomId:String,userId:String,userName:String,userImage:String,on
                 JSONObject().put("roomId", roomId).put("period", period).put("userId", userId)
                     .put("includePresence", selectedOnline))
         }
-        roomSocket?.on("room_cup_updated", listener)
-        roomSocket?.on("room_cup_snapshot", snapshotListener)
+        roomSocket?.on("zyora_universal_event", listener)
+        roomSocket?.on("zyora_universal_event", snapshotListener)
         roomSocket?.on(io.socket.client.Socket.EVENT_CONNECT, connectListener)
         if (roomSocket?.connected() == true) connectListener.call()
         onDispose {
-            roomSocket?.off("room_cup_updated", listener)
-            roomSocket?.off("room_cup_snapshot", snapshotListener)
+            roomSocket?.off("zyora_universal_event", listener)
+            roomSocket?.off("zyora_universal_event", snapshotListener)
             roomSocket?.off(io.socket.client.Socket.EVENT_CONNECT, connectListener)
         }
     }
