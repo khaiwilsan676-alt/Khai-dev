@@ -1559,6 +1559,27 @@ private fun KeptRoomFloatingButton(
     }
 }
 
+// Match LeaderboardRealAvatar exactly: use Coil's shared ImageLoader/cache and
+// keep the standard Zyora fallback visible during loading or when an image fails.
+@Composable
+private fun HomeLeaderboardAvatar(
+    model: String,
+    modifier: Modifier
+) {
+    val painter = coil3.compose.rememberAsyncImagePainter(model = model)
+    val state by painter.state.collectAsState()
+    if (state is coil3.compose.AsyncImagePainter.State.Success) {
+        Image(
+            painter = painter,
+            contentDescription = "Daily top avatar",
+            modifier = modifier,
+            contentScale = ContentScale.Crop
+        )
+    } else {
+        DefaultUserAvatarIcon(modifier = modifier)
+    }
+}
+
 @Composable
 private fun HurryCategoryCard(
     label: String,
@@ -1582,17 +1603,10 @@ private fun HurryCategoryCard(
                     if (avatar.isBlank()) {
                         DefaultUserAvatarIcon(modifier = avatarModifier)
                     } else {
-                        val avatarRequest = remember(avatar, context) {
-                            coil3.request.ImageRequest.Builder(context)
-                                .data(avatar)
-                                .memoryCacheKey("zyora-home-leaderboard-avatar:$avatar")
-                                .diskCacheKey("zyora-home-leaderboard-avatar:$avatar")
-                                .memoryCachePolicy(coil3.request.CachePolicy.ENABLED)
-                                .diskCachePolicy(coil3.request.CachePolicy.ENABLED)
-                                .networkCachePolicy(coil3.request.CachePolicy.ENABLED)
-                                .build()
-                        }
-                        AsyncImage(model = avatarRequest, contentDescription = "Daily top avatar", modifier = avatarModifier, contentScale = ContentScale.Crop)
+                        HomeLeaderboardAvatar(
+                            model = avatar,
+                            modifier = avatarModifier
+                        )
                     }
                     if (index != 2) Spacer(Modifier.width(2.dp))
                 }
