@@ -842,16 +842,24 @@ fun PublicProfileScreen(
                 }
             }
         }
-        presenceSocket.on("user_room_status", statusListener)
-        presenceSocket.on("user_room_status_updated", statusListener)
-        presenceSocket.on("avatar_frame_updated", frameListener)
-        presenceSocket.on("profile_gifts_updated", giftsListener)
-        presenceSocket.on("owner_users_changed", profileUpdatedListener)
-        presenceSocket.on("profile_updated", profileUpdatedListener)
-        presenceSocket.on("family_members_updated", familyUpdatedListener)
-        presenceSocket.on("store_inventory_updated", inventoryListener)
-        presenceSocket.on("follow_updated", followListener)
-        presenceSocket.on("profile_follow_updated", followListener)
+        // All profile-related live changes enter through one versioned event.
+        // The existing specialized handlers remain the single source of update logic.
+        val universalProfileListener = Emitter.Listener { args ->
+            val envelope = args.firstOrNull() as? JSONObject ?: return@Listener
+            if (envelope.optInt("schemaVersion", 0) != 1) return@Listener
+            val payload = envelope.optJSONObject("payload") ?: return@Listener
+            val forwarded = arrayOf<Any>(payload)
+            when (envelope.optString("action")) {
+                "user_room_status", "user_room_status_updated" -> statusListener.call(*forwarded)
+                "avatar_frame_updated" -> frameListener.call(*forwarded)
+                "profile_gifts_updated" -> giftsListener.call(*forwarded)
+                "owner_users_changed", "profile_updated" -> profileUpdatedListener.call(*forwarded)
+                "family_members_updated" -> familyUpdatedListener.call(*forwarded)
+                "store_inventory_updated" -> inventoryListener.call(*forwarded)
+                "follow_updated", "profile_follow_updated" -> followListener.call(*forwarded)
+            }
+        }
+        presenceSocket.on("zyora_universal_event", universalProfileListener)
         presenceSocket.on(Socket.EVENT_CONNECT) {
             // Re-subscribe to live channels only. Do not turn reconnect into an HTTP
             // profile refresh; Redis-backed live state remains the update source.
@@ -863,16 +871,7 @@ fun PublicProfileScreen(
         }
         presenceSocket.connect()
         onDispose {
-            presenceSocket.off("user_room_status", statusListener)
-            presenceSocket.off("user_room_status_updated", statusListener)
-            presenceSocket.off("avatar_frame_updated", frameListener)
-            presenceSocket.off("profile_gifts_updated", giftsListener)
-            presenceSocket.off("owner_users_changed", profileUpdatedListener)
-            presenceSocket.off("profile_updated", profileUpdatedListener)
-            presenceSocket.off("family_members_updated", familyUpdatedListener)
-            presenceSocket.off("store_inventory_updated", inventoryListener)
-            presenceSocket.off("follow_updated", followListener)
-            presenceSocket.off("profile_follow_updated", followListener)
+            presenceSocket.off("zyora_universal_event", universalProfileListener)
             presenceSocket.disconnect()
             presenceSocket.close()
         }
