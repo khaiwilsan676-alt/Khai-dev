@@ -371,7 +371,7 @@ fun RoomPage(
     var showGift by remember { mutableStateOf(false) }
 
     // Room wallet state is hydrated and kept current through the authenticated
-    // wallet_subscribe / wallet_balance_updated Socket.IO channel. Gift Picker
+    // wallet_subscribe / wallet_event Socket.IO channel. Gift Picker
     // opens from the shared local snapshot and never triggers a wallet HTTP refresh.
 
     val currentProfileKeys = listOf(currentUser.uid, currentUser.id, currentUser.accountId, accountId).filter { it.isNotBlank() }.distinct()
@@ -2247,7 +2247,7 @@ fun RoomPage(
         roomSocket.on("pk_system_message",pkSystemMessageListener)
         roomSocket.on("pk_started",pkStartedRoomListener)
         roomSocket.on("room_seats",seatListener)
-        roomSocket.on("wallet_balance_updated", walletBalanceListener)
+        roomSocket.on("wallet_event", walletBalanceListener)
         roomSocket.on("zyora_room_live_update", luckyGiftReceivedListener)
         roomSocket.on("coin_transfer_failed", coinTransferFailedListener)
         roomSocket.on("room_voice_speaker",voiceSpeakerListener)
@@ -2314,7 +2314,7 @@ fun RoomPage(
             roomSocket.off("pk_system_message",pkSystemMessageListener)
             roomSocket.off("pk_started",pkStartedRoomListener)
             roomSocket.off("room_seats",seatListener)
-            roomSocket.off("wallet_balance_updated", walletBalanceListener)
+            roomSocket.off("wallet_event", walletBalanceListener)
             roomSocket.off("zyora_room_live_update", luckyGiftReceivedListener)
             roomSocket.off("coin_transfer_failed", coinTransferFailedListener)
             roomSocket.off("room_voice_speaker",voiceSpeakerListener)
