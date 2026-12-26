@@ -611,13 +611,6 @@ fun HomeScreen(
                         requestHomeLeaderboardSnapshots()
                     }
                 }
-                val leaderboardResetListener = Emitter.Listener { _ ->
-                    // A leaderboard reset changes ranking data, not the Home card's
-                    // last-known-good avatar artwork. Keep the cached category DPs
-                    // visible until a valid replacement snapshot supplies new images.
-                    // The full Leaderboard screen handles its own reset/empty state.
-                    requestHomeLeaderboardSnapshots()
-                }
                 fun applyHomeAccountSnapshot(payload: JSONObject) {
                     val rows = payload.optJSONArray("follows") ?: JSONArray()
                     val normalized = JSONArray()
@@ -739,7 +732,6 @@ fun HomeScreen(
                 socket.on("daily_checkin_updated", dailyCheckinUpdatedListener)
                 socket.on("leaderboard_snapshot_updated", leaderboardSnapshotListener)
                 socket.on("leaderboard_updated", leaderboardUpdatedListener)
-                socket.on("leaderboard_daily_reset", leaderboardResetListener)
                 socket.on("global_room_presence", presenceListener)
                 socket.on("room_catalogue_upsert", catalogueUpsertListener)
                 socket.on("room_catalogue_delete", catalogueDeleteListener)
@@ -754,7 +746,6 @@ fun HomeScreen(
                     socket.off("daily_checkin_updated", dailyCheckinUpdatedListener)
                     socket.off("leaderboard_snapshot_updated", leaderboardSnapshotListener)
                     socket.off("leaderboard_updated", leaderboardUpdatedListener)
-                    socket.off("leaderboard_daily_reset", leaderboardResetListener)
                     socket.off("global_room_presence", presenceListener)
                     socket.off("room_catalogue_upsert", catalogueUpsertListener)
                     socket.off("room_catalogue_delete", catalogueDeleteListener)
