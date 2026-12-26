@@ -232,7 +232,7 @@ internal object NativeLeaderboardAvatarCache {
     }
 
     fun save(context: Context, category: String, values: List<String>) {
-        if (values.size != 3 || values.all { it.isBlank() }) return
+        if (category !in listOf("honour", "charm", "room") || values.size != 3) return
         runCatching {
             context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .edit()
@@ -286,13 +286,12 @@ internal fun syncHomeLeaderboardAvatarCache(
             else -> RAW + raw.trimStart('/')
         }
     }
-    val previous = NativeLeaderboardAvatarCache.avatars[category].orEmpty().let {
-        if (it.size == 3) it else listOf("", "", "")
-    }
-    val merged = ordered.mapIndexed { index, value -> value.ifBlank { previous[index] } }
-    if (merged != previous && merged.any(String::isNotBlank)) {
-        NativeLeaderboardAvatarCache.avatars[category] = merged
-        NativeLeaderboardAvatarCache.save(context, category, merged)
+    // The full daily leaderboard is the single source of truth for these
+    // three Home avatars. Replace all three slots exactly as ranked there:
+    // missing/empty DPs become the normal default avatar, never stale URLs.
+    if (NativeLeaderboardAvatarCache.avatars[category] != ordered) {
+        NativeLeaderboardAvatarCache.avatars[category] = ordered
+        NativeLeaderboardAvatarCache.save(context, category, ordered)
     }
 }
 
