@@ -159,18 +159,23 @@ fun RoomProfile(
     DisposableEffect(roomProfileIdentity) {
         if (roomProfileIdentity.isBlank()) return@DisposableEffect onDispose { }
         val socket = io.socket.client.IO.socket(SocketIOConfig.BASE_URL)
+        // Profile gift receipts are delivered inside the shared universal envelope.
+        // Keep the existing identity matching and refresh signal behavior unchanged.
         val listener = io.socket.emitter.Emitter.Listener { args ->
-            val payload = args.firstOrNull() as? org.json.JSONObject ?: return@Listener
+            val envelope = args.firstOrNull() as? org.json.JSONObject ?: return@Listener
+            if (envelope.optInt("schemaVersion", 0) != 1) return@Listener
+            if (envelope.optString("action") != "profile_gifts_updated") return@Listener
+            val payload = envelope.optJSONObject("payload") ?: return@Listener
             val aliases = payload.optJSONArray("recipientAliases")
             val matches = roomProfileIdentity == payload.optString("recipientId") ||
                 roomProfileIdentity == payload.optString("userId") ||
                 (0 until (aliases?.length() ?: 0)).any { aliases?.optString(it) == roomProfileIdentity }
             if (matches) roomLevelRefreshSignal++
         }
-        socket.on("profile_gifts_updated", listener)
+        socket.on("zyora_universal_event", listener)
         socket.connect()
         onDispose {
-            socket.off("profile_gifts_updated", listener)
+            socket.off("zyora_universal_event", listener)
             socket.disconnect()
             socket.close()
         }
