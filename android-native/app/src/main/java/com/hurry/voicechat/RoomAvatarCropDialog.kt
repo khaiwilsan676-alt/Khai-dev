@@ -13,6 +13,7 @@ import kotlin.math.roundToInt
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.CircularProgressIndicator
@@ -29,6 +30,7 @@ import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -227,6 +229,7 @@ fun RoomAvatarCropDialog(uriToCrop: String?, onCancel: () -> Unit, onSave: (Stri
                     ) {
                         Text("Save", color = Color(0xFF1DC4E9), fontSize = 16.sp, fontWeight = FontWeight.Bold)
                     }
+                }
 
                 BoxWithConstraints(
                     modifier = Modifier
