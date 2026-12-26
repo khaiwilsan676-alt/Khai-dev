@@ -235,7 +235,8 @@ fun FamilyProfile(familyId:String,onBack:()->Unit,onOpenChat:(String,String,Stri
         runCatching{FamilyProfileApi.load(familyId)}
             .onSuccess{latest -> family=latest; FamilyProfileApi.saveFamilyCache(context, latest); error=""}
             .onFailure{error=if(family==null) it.message?:"Could not load Family." else ""}
-        if(isOwner||isAdmin)runCatching{FamilyProfileApi.applications(familyId)}.onSuccess{applications=it}
+        // Applications are loaded only when the owner/admin opens the invite sheet.
+        // Avoid a hidden page-entry request that was immediately repeated on sheet open.
         loading=false
     }}
     LaunchedEffect(familyId){reload()}
