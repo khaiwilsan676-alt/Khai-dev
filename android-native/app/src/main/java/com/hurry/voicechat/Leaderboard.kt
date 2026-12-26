@@ -961,6 +961,7 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
                     leaderboardScope.launch {
                         val key = "$tabName|$periodName"
                         val (merged, changed) = LeaderboardSmartCache.putIfChanged(context, key, parsed)
+                        syncHomeLeaderboardAvatarCache(context, tabName, merged.rows.map { it.rank to it.image })
                         if (changed) leaderboardCache = leaderboardCache + (key to merged)
                         if (periodName == latestLeaderboardPeriod.value && !initialPreloadReady) {
                             val hasCurrentPeriod = listOf("honour", "charm", "room").all { LeaderboardSmartCache.get("$it|$periodName") != null }
