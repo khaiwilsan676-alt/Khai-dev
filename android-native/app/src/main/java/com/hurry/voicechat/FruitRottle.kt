@@ -3263,8 +3263,20 @@ fun FruitRottle(onClose: () -> Unit = {}) {
             }
         }
         fruitGameSocket?.on(Socket.EVENT_CONNECT, onGameConnect)
-        fruitGameSocket?.on("fruitrottle_round_bets", onRoundBets)
-        fruitGameSocket?.on("fruitrottle_online_count", onOnlineCount)
+        val universalRoundBetsListener = Emitter.Listener { args ->
+            val event = args.firstOrNull() as? JSONObject ?: return@Listener
+            if (event.optInt("schemaVersion") != 1 || event.optString("category") != "games" || event.optString("action") != "fruitrottle_round_bets") return@Listener
+            val payload = event.optJSONObject("payload") ?: return@Listener
+            onRoundBets.call(payload)
+        }
+        val universalOnlineCountListener = Emitter.Listener { args ->
+            val event = args.firstOrNull() as? JSONObject ?: return@Listener
+            if (event.optInt("schemaVersion") != 1 || event.optString("category") != "games" || event.optString("action") != "fruitrottle_online_count") return@Listener
+            val payload = event.optJSONObject("payload") ?: return@Listener
+            onOnlineCount.call(payload)
+        }
+        fruitGameSocket?.on("zyora_universal_event", universalRoundBetsListener)
+        fruitGameSocket?.on("zyora_universal_event", universalOnlineCountListener)
         val universalWinnersListener = Emitter.Listener { args ->
             val event = args.firstOrNull() as? JSONObject ?: return@Listener
             if (event.optInt("schemaVersion") != 1 || event.optString("category") != "games" || event.optString("action") != "fruitparty_top_winners_v2") return@Listener
@@ -3276,8 +3288,8 @@ fun FruitRottle(onClose: () -> Unit = {}) {
 
         onDispose {
             fruitGameSocket?.off(Socket.EVENT_CONNECT, onGameConnect)
-            fruitGameSocket?.off("fruitrottle_round_bets", onRoundBets)
-            fruitGameSocket?.off("fruitrottle_online_count", onOnlineCount)
+            fruitGameSocket?.off("zyora_universal_event", universalRoundBetsListener)
+            fruitGameSocket?.off("zyora_universal_event", universalOnlineCountListener)
             fruitGameSocket?.off("zyora_universal_event", universalWinnersListener)
             fruitGameSocket?.emit("fruitrottle_game_leave")
             fruitGameSocket?.disconnect(); fruitGameSocket?.close()
