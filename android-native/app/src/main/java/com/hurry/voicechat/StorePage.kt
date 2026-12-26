@@ -1839,14 +1839,14 @@ fun StorePage(onBack: () -> Unit = {}, initialView: String = "store", userId: St
         }
         socket.on("store_inventory_snapshot", applyInventory)
         socket.on("store_inventory_updated", applyInventory)
-        socket.on("wallet_balance_updated", walletListener)
+        socket.on("wallet_event", walletListener)
         socket.on(io.socket.client.Socket.EVENT_CONNECT, connectListener)
         socket.connect()
         if (socket.connected()) subscribe()
         onDispose {
             socket.off("store_inventory_snapshot", applyInventory)
             socket.off("store_inventory_updated", applyInventory)
-            socket.off("wallet_balance_updated", walletListener)
+            socket.off("wallet_event", walletListener)
             socket.off(io.socket.client.Socket.EVENT_CONNECT, connectListener)
             socket.disconnect()
             socket.close()
