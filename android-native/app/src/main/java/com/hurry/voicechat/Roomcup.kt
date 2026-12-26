@@ -117,14 +117,9 @@ fun RoomCupSheet(roomId:String,userId:String,userName:String,userImage:String,on
     var mine by remember { mutableStateOf<CupEntry?>(null) }
     var loading by remember { mutableStateOf(true) }
 
-    // Request one authoritative roster when Online Users opens. After this,
-    // RoomPage's existing room_presence Socket.IO push keeps the list current
-    // on joins/leaves; polling every 2.5s only repeated the same request.
-    LaunchedEffect(roomSocket, roomId, selectedOnline) {
-        if (selectedOnline && roomSocket?.connected() == true) {
-            roomSocket.emit("room_presence_request", JSONObject().put("roomId", roomId))
-        }
-    }
+    // The Room Cup bootstrap also returns the room roster when Online Users
+    // is selected, so opening this sheet needs only one initial Socket.IO request.
+    // RoomPage's existing room_presence push keeps joins/leaves live afterwards.
 
     
     // Swipe state handle karne ke liye
@@ -208,7 +203,8 @@ fun RoomCupSheet(roomId:String,userId:String,userName:String,userImage:String,on
         }
         val connectListener = Emitter.Listener {
             roomSocket?.emit("room_cup_snapshot_request",
-                JSONObject().put("roomId", roomId).put("period", period).put("userId", userId))
+                JSONObject().put("roomId", roomId).put("period", period).put("userId", userId)
+                    .put("includePresence", selectedOnline))
         }
         roomSocket?.on("room_cup_updated", listener)
         roomSocket?.on("room_cup_snapshot", snapshotListener)
