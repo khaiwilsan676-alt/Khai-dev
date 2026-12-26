@@ -688,6 +688,17 @@ fun HomeScreen(
                         leaderboards.optJSONObject(index)?.let(::applyLeaderboardSnapshot)
                     }
                 }
+                // All migrated realtime categories arrive through one versioned event.
+                val universalEventListener = Emitter.Listener { args ->
+                    val envelope = args.firstOrNull() as? JSONObject ?: return@Listener
+                    if (envelope.optInt("schemaVersion", 0) != 1) return@Listener
+                    when (envelope.optString("action")) {
+                        "home_bootstrap_snapshot" -> {
+                            val snapshot = envelope.optJSONObject("payload") ?: return@Listener
+                            applyHomeBootstrap(snapshot)
+                        }
+                    }
+                }
                 val storeInventoryListener = Emitter.Listener { args ->
                     val payload = args.firstOrNull() as? JSONObject ?: return@Listener
                     val eventUserId = payload.optString("userId")
@@ -720,10 +731,11 @@ fun HomeScreen(
                         // One request returns the complete initial Home payload.
                         socket.emit("home_bootstrap_snapshot_request", JSONObject().put("token", token), Ack { ackArgs ->
                             val payload = ackArgs.firstOrNull() as? JSONObject ?: return@Ack
-                            if (payload.optBoolean("ok")) applyHomeBootstrap(payload)
+                            if (!payload.optBoolean("ok")) return@Ack
                         })
                     }
                 }
+                socket.on("zyora_universal_event", universalEventListener)
                 socket.on("home_banners_updated", homeBannersListener)
                 socket.on("home_account_snapshot", homeAccountListener)
                 socket.on("store_inventory_snapshot", storeInventoryListener)
@@ -738,6 +750,7 @@ fun HomeScreen(
                 socket.on(Socket.EVENT_CONNECT, connectListener)
                 socket.connect()
                 onDispose {
+                    socket.off("zyora_universal_event", universalEventListener)
                     socket.off("home_banners_updated", homeBannersListener)
                     socket.off("home_account_snapshot", homeAccountListener)
                     socket.off("store_inventory_snapshot", storeInventoryListener)
