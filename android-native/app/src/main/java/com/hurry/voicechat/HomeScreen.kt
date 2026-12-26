@@ -262,7 +262,7 @@ internal fun syncHomeLeaderboardAvatarCache(
             raw.isBlank() || raw.equals("null", true) || raw.equals("undefined", true) -> ""
             raw.startsWith("data:image/", true) || raw.startsWith("content:", true) || raw.startsWith("file:", true) -> raw
             raw.startsWith("http://", true) || raw.startsWith("https://", true) -> raw.replace(
-                Regex("^https?://(?:zyora-group-voice-chat|zyora-server(?:-[a-z0-9]+)?)\\\\.onrender\\\\.com", RegexOption.IGNORE_CASE),
+                Regex("^https?://(?:zyora-group-voice-chat|zyora-server(?:-[a-z0-9]+)?)\\.onrender\\.com", RegexOption.IGNORE_CASE),
                 SocketIOConfig.BASE_URL.trimEnd('/')
             )
             raw.startsWith("/") -> SocketIOConfig.BASE_URL.trimEnd('/') + raw
