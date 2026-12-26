@@ -553,7 +553,9 @@ fun HomeScreen(
                                 val database = dao ?: return@runCatching
                                 if (parsed.isEmpty()) database.clearAll()
                                 else {
-                                    database.insertAll(parsed.map {
+                                    // Persist the reconciled rows, not raw partial rows that may
+                                    // contain a generic fallback instead of the room's custom DP.
+                                    database.insertAll(stableParsed.map {
                                         RoomEntity(it.id, it.name, it.country, it.image, it.accountId, System.currentTimeMillis(), it.locked)
                                     })
                                     database.deleteMissing(stableParsed.map { it.id })
