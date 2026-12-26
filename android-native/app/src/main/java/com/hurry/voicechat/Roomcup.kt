@@ -196,6 +196,14 @@ fun RoomCupSheet(roomId:String,userId:String,userName:String,userImage:String,on
             }
             entries = (0 until array.length()).mapNotNull { index -> array.optJSONObject(index)?.let(::parseSnapshotEntry) }
             mine = payload.optJSONObject("currentUser")?.let(::parseSnapshotEntry)
+            // Share the exact Room Cup weekly total with Room Support.
+            // This is a local read-through cache; no extra network request is made.
+            if (period == "weekly") {
+                context.getSharedPreferences("zyora_room_cup_weekly_cache", android.content.Context.MODE_PRIVATE)
+                    .edit()
+                    .putLong("weekly_room_coins_$roomId", payload.optLong("totalRoomCoins", 0L).coerceAtLeast(0L))
+                    .apply()
+            }
             loading = false
         }
         val connectListener = Emitter.Listener {
