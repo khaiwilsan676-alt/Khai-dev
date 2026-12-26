@@ -52,8 +52,10 @@ import io.socket.client.Socket
 import io.socket.emitter.Emitter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Calendar
@@ -2722,38 +2724,46 @@ fun Lucky777(
     val todayWin = remember(history) { history.sumOf { it.winAmount } }
 
     LaunchedEffect(Unit) {
+        // Room/JSON history reads are disk work: keep them off Compose's main thread.
+        // Do not add a fake progress animation after the saved snapshot is ready.
         runCatching {
-            balance = dao.getUserData()?.balance ?: 82927L
-            val arr = JSONArray(
-                context.getSharedPreferences("lucky777_native", Context.MODE_PRIVATE)
-                    .getString("history", "[]")
-            )
-            history = (0 until arr.length()).mapNotNull { i ->
-                arr.optJSONObject(i)?.let { obj ->
-                    val betsObj = obj.optJSONObject("betsMap")
-                    val loadedBets = buildMap<String, Long> {
-                        if (betsObj != null) {
-                            val keys = betsObj.keys()
-                            while (keys.hasNext()) {
-                                val k = keys.next()
-                                val v = betsObj.optLong(k, 0L)
-                                if (v > 0L) put(k, v)
+            val cachedSnapshot = withContext(Dispatchers.IO) {
+                val cachedBalance = dao.getUserData()?.balance ?: 82927L
+                val arr = JSONArray(
+                    context.getSharedPreferences("lucky777_native", Context.MODE_PRIVATE)
+                        .getString("history", "[]")
+                )
+                val cachedHistory = (0 until arr.length()).mapNotNull { i ->
+                    arr.optJSONObject(i)?.let { obj ->
+                        val betsObj = obj.optJSONObject("betsMap")
+                        val loadedBets = buildMap<String, Long> {
+                            if (betsObj != null) {
+                                val keys = betsObj.keys()
+                                while (keys.hasNext()) {
+                                    val k = keys.next()
+                                    val v = betsObj.optLong(k, 0L)
+                                    if (v > 0L) put(k, v)
+                                }
                             }
                         }
+                        L7Round(
+                            round = obj.optInt("round"),
+                            winner = obj.optString("winner"),
+                            time = obj.optLong("time"),
+                            myBet = obj.optLong("myBet", 0L),
+                            winAmount = obj.optLong("winAmount", 0L),
+                            betsMap = loadedBets,
+                            balanceBefore = obj.optLong("balanceBefore", 0L),
+                            balanceAfter = obj.optLong("balanceAfter", 0L)
+                        )
                     }
-                    L7Round(
-                        round = obj.optInt("round"),
-                        winner = obj.optString("winner"),
-                        time = obj.optLong("time"),
-                        myBet = obj.optLong("myBet", 0L),
-                        winAmount = obj.optLong("winAmount", 0L),
-                        betsMap = loadedBets,
-                        balanceBefore = obj.optLong("balanceBefore", 0L),
-                        balanceAfter = obj.optLong("balanceAfter", 0L)
-                    )
-                }
-            }.filter { it.time >= l7Reset() }.sortedBy { it.round }.takeLast(200)
+                }.filter { it.time >= l7Reset() }.sortedBy { it.round }.takeLast(200)
+                cachedBalance to cachedHistory
+            }
+            balance = cachedSnapshot.first
+            history = cachedSnapshot.second
         }
+        // Preserve the original in-game loading screen and its progress animation.
         for (step in 1..50) {
             loadingProgress = step / 50f
             delay(24)
