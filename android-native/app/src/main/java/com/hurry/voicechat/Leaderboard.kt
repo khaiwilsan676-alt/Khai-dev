@@ -687,7 +687,7 @@ private fun LeaderboardChromaImage(url: String, contentDescription: String?, mod
             bitmap = withContext(Dispatchers.IO) {
                 runCatching {
                     LeaderboardChromaCache.images.get(url) ?: run {
-                        val connection = ZyoraHttpGateway.openConnection(url).apply {
+                        val connection = URL(url).openConnection().apply {
                             connectTimeout = 7_000
                             readTimeout = 9_000
                             useCaches = true
@@ -1379,7 +1379,7 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
                                 )
                             }
                             LeaderboardChromaImage(
-                                url = raw + "file_000000006bc882118206787e86f026f0.png",
+                                url = "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/file_000000006bc882118206787e86f026f0.png",
                                 contentDescription = "Rank 1 Frame",
                                 modifier = Modifier.offset(y = 2.dp).requiredSize(300.dp)
                             )
@@ -1446,7 +1446,7 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
                                         )
                                     }
                                     LeaderboardChromaImage(
-                                        url = raw + "IMG_20261119_021124.png",
+                                        url = "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/IMG_20261119_021124.png",
                                         contentDescription = "Rank 2 frame",
                                         modifier = Modifier.fillMaxWidth().requiredHeight(225.dp),
                                         contentScale = ContentScale.FillWidth
@@ -1508,7 +1508,7 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
                                         )
                                     }
                                     LeaderboardChromaImage(
-                                        url = raw + "file_000000006f108211a4a5d64cb1ecf702.png",
+                                        url = "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/file_000000006f108211a4a5d64cb1ecf702.png",
                                         contentDescription = "Rank 3 frame",
                                         modifier = Modifier.fillMaxWidth().requiredHeight(215.dp),
                                         contentScale = ContentScale.FillWidth
