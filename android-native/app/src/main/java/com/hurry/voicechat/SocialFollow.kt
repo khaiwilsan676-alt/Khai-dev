@@ -50,7 +50,7 @@ object SocialFollowApi {
     suspend fun snapshot(context:Context, userId:String, targetId:String):SocialFollowSnapshot?=withContext(Dispatchers.IO){
         if(userId.isBlank()||targetId.isBlank())return@withContext null
         runCatching {
-            val root=SocketIOConfig.requestAuthenticatedCommand("follow_snapshot_request", JSONObject().put("targetUid", targetId).put("followerId", userId))
+            val root=SocketIOConfig.requestSocialFollowCommand("follow_snapshot_request", JSONObject().put("targetUid", targetId).put("followerId", userId))
             val snap=SocialFollowSnapshot(root.optInt("followers"),root.optInt("followingCount"),root.optInt("friends"),root.optBoolean("isFollowing",root.optBoolean("following")))
             saveSnapshot(context,targetId,snap)
             snap
@@ -70,7 +70,7 @@ object SocialFollowApi {
                 .put("action", if (follow) "follow" else "unfollow")
             // Follow/Unfollow is a direct authenticated Socket.IO command.
             // No HTTP mutation, retry GET, polling, or screen refresh.
-            val root = SocketIOConfig.requestAuthenticatedCommand("follow_mutate", body)
+            val root = SocketIOConfig.requestSocialFollowCommand("follow_mutate", body)
             if (!root.optBoolean("success", false)) error("Follow update was not accepted")
             val confirmed = root.optBoolean("isFollowing", root.optBoolean("following", follow))
             if (confirmed != follow) error("Server did not confirm the requested follow state")
@@ -200,7 +200,7 @@ object SocialFollowApi {
             var pageCount = 0
             while (hasMore && pageCount < 100) {
                 val root = if (type.equals("fans", ignoreCase = true)) {
-                    SocketIOConfig.requestAuthenticatedCommand("follow_list_request", JSONObject().put("targetUid", userId).put("limit", 100).put("offset", offset))
+                    SocketIOConfig.requestSocialFollowCommand("follow_list_request", JSONObject().put("targetUid", userId).put("limit", 100).put("offset", offset))
                 } else {
                     var response = SocketIOConfig.requestAuthenticatedCommand("follow_list_request", JSONObject().put("targetUid", userId).put("type", type).put("limit", 100).put("offset", offset))
                     // Some older installs stored the Firebase UID as the follow-edge
