@@ -3265,14 +3265,20 @@ fun FruitRottle(onClose: () -> Unit = {}) {
         fruitGameSocket?.on(Socket.EVENT_CONNECT, onGameConnect)
         fruitGameSocket?.on("fruitrottle_round_bets", onRoundBets)
         fruitGameSocket?.on("fruitrottle_online_count", onOnlineCount)
-        fruitGameSocket?.on("fruitparty_top_winners_v2", onPreviousWinners)
+        val universalWinnersListener = Emitter.Listener { args ->
+            val event = args.firstOrNull() as? JSONObject ?: return@Listener
+            if (event.optInt("schemaVersion") != 1 || event.optString("category") != "games" || event.optString("action") != "fruitparty_top_winners_v2") return@Listener
+            val payload = event.optJSONObject("payload") ?: return@Listener
+            onPreviousWinners.call(payload)
+        }
+        fruitGameSocket?.on("zyora_universal_event", universalWinnersListener)
         if (fruitGameSocket?.connected() != true) fruitGameSocket?.connect()
 
         onDispose {
             fruitGameSocket?.off(Socket.EVENT_CONNECT, onGameConnect)
             fruitGameSocket?.off("fruitrottle_round_bets", onRoundBets)
             fruitGameSocket?.off("fruitrottle_online_count", onOnlineCount)
-            fruitGameSocket?.off("fruitparty_top_winners_v2", onPreviousWinners)
+            fruitGameSocket?.off("zyora_universal_event", universalWinnersListener)
             fruitGameSocket?.emit("fruitrottle_game_leave")
             fruitGameSocket?.disconnect(); fruitGameSocket?.close()
         }
