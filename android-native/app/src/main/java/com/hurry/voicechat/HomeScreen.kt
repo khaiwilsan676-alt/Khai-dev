@@ -761,7 +761,7 @@ fun HomeScreen(
                         // Room occupancy is delivered in the same universal envelope
                         // as all other app realtime updates; do not wait for a catalogue
                         // refresh or an HTTP read to update the category-card count.
-                        "global_room_presence" -> {
+                        envelope.optString("action") == "global_room_presence" -> {
                             val snapshot = envelope.optJSONObject("payload") ?: return@Listener
                             applyRoomPresenceSnapshot(snapshot)
                         }
