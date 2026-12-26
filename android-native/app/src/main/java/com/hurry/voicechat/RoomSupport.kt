@@ -2,6 +2,8 @@ package com.hurry.voicechat
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -43,6 +45,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import coil3.compose.AsyncImage
+import coil3.request.CachePolicy
+import coil3.request.ImageRequest
+import coil3.size.Size
 import kotlinx.coroutines.delay
 import java.util.Calendar
 import java.util.TimeZone
@@ -68,12 +73,15 @@ import kotlin.coroutines.resumeWithException
 private const val ROOM_SUPPORT_HEADER = "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/IMG_20261018_165235.png"
 private const val ROOM_SUPPORT_BACK_ICON = "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/file_000000006ad88211b52616418e319e94.png"
 
+// Top header image ka exact aspect ratio memory me save rahega taaki blue gap/collapse na ho
+private var cachedRoomSupportHeaderRatio: Float? = null
+
 @Composable
 fun RoomSupport(onBack: () -> Unit, isVisible: Boolean = true) {
     BackHandler(enabled = isVisible, onBack = onBack)
-    
+
     // Light blue color
-    val bgColor = Color(0xFF0F265C) 
+    val bgColor = Color(0xFF0F265C)
 
     // Popup State
     var popupMessage by remember { mutableStateOf<String?>(null) }
@@ -91,7 +99,7 @@ fun RoomSupport(onBack: () -> Unit, isVisible: Boolean = true) {
             .fillMaxSize()
             .background(bgColor)
     ) {
-        
+
         // Pura Content aur top bar scrollable banaya gaya hai
         RoomSupportContent(
             bgColor = bgColor,
@@ -246,7 +254,7 @@ private fun parseRoomSupport(j:JSONObject):RoomSupportSnapshot{
 private fun roomSupportCoinLabel(v:Long):String=when{v>=1_000_000_000->String.format(java.util.Locale.US,"%.2fB",v/1_000_000_000.0);v>=1_000_000->String.format(java.util.Locale.US,"%.2fM",v/1_000_000.0);v>=1_000->String.format(java.util.Locale.US,"%.1fK",v/1_000.0);else->v.toString()}
 
 // ==========================================
-// 1. ROOM SUPPORT PAGE 
+// 1. ROOM SUPPORT PAGE
 // ==========================================
 @Composable
 fun RoomSupportContent(bgColor:Color,onShowPopup:(String)->Unit,onBack:()->Unit,isVisible:Boolean){
@@ -261,6 +269,52 @@ fun RoomSupportContent(bgColor:Color,onShowPopup:(String)->Unit,onBack:()->Unit,
  var loading by remember{mutableStateOf(data.roomId.isBlank())}
  var hasLoaded by remember{mutableStateOf(data.roomId.isNotBlank())}
  val currentData by rememberUpdatedState(data)
+
+ // Top header image load & retry state taaki blue-blank bug na aaye
+ var headerLoaded by remember { mutableStateOf(false) }
+ var headerLoadTimedOut by remember { mutableStateOf(false) }
+ var headerRetryCount by remember { mutableIntStateOf(0) }
+ var headerPendingRetry by remember { mutableStateOf(false) }
+ var headerAspectRatio by remember { mutableStateOf(cachedRoomSupportHeaderRatio) }
+
+ LaunchedEffect(isVisible, headerLoaded) {
+  if (isVisible && !headerLoaded) {
+   headerLoadTimedOut = false
+   delay(4000L)
+   if (!headerLoaded) headerLoadTimedOut = true
+  }
+ }
+
+ LaunchedEffect(headerPendingRetry) {
+  if (headerPendingRetry && !headerLoaded && headerRetryCount < 3) {
+   delay(900L)
+   headerRetryCount++
+   headerPendingRetry = false
+  }
+ }
+
+ val headerImageRequest = remember(context, headerRetryCount) {
+  val url = if (headerRetryCount == 0) ROOM_SUPPORT_HEADER else "$ROOM_SUPPORT_HEADER?retry=$headerRetryCount"
+  ImageRequest.Builder(context)
+   .data(url)
+   .size(Size.ORIGINAL)
+   .memoryCachePolicy(CachePolicy.ENABLED)
+   .diskCachePolicy(CachePolicy.ENABLED)
+   .memoryCacheKey("room_support_header_img")
+   .diskCacheKey("room_support_header_img")
+   .build()
+ }
+
+ val backIconRequest = remember(context) {
+  ImageRequest.Builder(context)
+   .data(ROOM_SUPPORT_BACK_ICON)
+   .memoryCachePolicy(CachePolicy.ENABLED)
+   .diskCachePolicy(CachePolicy.ENABLED)
+   .memoryCacheKey("room_support_back_icon")
+   .diskCacheKey("room_support_back_icon")
+   .build()
+ }
+
  LaunchedEffect(isVisible){
   if(!isVisible) return@LaunchedEffect
   var liveSocket: Socket? = null
@@ -302,11 +356,53 @@ fun RoomSupportContent(bgColor:Color,onShowPopup:(String)->Unit,onBack:()->Unit,
    if(!hasLoaded) onShowPopup(e.message?:"Could not load your room")
   }finally{loading=false}
  }
+
+ val showWhiteLoading = loading || (!headerLoaded && !headerLoadTimedOut)
+
  Box(Modifier.fillMaxSize()) {
  Column(Modifier.fillMaxSize().verticalScroll(scroll)){
   Box(Modifier.fillMaxWidth()){
-   AsyncImage(model=ROOM_SUPPORT_HEADER,contentDescription=null,modifier=Modifier.fillMaxWidth(),contentScale=ContentScale.FillWidth)
-   AsyncImage(model=ROOM_SUPPORT_BACK_ICON,contentDescription="Back",modifier=Modifier.statusBarsPadding().padding(16.dp).size(34.dp).clickable(interactionSource=remember{MutableInteractionSource()},indication=null){onBack()},contentScale=ContentScale.Fit)
+   AsyncImage(
+    model = headerImageRequest,
+    contentDescription = null,
+    modifier = Modifier
+     .fillMaxWidth()
+     .then(
+      if (headerAspectRatio != null) {
+       Modifier.aspectRatio(headerAspectRatio!!)
+      } else {
+       Modifier.defaultMinSize(minHeight = 220.dp)
+      }
+     ),
+    contentScale = ContentScale.FillWidth,
+    onSuccess = { state ->
+     val intrinsic = state.painter.intrinsicSize
+     if (intrinsic.width.isFinite() && intrinsic.height.isFinite() && intrinsic.width > 0f && intrinsic.height > 0f) {
+      val ratio = intrinsic.width / intrinsic.height
+      cachedRoomSupportHeaderRatio = ratio
+      headerAspectRatio = ratio
+     }
+     headerLoaded = true
+     headerPendingRetry = false
+    },
+    onError = {
+     if (headerRetryCount < 3) {
+      headerPendingRetry = true
+     } else {
+      headerLoadTimedOut = true
+     }
+    }
+   )
+   AsyncImage(
+    model = backIconRequest,
+    contentDescription = "Back",
+    modifier = Modifier
+     .statusBarsPadding()
+     .padding(16.dp)
+     .size(34.dp)
+     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onBack() },
+    contentScale = ContentScale.Fit
+   )
   }
   Column(Modifier.fillMaxWidth().offset(y=(-30).dp).padding(horizontal=10.dp)){
    RoomStatsTable(data);Spacer(Modifier.height(16.dp))
@@ -328,23 +424,41 @@ fun RoomSupportContent(bgColor:Color,onShowPopup:(String)->Unit,onBack:()->Unit,
   }
   Spacer(Modifier.height(32.dp))
  }
- if(loading) RoomSupportLeaderboardLoading(Modifier.align(Alignment.Center))
+ AnimatedVisibility(
+  visible = showWhiteLoading,
+  modifier = Modifier.fillMaxSize(),
+  enter = fadeIn(tween(100)),
+  exit = fadeOut(tween(220))
+ ) {
+  RoomSupportLeaderboardLoading(Modifier.fillMaxSize())
+ }
  }
 }
+
 @Composable
 private fun RoomSupportLeaderboardLoading(modifier: Modifier = Modifier) {
- val progress by androidx.compose.animation.core.animateFloatAsState(
-  targetValue = 1f,
-  animationSpec = androidx.compose.animation.core.tween(650),
+ var started by remember { mutableStateOf(false) }
+ LaunchedEffect(Unit) {
+  started = true
+ }
+ val progress by animateFloatAsState(
+  targetValue = if (started) 0.92f else 0.08f,
+  animationSpec = tween(durationMillis = 850),
   label = "roomSupportLoadingProgress"
  )
- Box(modifier.fillMaxSize().background(Color(0xFF0F265C)), contentAlignment = Alignment.Center) {
+ Box(
+  modifier
+   .fillMaxSize()
+   .background(Color.White)
+   .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
+  contentAlignment = Alignment.Center
+ ) {
   Column(Modifier.fillMaxWidth().padding(horizontal = 36.dp), horizontalAlignment = Alignment.CenterHorizontally) {
    Box(Modifier.fillMaxWidth().height(12.dp).clip(CircleShape).background(Color(0xFFC5C7C9))) {
-    Box(Modifier.fillMaxHeight().fillMaxWidth(progress.coerceIn(0.03f,1f)).clip(CircleShape).background(Color(0xFF3BD5E6)))
+    Box(Modifier.fillMaxHeight().fillMaxWidth(progress.coerceIn(0.03f, 1f)).clip(CircleShape).background(Color(0xFF3BD5E6)))
    }
    Spacer(Modifier.height(14.dp))
-   Text("Loading...", color=Color(0xFF707070), fontSize=17.sp, textAlign=TextAlign.Center)
+   Text("Loading...", color = Color(0xFF707070), fontSize = 17.sp, textAlign = TextAlign.Center)
   }
  }
 }
@@ -380,7 +494,7 @@ fun RewardCountdownCard() {
 
     val timeString = "${days}Day ${hours.toString().padStart(2, '0')}:${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}"
 
-    val borderColor = Color(0xFF388FC2) 
+    val borderColor = Color(0xFF388FC2)
     val headerGradient = Brush.verticalGradient(listOf(Color(0xFFFFF0C9), Color(0xFFFFE2A3)))
     val bodyBgSolid = Color(0xFF0D4880)
     val mdCorner = RoundedCornerShape(12.dp)
@@ -390,14 +504,14 @@ fun RewardCountdownCard() {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .border(2.dp, borderColor, mdCorner) 
+            .border(2.dp, borderColor, mdCorner)
             .clip(mdCorner)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(headerGradient)
-                .padding(horizontal = 12.dp, vertical = 6.dp), 
+                .padding(horizontal = 12.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center
         ) {
@@ -405,12 +519,12 @@ fun RewardCountdownCard() {
                 imageVector = Icons.Default.CardGiftcard,
                 contentDescription = "Gift",
                 tint = headingColor,
-                modifier = Modifier.size(20.dp) 
+                modifier = Modifier.size(20.dp)
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text(
                 text = "Reward send time:",
-                color = headingColor, 
+                color = headingColor,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Medium
             )
@@ -450,7 +564,7 @@ fun TargetRewardTable() {
     val titleColor = Color(0xFF155B91)
     val mdCorner = RoundedCornerShape(12.dp)
 
-    val headerSize = 9.sp 
+    val headerSize = 9.sp
     val dataSize = 10.sp
 
     Column(
@@ -464,7 +578,7 @@ fun TargetRewardTable() {
             modifier = Modifier
                 .fillMaxWidth()
                 .background(headerBg)
-                .padding(vertical = 4.dp), 
+                .padding(vertical = 4.dp),
             contentAlignment = Alignment.Center
         ) {
             Text(
@@ -513,7 +627,7 @@ fun TargetRewardTable() {
                 ValueCell(data.visitors, Modifier.weight(1f), textColorLight, dataSize)
                 VerticalDivider(borderColor)
                 ValueCell(data.roomCoins, Modifier.weight(1f), textColorLight, dataSize)
-                VerticalDivider(borderColor) 
+                VerticalDivider(borderColor)
                 ValueCell(data.totalCoins, Modifier.weight(1f), textColorLight, dataSize, FontWeight.Bold)
                 VerticalDivider(borderColor)
                 ValueCell(data.ownerCoins, Modifier.weight(1f), textColorLight, dataSize)
@@ -590,7 +704,7 @@ private fun ThisWeekCountdownCard(onShowPopup:(String)->Unit,data:RoomSupportSna
 @Composable
 fun RulesSection() {
     val textColor = Color(0xFFEAF5FF)
-    val highlightColor = Color(0xFFFFD700) 
+    val highlightColor = Color(0xFFFFD700)
 
     Column(
         modifier = Modifier
@@ -600,12 +714,12 @@ fun RulesSection() {
         Text(
             text = "Rules",
             color = highlightColor,
-            fontSize = 20.sp, 
+            fontSize = 20.sp,
             fontWeight = FontWeight.Medium,
             modifier = Modifier.align(Alignment.CenterHorizontally),
             textAlign = TextAlign.Center
         )
-        
+
         Spacer(modifier = Modifier.height(12.dp))
 
         Text(
@@ -616,7 +730,7 @@ fun RulesSection() {
             },
             color = textColor, fontSize = 12.sp, lineHeight = 16.sp
         )
-        
+
         Spacer(modifier = Modifier.height(8.dp))
 
         Text(
@@ -665,7 +779,7 @@ fun RulesSection() {
             text = "6. Cheating and violations are prohibited. Once discovered, all rewards will be cancelled.",
             color = textColor, fontSize = 12.sp, lineHeight = 16.sp
         )
-        
+
         Spacer(modifier = Modifier.height(16.dp))
 
         Text(
@@ -680,9 +794,9 @@ fun RulesSection() {
 
 @Composable
 private fun HeaderCell(
-    text: String, 
-    modifier: Modifier = Modifier, 
-    color: Color, 
+    text: String,
+    modifier: Modifier = Modifier,
+    color: Color,
     fontSize: androidx.compose.ui.unit.TextUnit = 11.sp,
     fontWeight: FontWeight = FontWeight.Normal
 ) {
@@ -698,9 +812,9 @@ private fun HeaderCell(
 
 @Composable
 private fun ValueCell(
-    text: String, 
-    modifier: Modifier = Modifier, 
-    color: Color, 
+    text: String,
+    modifier: Modifier = Modifier,
+    color: Color,
     fontSize: androidx.compose.ui.unit.TextUnit = 14.sp,
     fontWeight: FontWeight = FontWeight.Normal
 ) {
@@ -728,18 +842,18 @@ fun calculateSecondsUntilNextWednesday(): Long {
     val timeZone = TimeZone.getTimeZone("Asia/Kolkata")
     val now = Calendar.getInstance(timeZone)
     val nextWed = Calendar.getInstance(timeZone)
-    
+
     var daysToAdd = Calendar.WEDNESDAY - now.get(Calendar.DAY_OF_WEEK)
     if (daysToAdd <= 0) {
         daysToAdd += 7
     }
-    
+
     nextWed.add(Calendar.DAY_OF_YEAR, daysToAdd)
     nextWed.set(Calendar.HOUR_OF_DAY, 0)
     nextWed.set(Calendar.MINUTE, 0)
     nextWed.set(Calendar.SECOND, 0)
     nextWed.set(Calendar.MILLISECOND, 0)
-    
+
     val diffMillis = nextWed.timeInMillis - now.timeInMillis
     return if (diffMillis > 0) diffMillis / 1000L else 7 * 24 * 3600L
 }
@@ -753,7 +867,7 @@ fun isMondayOrTuesday(): Boolean {
 }
 
 data class TargetRewardRow(
-    val lv: String, val visitors: String, val roomCoins: String, val totalCoins: String, 
+    val lv: String, val visitors: String, val roomCoins: String, val totalCoins: String,
     val ownerCoins: String, val partnerCoins: String, val numPartners: String
 )
 
