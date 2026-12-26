@@ -51,90 +51,104 @@ object SocketIOConfig {
         }
     }
 
-    /**
-     * Request a one-shot authenticated live snapshot over Socket.IO. This is for
-     * read-only application snapshots that the server exposes as acknowledged
-     * events; it deliberately does not create an HTTP fallback or polling loop.
-     */
-    suspend fun requestAuthenticatedSnapshot(event: String, payload: JSONObject): JSONObject {
-        val token = getFirebaseIdToken() ?: error("Please sign in again.")
-        val socket = IO.socket(BASE_URL, IO.Options().apply {
-            transports = arrayOf("websocket")
-            reconnection = false
-            timeout = 12_000
-            extraHeaders = mapOf("Authorization" to listOf("Bearer $token"))
-        })
-        try {
-            return withTimeout(15_000L) {
-                suspendCancellableCoroutine { continuation ->
-                    val connectListener = io.socket.emitter.Emitter.Listener {
-                        socket.emit(event, payload, Ack { args ->
-                            if (!continuation.isActive) return@Ack
-                            val response = args.firstOrNull() as? JSONObject
-                            if (response == null || !response.optBoolean("ok")) {
-                                continuation.resumeWithException(
-                                    IllegalStateException(response?.optString("error")?.ifBlank { null } ?: "Snapshot request failed")
-                                )
-                            } else {
-                                continuation.resume(response)
+    // Reuse one authenticated WebSocket for all read snapshots and commands.
+    // Previously every page request opened a fresh TLS/WebSocket connection;
+    // after reinstall, many pages doing this sequentially caused long startup delays.
+    private val authenticatedRequestSocketMutex = Mutex()
+    @Volatile private var authenticatedRequestSocket: Socket? = null
+    @Volatile private var authenticatedRequestToken: String = ""
+
+    private suspend fun sharedAuthenticatedRequestSocket(token: String): Socket =
+        authenticatedRequestSocketMutex.withLock {
+            var active = authenticatedRequestSocket
+            if (active == null || authenticatedRequestToken != token) {
+                runCatching { active?.disconnect(); active?.close() }
+                active = IO.socket(BASE_URL, IO.Options().apply {
+                    transports = arrayOf("websocket")
+                    reconnection = true
+                    reconnectionAttempts = Int.MAX_VALUE
+                    reconnectionDelay = 500
+                    reconnectionDelayMax = 3000
+                    timeout = 10_000
+                    extraHeaders = mapOf("Authorization" to listOf("Bearer $token"))
+                })
+                authenticatedRequestSocket = active
+                authenticatedRequestToken = token
+            }
+            val socket = active ?: error("Server connection unavailable")
+            if (!socket.connected()) {
+                try {
+                    withTimeout(12_000L) {
+                        suspendCancellableCoroutine<Unit> { continuation ->
+                            val connected = io.socket.emitter.Emitter.Listener {
+                                if (continuation.isActive) continuation.resume(Unit)
                             }
-                        })
-                    }
-                    socket.once(Socket.EVENT_CONNECT, connectListener)
-                    socket.connect()
-                    continuation.invokeOnCancellation {
-                        socket.off(Socket.EVENT_CONNECT, connectListener)
-                        socket.disconnect()
-                        socket.close()
-                    }
-                }
-            }
-        } finally {
-            socket.disconnect()
-            socket.close()
-        }
-    }
-
-
-    /** Authenticated one-shot command over WebSocket; never falls back to HTTP. */
-    suspend fun requestAuthenticatedCommand(event: String, payload: JSONObject): JSONObject {
-        val token = getFirebaseIdToken() ?: error("Please sign in again.")
-        val socket = IO.socket(BASE_URL, IO.Options().apply {
-            transports = arrayOf("websocket")
-            reconnection = false
-            timeout = 12_000
-            extraHeaders = mapOf("Authorization" to listOf("Bearer $token"))
-        })
-        try {
-            return withTimeout(20_000L) {
-                suspendCancellableCoroutine { continuation ->
-                    val connectListener = io.socket.emitter.Emitter.Listener {
-                        val command = JSONObject(payload.toString()).put("token", token)
-                        socket.emit(event, command, Ack { args ->
-                            if (!continuation.isActive) return@Ack
-                            val response = args.firstOrNull() as? JSONObject
-                            if (response == null || !response.optBoolean("success")) {
-                                continuation.resumeWithException(
-                                    IllegalStateException(response?.optString("error")?.ifBlank { null }
-                                        ?: "Socket command failed")
+                            val failed = io.socket.emitter.Emitter.Listener { args ->
+                                if (continuation.isActive) continuation.resumeWithException(
+                                    IllegalStateException(args.firstOrNull()?.toString() ?: "Server connection failed")
                                 )
-                            } else continuation.resume(response)
-                        })
+                            }
+                            socket.once(Socket.EVENT_CONNECT, connected)
+                            socket.once(Socket.EVENT_CONNECT_ERROR, failed)
+                            socket.connect()
+                            continuation.invokeOnCancellation {
+                                socket.off(Socket.EVENT_CONNECT, connected)
+                                socket.off(Socket.EVENT_CONNECT_ERROR, failed)
+                            }
+                        }
                     }
-                    socket.once(Socket.EVENT_CONNECT, connectListener)
-                    socket.connect()
-                    continuation.invokeOnCancellation {
-                        socket.off(Socket.EVENT_CONNECT, connectListener)
-                        socket.disconnect()
-                        socket.close()
+                } catch (error: Throwable) {
+                    if (authenticatedRequestSocket === socket) {
+                        authenticatedRequestSocket = null
+                        authenticatedRequestToken = ""
                     }
+                    runCatching { socket.disconnect(); socket.close() }
+                    throw error
                 }
             }
-        } finally {
-            socket.disconnect()
-            socket.close()
+            socket
+        }
+
+    private suspend fun emitAuthenticatedAck(
+        event: String,
+        payload: JSONObject,
+        successField: String,
+        timeoutMs: Long
+    ): JSONObject {
+        val token = getFirebaseIdToken() ?: error("Please sign in again.")
+        val socket = sharedAuthenticatedRequestSocket(token)
+        val requestPayload = JSONObject(payload.toString()).put("token", token)
+        return withTimeout(timeoutMs) {
+            suspendCancellableCoroutine { continuation ->
+                socket.emit(event, requestPayload, Ack { args ->
+                    if (!continuation.isActive) return@Ack
+                    val response = args.firstOrNull() as? JSONObject
+                    if (response == null || !response.optBoolean(successField)) {
+                        continuation.resumeWithException(
+                            IllegalStateException(
+                                response?.optString("error")?.ifBlank { null }
+                                    ?: "Server request failed"
+                            )
+                        )
+                    } else continuation.resume(response)
+                })
+                continuation.invokeOnCancellation {
+                    // Do not close the shared connection; other pages may be using it.
+                }
+            }
         }
     }
+
+    /**
+     * Read-only application snapshots use the shared authenticated WebSocket.
+     * No HTTP fallback or polling loop is introduced.
+     */
+    suspend fun requestAuthenticatedSnapshot(event: String, payload: JSONObject): JSONObject =
+        emitAuthenticatedAck(event, payload, "ok", 15_000L)
+
+    /** Authenticated one-shot command over the same shared WebSocket. */
+    suspend fun requestAuthenticatedCommand(event: String, payload: JSONObject): JSONObject =
+        emitAuthenticatedAck(event, payload, "success", 20_000L)
 
     // Reuse one authenticated WebSocket for social follow reads and mutations.
     // Creating a fresh TLS/WebSocket connection for every tap adds avoidable latency.
