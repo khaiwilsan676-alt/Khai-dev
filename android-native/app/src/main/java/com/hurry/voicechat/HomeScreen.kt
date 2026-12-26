@@ -436,18 +436,27 @@ fun HomeScreen(
                 onDispose { }
             } else {
                 NativeRoomCatalogueSocket.socket = socket
-                val presenceListener = Emitter.Listener { args ->
-                    val payload = args.firstOrNull() as? JSONObject ?: return@Listener
+                fun applyRoomPresenceSnapshot(payload: JSONObject) {
                     val rows = payload.optJSONArray("rooms") ?: JSONArray()
                     val counts = buildMap<String, Int> {
                         for (index in 0 until rows.length()) {
                             val item = rows.optJSONObject(index) ?: continue
                             val id = item.optString("roomId").trim()
-                            val count = item.optInt("activeUserCount", 0).coerceAtLeast(0)
-                            if (id.isNotBlank() && count > 0) put(id, count)
+                            if (id.isBlank()) continue
+                            // Zero is a real live count; remove the old non-zero-only
+                            // filter so an emptied room immediately displays zero.
+                            put(id, item.optInt("activeUserCount", 0).coerceAtLeast(0))
                         }
                     }
-                    NativeRoomMemoryCache.liveRoomCounts = counts
+                    if (counts.isNotEmpty()) {
+                        NativeRoomMemoryCache.liveRoomCounts =
+                            NativeRoomMemoryCache.liveRoomCounts + counts
+                    }
+                }
+                // Legacy listener remains for older servers during rollout.
+                val presenceListener = Emitter.Listener { args ->
+                    val payload = args.firstOrNull() as? JSONObject ?: return@Listener
+                    applyRoomPresenceSnapshot(payload)
                 }
                 fun parseCatalogueRoom(item: JSONObject): HurryRoom? {
                     val id = sequenceOf("roomId", "accountId", "id", "_id")
@@ -707,6 +716,13 @@ fun HomeScreen(
                             val snapshot = envelope.optJSONObject("payload") ?: return@Listener
                             universalHomeBootstrapReceived = true
                             applyHomeBootstrap(snapshot)
+                        }
+                        // Room occupancy is delivered in the same universal envelope
+                        // as all other app realtime updates; do not wait for a catalogue
+                        // refresh or an HTTP read to update the category-card count.
+                        "global_room_presence" -> {
+                            val snapshot = envelope.optJSONObject("payload") ?: return@Listener
+                            applyRoomPresenceSnapshot(snapshot)
                         }
                     }
                 }
