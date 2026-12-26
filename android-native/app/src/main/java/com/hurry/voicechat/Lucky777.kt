@@ -2613,12 +2613,18 @@ fun Lucky777(
         }
         val onConnect = Emitter.Listener { register(); requestWinners() }
         luckySocket?.on(Socket.EVENT_CONNECT, onConnect)
-        luckySocket?.on("lucky777_top_winners_v2", onWinners)
+        val universalWinnersListener = Emitter.Listener { args ->
+            val event = args.firstOrNull() as? JSONObject ?: return@Listener
+            if (event.optInt("schemaVersion") != 1 || event.optString("category") != "games" || event.optString("action") != "lucky777_top_winners_v2") return@Listener
+            val payload = event.optJSONObject("payload") ?: return@Listener
+            onWinners.call(payload)
+        }
+        luckySocket?.on("zyora_universal_event", universalWinnersListener)
         luckySocket?.connect()
         if (luckySocket?.connected() == true) { register(); requestWinners() }
         onDispose {
             luckySocket?.off(Socket.EVENT_CONNECT, onConnect)
-            luckySocket?.off("lucky777_top_winners_v2", onWinners)
+            luckySocket?.off("zyora_universal_event", universalWinnersListener)
             luckySocket?.disconnect()
             luckySocket?.close()
         }
