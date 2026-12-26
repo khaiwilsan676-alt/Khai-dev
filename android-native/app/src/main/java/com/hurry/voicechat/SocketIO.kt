@@ -123,6 +123,30 @@ object SocketIOConfig {
             socket
         }
 
+    /**
+     * All authenticated app commands/snapshots share the zyora_event transport.
+     * The action retains the existing server-side validator and acknowledgement contract.
+     */
+    private fun universalCategory(action: String): String {
+        val value = action.lowercase()
+        return when {
+            value.startsWith("owner_") -> "owner_panel"
+            value.startsWith("room_") || value.startsWith("zyora_room_") -> "room"
+            value.contains("gift") -> "gifts"
+            value.contains("wallet") || value.contains("coin") || value.contains("diamond") -> "wallet"
+            value.contains("level") || value.contains("exp") -> "level"
+            value.contains("profile") || value.contains("avatar") || value.contains("dp") -> "profile"
+            value.contains("leaderboard") -> "leaderboard"
+            value.contains("seller") -> "seller_center"
+            value.contains("follow") || value.contains("friend") || value.contains("social") -> "social"
+            value.startsWith("home_") || value.contains("banner") -> "homepage"
+            value.contains("message") || value.contains("chat") -> "message"
+            value.contains("game") || value.contains("lucky") || value.contains("dragon") -> "games"
+            value.contains("task") -> "tasks"
+            else -> "app"
+        }
+    }
+
     private suspend fun emitAuthenticatedAck(
         event: String,
         payload: JSONObject,
@@ -134,7 +158,11 @@ object SocketIOConfig {
         val requestPayload = JSONObject(payload.toString()).put("token", token)
         return withTimeout(timeoutMs) {
             suspendCancellableCoroutine { continuation ->
-                socket.emit(event, requestPayload, Ack { args ->
+                val envelope = JSONObject()
+                    .put("category", universalCategory(event))
+                    .put("action", event)
+                    .put("payload", requestPayload)
+                socket.emit("zyora_event", envelope, Ack { args ->
                     if (!continuation.isActive) return@Ack
                     val response = args.firstOrNull() as? JSONObject
                     if (response == null || !response.optBoolean(successField)) {
@@ -212,7 +240,11 @@ object SocketIOConfig {
             withTimeout(12_000L) {
                 suspendCancellableCoroutine { continuation ->
                     val command = JSONObject(payload.toString()).put("token", token)
-                    commandSocket.emit(event, command, Ack { args ->
+                    val envelope = JSONObject()
+                        .put("category", universalCategory(event))
+                        .put("action", event)
+                        .put("payload", command)
+                    commandSocket.emit("zyora_event", envelope, Ack { args ->
                         if (!continuation.isActive) return@Ack
                         val response = args.firstOrNull() as? JSONObject
                         if (response == null || !response.optBoolean("success")) {
