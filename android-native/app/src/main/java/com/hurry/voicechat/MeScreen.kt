@@ -263,7 +263,7 @@ fun MeScreen(onOpen: (String) -> Unit = {}, onPublicProfile: (RoomProfileUser) -
             .map { it.trim() }.filter { it.isNotBlank() }.toSet()
         val profileEventListener = Emitter.Listener { args ->
             val envelope = args.firstOrNull() as? JSONObject ?: return@Listener
-            if (envelope.optInt("schemaVersion", 0) != 1 || envelope.optString("category") != "profile") return@Listener
+            if (envelope.optInt("schemaVersion", 0) != 1 || envelope.optString("category") !in setOf("profile", "owner")) return@Listener
             val action = envelope.optString("action")
             if (action !in setOf("profile_updated", "owner_users_changed", "level_exp_updated")) return@Listener
             val payload = envelope.optJSONObject("payload") ?: return@Listener
