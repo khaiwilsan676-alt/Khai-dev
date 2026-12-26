@@ -1348,8 +1348,12 @@ fun RoomPage(
                 }
             }
         }
+        // Gift video effects arrive through the same universal room event stream.
         val giftVideoListener = Emitter.Listener { args ->
-            val payload = args.firstOrNull() as? JSONObject ?: return@Listener
+            val envelope = args.firstOrNull() as? JSONObject ?: return@Listener
+            if (envelope.optInt("schemaVersion", 0) != 1) return@Listener
+            if (envelope.optString("category") != "gifts" || envelope.optString("action") != "gift_video_play") return@Listener
+            val payload = envelope.optJSONObject("payload") ?: return@Listener
             if (payload.optString("roomId") != roomId || !latestGiftEffectEnabled) return@Listener
             val video = payload.optString("video").trim()
             if (video.isBlank()) return@Listener
@@ -2238,7 +2242,7 @@ fun RoomPage(
         roomSocket.on("room_snapshot", roomSnapshotListener)
         roomSocket.on("room_presence",presenceListener)
         roomSocket.on("room_vehicle_entry", vehicleEntryListener)
-        roomSocket.on("gift_video_play", giftVideoListener)
+        roomSocket.on("zyora_universal_event", giftVideoListener)
         roomSocket.on("avatar_frame_updated", avatarFrameUpdatedListener)
         roomSocket.on("room_seat_invite", seatInviteListener)
         roomSocket.on("room_kicked", roomKickedListener)
@@ -2306,7 +2310,7 @@ fun RoomPage(
             roomSocket.off("room_snapshot", roomSnapshotListener)
             roomSocket.off("room_presence",presenceListener)
             roomSocket.off("room_vehicle_entry", vehicleEntryListener)
-            roomSocket.off("gift_video_play", giftVideoListener)
+            roomSocket.off("zyora_universal_event", giftVideoListener)
             roomSocket.off("avatar_frame_updated", avatarFrameUpdatedListener)
             roomSocket.off("room_seat_invite", seatInviteListener)
             roomSocket.off("room_kicked", roomKickedListener)
