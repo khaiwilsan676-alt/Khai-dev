@@ -186,7 +186,7 @@ internal fun requestHomeRoomRefresh() {
                 val id = sequenceOf("roomId", "accountId", "id", "_id").map { item.optString(it).trim() }
                     .firstOrNull { it.isNotBlank() && it != "null" } ?: continue
                 val raw = sequenceOf("dp", "image", "roomDp", "Room dp").map { item.optString(it).trim() }
-                    .firstOrNull { it.isNotBlank() && it != "null" && it != "undefined" }.orEmpty()
+                    .firstOrNull { !isPlaceholderRoomImage(it) }.orEmpty()
                 val image = if (raw.startsWith("data:image/", true))
                     SocketIOConfig.BASE_URL + "/api/rooms/image?roomId=" + java.net.URLEncoder.encode(id, "UTF-8")
                 else if (raw.startsWith("/")) SocketIOConfig.BASE_URL + raw else raw
@@ -482,8 +482,10 @@ fun HomeScreen(
                     }
                     NativeRoomMemoryCache.rooms = NativeRoomMemoryCache.rooms?.map { room ->
                         val item = metadataById[room.id] ?: metadataById[room.accountId] ?: return@map room
-                        val rawImage = item.optString("roomImage", item.optString("dp", "")).trim()
-                        val image = if (isPlaceholderRoomImage(rawImage)) room.image else when {
+                        val rawImage = sequenceOf("roomImage", "dp", "image", "roomDp")
+                            .map { item.optString(it).trim() }
+                            .firstOrNull { !isPlaceholderRoomImage(it) }.orEmpty()
+                        val image = if (rawImage.isBlank()) room.image else when {
                             rawImage.startsWith("data:image/", true) ->
                                 SocketIOConfig.BASE_URL + "/api/rooms/image?roomId=" + java.net.URLEncoder.encode(room.id, "UTF-8")
                             rawImage.startsWith("/") -> SocketIOConfig.BASE_URL + rawImage
@@ -1485,12 +1487,7 @@ fun RoomListCard(
         val rawImage = room.image.trim()
         val activeRoomApi = "https://zyora-group-voice-chat.onrender.com"
         when {
-            rawImage.isBlank() ||
-                rawImage.equals("undefined", ignoreCase = true) ||
-                rawImage.equals("null", ignoreCase = true) ||
-                rawImage.equals("/default-avatar.png", ignoreCase = true) ||
-                rawImage.equals("default-avatar.png", ignoreCase = true) ||
-                rawImage.endsWith("/default-avatar.png", ignoreCase = true) -> ""
+            isPlaceholderRoomImage(rawImage) -> ""
             rawImage.startsWith("http://", ignoreCase = true) ||
                 rawImage.startsWith("https://", ignoreCase = true) -> rawImage
             rawImage.startsWith("data:image/", ignoreCase = true) -> rawImage
@@ -1514,6 +1511,7 @@ fun RoomListCard(
                 .clip(RoundedCornerShape(10.dp))
                 .background(Color(0xFFE5E7EB))
         ) {
+            DefaultUserAvatarIcon(modifier = Modifier.fillMaxSize())
             FallbackAsyncImage(
                 model = roomImageModel,
                 contentDescription = null,
@@ -1693,12 +1691,15 @@ private fun HomeLeaderboardAvatar(
     model: String,
     modifier: Modifier
 ) {
-    FallbackAsyncImage(
-        model = model,
-        contentDescription = "Daily top avatar",
-        modifier = modifier,
-        contentScale = ContentScale.Crop
-    )
+    Box(modifier = modifier) {
+        DefaultUserAvatarIcon(modifier = Modifier.fillMaxSize())
+        FallbackAsyncImage(
+            model = model,
+            contentDescription = "Daily top avatar",
+            modifier = Modifier.fillMaxSize(),
+            contentScale = ContentScale.Crop
+        )
+    }
 }
 
 @Composable
