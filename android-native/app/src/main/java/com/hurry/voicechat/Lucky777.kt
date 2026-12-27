@@ -3266,6 +3266,10 @@ fun Lucky777(
                                         scaleY = scale
                                         translationY = if (chipIndex == i) -8.dp.toPx() else 0f
                                     }
+                                    .then(
+                                        if (chipIndex == i) Modifier.border(1.8.dp, Color(0xFFFFD83D), CircleShape)
+                                        else Modifier
+                                    )
                                     .clickable(
                                         interactionSource = remember { MutableInteractionSource() },
                                         indication = null
