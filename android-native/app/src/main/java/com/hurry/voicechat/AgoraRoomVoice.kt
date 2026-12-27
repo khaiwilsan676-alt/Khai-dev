@@ -170,12 +170,8 @@ fun AgoraRoomVoice(
                     val wasActive = if (active) activeRemoteSpeakers.add(info.uid) else activeRemoteSpeakers.remove(info.uid)
                     if (wasActive != active) latestRemoteAudioActivityChanged.value(accountId, active)
                 }
-                if (roomSocket.connected()) {
-                    roomSocket.emit(
-                        "room_voice_activity",
-                        JSONObject().put("roomId", roomId).put("speaking", speaking)
-                    )
-                }
+                // Seat waves are updated directly from Agora volume callbacks below;
+                // do not relay speaking activity through the backend socket.
             }
 
             override fun onConnectionLost() {
