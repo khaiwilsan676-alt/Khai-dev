@@ -1451,19 +1451,6 @@ fun RoomPage(
                 mainHandler.post { showPkPage = true }
             }
         }
-        val universalRoomEventListener = Emitter.Listener { args ->
-            val envelope = args.firstOrNull() as? JSONObject ?: return@Listener
-            if (envelope.optInt("schemaVersion", 0) != 1 ||
-                envelope.optString("category") != "home_room") return@Listener
-            val payload = envelope.optJSONObject("payload") ?: return@Listener
-            when (envelope.optString("action")) {
-                "room_message", "room_chat_message" -> messageListener.call(payload)
-                "room_chat_cleared" -> clearedListener.call(payload)
-                "room_vehicle_entry" -> vehicleEntryListener.call(payload)
-                "room_voice_speaker" -> voiceSpeakerListener.call(payload)
-                "room_kick_announcement" -> kickAnnouncementListener.call(payload)
-            }
-        }
         val pkSystemMessageListener = Emitter.Listener { args ->
             val payload = args.firstOrNull() as? JSONObject ?: return@Listener
             if (payload.optString("roomId") != roomId) return@Listener
@@ -2022,6 +2009,19 @@ fun RoomPage(
                         }
                     }
                 }
+            }
+        }
+        val universalRoomEventListener = Emitter.Listener { args ->
+            val envelope = args.firstOrNull() as? JSONObject ?: return@Listener
+            if (envelope.optInt("schemaVersion", 0) != 1 ||
+                envelope.optString("category") != "home_room") return@Listener
+            val payload = envelope.optJSONObject("payload") ?: return@Listener
+            when (envelope.optString("action")) {
+                "room_message", "room_chat_message" -> messageListener.call(payload)
+                "room_chat_cleared" -> clearedListener.call(payload)
+                "room_vehicle_entry" -> vehicleEntryListener.call(payload)
+                "room_voice_speaker" -> voiceSpeakerListener.call(payload)
+                "room_kick_announcement" -> kickAnnouncementListener.call(payload)
             }
         }
         val roomSnapshotListener = Emitter.Listener { args ->
