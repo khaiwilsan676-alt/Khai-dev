@@ -603,6 +603,7 @@ private fun WalletNativePage(onBack: () -> Unit, initialTab: Int, onChat: (Strin
             if (walletToken.isBlank()) return@launch
             val active = runCatching {
                 IO.socket(SocketIOConfig.BASE_URL, IO.Options().apply {
+                    forceNew = true
                     transports = arrayOf("websocket")
                     reconnection = true
                     reconnectionAttempts = Int.MAX_VALUE
