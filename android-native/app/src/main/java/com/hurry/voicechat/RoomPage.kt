@@ -2017,6 +2017,10 @@ fun RoomPage(
                 envelope.optString("category") != "home_room") return@Listener
             val payload = envelope.optJSONObject("payload") ?: return@Listener
             when (envelope.optString("action")) {
+                "room_entry" -> {
+                    messageListener.call(payload)
+                    if (payload.has("vehicle")) vehicleEntryListener.call(payload)
+                }
                 "room_message", "room_chat_message" -> messageListener.call(payload)
                 "room_chat_cleared" -> clearedListener.call(payload)
                 "room_vehicle_entry" -> vehicleEntryListener.call(payload)
