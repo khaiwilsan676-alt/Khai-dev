@@ -538,7 +538,8 @@ fun Level(onBack: () -> Unit = {}) {
     }
     DisposableEffect(profileLookupIds) {
         if (profileLookupId.isBlank()) return@DisposableEffect onDispose { }
-        val socket = io.socket.client.IO.socket(SocketIOConfig.BASE_URL)
+        val socketOptions = io.socket.client.IO.Options().apply { transports = arrayOf("websocket"); reconnection = true; reconnectionAttempts = Int.MAX_VALUE }
+        val socket = SocketIOConfig.acquireSharedSocket("core-events", socketOptions)
         val levelListener = io.socket.emitter.Emitter.Listener { args ->
             val payload = args.firstOrNull() as? org.json.JSONObject ?: return@Listener
             val aliases = payload.optJSONArray("aliases")
@@ -573,8 +574,7 @@ fun Level(onBack: () -> Unit = {}) {
         socket.connect()
         onDispose {
             socket.off("zyora_universal_event", universalLevelListener)
-            socket.disconnect()
-            socket.close()
+            SocketIOConfig.releaseSharedSocket("core-events", socket)
         }
     }
 

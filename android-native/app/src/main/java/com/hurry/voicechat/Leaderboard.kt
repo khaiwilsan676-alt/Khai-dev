@@ -952,7 +952,7 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
             reconnectionDelay = 1000
             reconnectionDelayMax = 5000
         }
-        val socket = IO.socket(SocketIOConfig.BASE_URL, options)
+        val socket = SocketIOConfig.acquireSharedSocket("core-events", options)
         val mainHandler = Handler(Looper.getMainLooper())
         var refreshRunnable: Runnable? = null
 
@@ -1022,8 +1022,7 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
             socket.off(Socket.EVENT_DISCONNECT, disconnectListener)
             socket.off("zyora_universal_event", universalLeaderboardListener)
             socket.off("leaderboard_daily_reset", dailyResetListener)
-            socket.disconnect()
-            socket.close()
+            SocketIOConfig.releaseSharedSocket("core-events", socket)
             leaderboardSocket = null
             leaderboardSocketConnected = false
         }

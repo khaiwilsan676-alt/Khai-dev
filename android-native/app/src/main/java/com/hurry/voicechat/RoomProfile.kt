@@ -158,7 +158,8 @@ fun RoomProfile(
     var loadedProfile by remember(profileCacheKeys) { mutableStateOf<org.json.JSONObject?>(null) }
     DisposableEffect(roomProfileIdentity) {
         if (roomProfileIdentity.isBlank()) return@DisposableEffect onDispose { }
-        val socket = io.socket.client.IO.socket(SocketIOConfig.BASE_URL)
+        val socketOptions = io.socket.client.IO.Options().apply { transports = arrayOf("websocket"); reconnection = true; reconnectionAttempts = Int.MAX_VALUE }
+        val socket = SocketIOConfig.acquireSharedSocket("core-events", socketOptions)
         // Profile gift receipts are delivered inside the shared universal envelope.
         // Keep the existing identity matching and refresh signal behavior unchanged.
         val listener = io.socket.emitter.Emitter.Listener { args ->
@@ -176,8 +177,7 @@ fun RoomProfile(
         socket.connect()
         onDispose {
             socket.off("zyora_universal_event", listener)
-            socket.disconnect()
-            socket.close()
+            SocketIOConfig.releaseSharedSocket("core-events", socket)
         }
     }
     LaunchedEffect(roomProfileIdentity, roomLevelRefreshSignal) {
@@ -320,10 +320,8 @@ fun RoomProfile(
     // canonical server event without a refresh or follow-state GET.
     DisposableEffect(myFollowId, targetFollowId) {
         if (myFollowId.isBlank() || targetFollowId.isBlank()) return@DisposableEffect onDispose { }
-        val socket = IO.socket(SocketIOConfig.BASE_URL, IO.Options().apply {
-            transports = arrayOf("websocket")
-            reconnection = true
-        })
+        val socketOptions = IO.Options().apply { transports = arrayOf("websocket"); reconnection = true; reconnectionAttempts = Int.MAX_VALUE }
+        val socket = SocketIOConfig.acquireSharedSocket("core-events", socketOptions)
         val listener = Emitter.Listener { args ->
             val event = args.firstOrNull() as? org.json.JSONObject ?: return@Listener
             val targetAliases = event.optJSONArray("targetAliases")
@@ -354,8 +352,7 @@ fun RoomProfile(
         socket.connect()
         onDispose {
             socket.off("follow_updated", listener)
-            socket.disconnect()
-            socket.close()
+            SocketIOConfig.releaseSharedSocket("core-events", socket)
         }
     }
     LaunchedEffect(user.uid, user.id, user.accountId, myFollowId) {
@@ -379,10 +376,8 @@ fun RoomProfile(
     }
     DisposableEffect(myFollowId, targetFollowId) {
         if (myFollowId.isBlank() || targetFollowId.isBlank()) return@DisposableEffect onDispose { }
-        val followSocket = IO.socket(SocketIOConfig.BASE_URL, IO.Options().apply {
-            transports = arrayOf("websocket")
-            reconnection = true
-        })
+        val followOptions = IO.Options().apply { transports = arrayOf("websocket"); reconnection = true; reconnectionAttempts = Int.MAX_VALUE }
+        val followSocket = SocketIOConfig.acquireSharedSocket("core-events", followOptions)
         val followListener = Emitter.Listener { args ->
             val event = args.firstOrNull() as? org.json.JSONObject ?: return@Listener
             val targetMatches = event.optString("targetUid") == targetFollowId ||
@@ -423,8 +418,7 @@ fun RoomProfile(
         followSocket.connect()
         onDispose {
             followSocket.off("follow_updated", followListener)
-            followSocket.disconnect()
-            followSocket.close()
+            SocketIOConfig.releaseSharedSocket("core-events", followSocket)
         }
     }
 

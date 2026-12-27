@@ -529,7 +529,8 @@ fun RoomSettingPage(
     }
     DisposableEffect(currentUserId, sheet == "theme") {
         if (currentUserId.isBlank() || sheet != "theme") return@DisposableEffect onDispose { }
-        val socket = IO.socket(SocketIOConfig.BASE_URL, IO.Options().apply { transports = arrayOf("websocket"); reconnection = true })
+        val socketOptions = IO.Options().apply { transports = arrayOf("websocket"); reconnection = true; reconnectionAttempts = Int.MAX_VALUE }
+        val socket = SocketIOConfig.acquireSharedSocket("core-events", socketOptions)
         val inventoryListener = Emitter.Listener { args ->
             val payload = args.firstOrNull() as? JSONObject ?: return@Listener
             val eventUserId = payload.optString("userId")
@@ -556,8 +557,7 @@ fun RoomSettingPage(
             socket.off("store_inventory_snapshot", inventoryListener)
             socket.off("store_inventory_updated", inventoryListener)
             socket.off(io.socket.client.Socket.EVENT_CONNECT, connectListener)
-            socket.disconnect()
-            socket.close()
+            SocketIOConfig.releaseSharedSocket("core-events", socket)
         }
     }
     val themeItems = remember(storeRoomThemes) {

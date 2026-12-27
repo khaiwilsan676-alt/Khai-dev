@@ -51,6 +51,40 @@ object SocketIOConfig {
         }
     }
 
+    // Reference-counted Socket.IO leases. Screens sharing a profile reuse one
+    // physical namespace socket; disposing one screen cannot disconnect others.
+    private data class SharedSocketEntry(val socket: Socket, var leases: Int)
+    private val sharedSocketLock = Any()
+    private val sharedSockets = mutableMapOf<String, SharedSocketEntry>()
+
+    fun acquireSharedSocket(profile: String, options: IO.Options): Socket =
+        synchronized(sharedSocketLock) {
+            val existing = sharedSockets[profile]
+            if (existing != null) {
+                existing.leases += 1
+                existing.socket
+            } else {
+                val socket = IO.socket(BASE_URL, options.apply { forceNew = true })
+                sharedSockets[profile] = SharedSocketEntry(socket, 1)
+                socket
+            }
+        }
+
+    fun releaseSharedSocket(profile: String, socket: Socket) {
+        val shouldClose = synchronized(sharedSocketLock) {
+            val entry = sharedSockets[profile]
+            if (entry == null || entry.socket !== socket) false
+            else {
+                entry.leases -= 1
+                if (entry.leases <= 0) {
+                    sharedSockets.remove(profile)
+                    true
+                } else false
+            }
+        }
+        if (shouldClose) runCatching { socket.disconnect(); socket.close() }
+    }
+
     // Reuse one authenticated WebSocket for all read snapshots and commands.
     // Previously every page request opened a fresh TLS/WebSocket connection;
     // after reinstall, many pages doing this sequentially caused long startup delays.
@@ -78,6 +112,7 @@ object SocketIOConfig {
             if (active == null || authenticatedRequestToken != token) {
                 runCatching { active?.disconnect(); active?.close() }
                 active = IO.socket(BASE_URL, IO.Options().apply {
+                    forceNew = true
                     transports = arrayOf("websocket")
                     reconnection = true
                     reconnectionAttempts = Int.MAX_VALUE
@@ -123,6 +158,13 @@ object SocketIOConfig {
             socket
         }
 
+    // Reuse the authenticated command/snapshot transport for long-lived wallet events.
+    // The Firebase auth listener owns its lifetime and closes it on logout.
+    suspend fun acquireAuthenticatedEventSocket(): Socket? {
+        val token = getFirebaseIdToken() ?: return null
+        return runCatching { sharedAuthenticatedRequestSocket(token) }.getOrNull()
+    }
+
     private suspend fun emitAuthenticatedAck(
         event: String,
         payload: JSONObject,
@@ -164,61 +206,28 @@ object SocketIOConfig {
     suspend fun requestAuthenticatedCommand(event: String, payload: JSONObject): JSONObject =
         emitAuthenticatedAck(event, payload, "success", 20_000L)
 
-    // Reuse one authenticated WebSocket for social follow reads and mutations.
-    // Creating a fresh TLS/WebSocket connection for every tap adds avoidable latency.
+    // Social follow reads and mutations use the exact same authenticated core
+    // socket as snapshots/commands. The mutex serializes follow mutations only;
+    // it does not create another Socket.IO Manager or TLS/WebSocket connection.
     private val socialFollowCommandMutex = Mutex()
-    @Volatile private var socialFollowCommandSocket: Socket? = null
-    @Volatile private var socialFollowCommandToken: String = ""
 
     suspend fun requestSocialFollowCommand(event: String, payload: JSONObject): JSONObject =
         socialFollowCommandMutex.withLock {
             val token = getFirebaseIdToken() ?: error("Please sign in again.")
-            var active = socialFollowCommandSocket
-            if (active == null || !active.connected() || socialFollowCommandToken != token) {
-                runCatching { active?.disconnect(); active?.close() }
-                active = IO.socket(BASE_URL, IO.Options().apply {
-                    transports = arrayOf("websocket")
-                    reconnection = true
-                    reconnectionAttempts = Int.MAX_VALUE
-                    reconnectionDelay = 500
-                    reconnectionDelayMax = 3000
-                    timeout = 8000
-                    extraHeaders = mapOf("Authorization" to listOf("Bearer $token"))
-                })
-                val connectingSocket = active ?: error("Follow connection unavailable")
-                socialFollowCommandSocket = connectingSocket
-                socialFollowCommandToken = token
-                withTimeout(10_000L) {
-                    suspendCancellableCoroutine<Unit> { continuation ->
-                        val connected = io.socket.emitter.Emitter.Listener {
-                            if (continuation.isActive) continuation.resume(Unit)
-                        }
-                        val failed = io.socket.emitter.Emitter.Listener { args ->
-                            if (continuation.isActive) continuation.resumeWithException(
-                                IllegalStateException(args.firstOrNull()?.toString() ?: "Follow connection failed")
-                            )
-                        }
-                        connectingSocket.once(Socket.EVENT_CONNECT, connected)
-                        connectingSocket.once(Socket.EVENT_CONNECT_ERROR, failed)
-                        connectingSocket.connect()
-                        continuation.invokeOnCancellation {
-                            connectingSocket.off(Socket.EVENT_CONNECT, connected)
-                            connectingSocket.off(Socket.EVENT_CONNECT_ERROR, failed)
-                        }
-                    }
-                }
-            }
-            val commandSocket = active ?: error("Follow connection unavailable")
+            val commandSocket = sharedAuthenticatedRequestSocket(token)
+            val command = JSONObject(payload.toString()).put("token", token)
             withTimeout(12_000L) {
                 suspendCancellableCoroutine { continuation ->
-                    val command = JSONObject(payload.toString()).put("token", token)
                     commandSocket.emit(event, command, Ack { args ->
                         if (!continuation.isActive) return@Ack
                         val response = args.firstOrNull() as? JSONObject
                         if (response == null || !response.optBoolean("success")) {
-                            continuation.resumeWithException(IllegalStateException(
-                                response?.optString("error")?.ifBlank { null } ?: "Follow update failed"
-                            ))
+                            continuation.resumeWithException(
+                                IllegalStateException(
+                                    response?.optString("error")?.ifBlank { null }
+                                        ?: "Follow update failed"
+                                )
+                            )
                         } else continuation.resume(response)
                     })
                 }
@@ -229,6 +238,7 @@ object SocketIOConfig {
         val token = getFirebaseIdToken() ?: return null
         return runCatching {
             IO.socket(BASE_URL, IO.Options().apply {
+                forceNew = true
                 transports = arrayOf("websocket")
                 reconnection = true
                 reconnectionAttempts = Int.MAX_VALUE
@@ -245,6 +255,7 @@ object SocketIOConfig {
 
         return runCatching {
             IO.socket(GAME_URL, IO.Options().apply {
+                forceNew = true
                 transports = arrayOf("websocket")
                 reconnection = true
                 reconnectionAttempts = Int.MAX_VALUE

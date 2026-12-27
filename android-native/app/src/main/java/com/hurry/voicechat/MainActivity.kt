@@ -270,7 +270,7 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
             reconnectionDelay = 1000
             reconnectionDelayMax = 5000
         }
-        val securitySocket = runCatching { IO.socket(SocketIOConfig.BASE_URL, options) }.getOrNull()
+        val securitySocket = runCatching { SocketIOConfig.acquireSharedSocket("core-events", options) }.getOrNull()
             ?: return@LaunchedEffect
         val logoutOnce = java.util.concurrent.atomic.AtomicBoolean(false)
         val blockedListener = io.socket.emitter.Emitter.Listener { args ->
@@ -312,8 +312,7 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
         } finally {
             securitySocket.off("account_security_blocked", blockedListener)
             securitySocket.off(Socket.EVENT_CONNECT, connectListener)
-            securitySocket.disconnect()
-            securitySocket.close()
+            SocketIOConfig.releaseSharedSocket("core-events", securitySocket)
         }
     }
     // Isolate the local Mine-room cache by Firebase UID when multiple Google accounts use one device.

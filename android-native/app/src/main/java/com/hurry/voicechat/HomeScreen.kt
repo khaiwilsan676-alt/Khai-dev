@@ -188,7 +188,7 @@ internal object ZyoraSharedSocket {
             reconnectionDelayMax = 5_000
             timeout = 20_000
         }
-        return IO.socket(SocketIOConfig.BASE_URL, options).also { instance = it }
+        return SocketIOConfig.acquireSharedSocket("core-events", options).also { instance = it }
     }
 }
 

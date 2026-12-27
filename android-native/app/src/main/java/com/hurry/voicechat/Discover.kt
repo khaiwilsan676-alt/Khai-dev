@@ -263,7 +263,8 @@ fun DiscoverPage(
             ?: "male"
     }
 
-    val discoverSocket = remember { runCatching { IO.socket(SocketIOConfig.BASE_URL) }.getOrNull() }
+    val discoverOptions = IO.Options().apply { transports = arrayOf("websocket"); reconnection = true; reconnectionAttempts = Int.MAX_VALUE }
+    val discoverSocket = remember { runCatching { SocketIOConfig.acquireSharedSocket("core-events", discoverOptions) }.getOrNull() }
     LaunchedEffect(currentUserId) {
         DiscoverPostStore.load(context, currentUserId)
         val remote = runCatching {
@@ -333,7 +334,7 @@ fun DiscoverPage(
             socket?.off("connect", onConnect)
             socket?.off("discover_post_created", onCreated)
             socket?.off("discover_post_updated", onUpdated)
-            socket?.disconnect()
+            socket?.let { SocketIOConfig.releaseSharedSocket("core-events", it) }
         }
     }
 

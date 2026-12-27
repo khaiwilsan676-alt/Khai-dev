@@ -92,7 +92,8 @@ fun LuckyBag(senderId: String, senderName: String, senderImage: String, roomId: 
     DisposableEffect(roomId, showClaim, claimBagData.optString("bagId")) {
         if (!showClaim) return@DisposableEffect onDispose { }
         val activeBagId = claimBagData.optString("bagId")
-        val socket = io.socket.client.IO.socket(SocketIOConfig.BASE_URL, io.socket.client.IO.Options().apply { transports = arrayOf("websocket"); reconnection = true })
+        val socketOptions = io.socket.client.IO.Options().apply { transports = arrayOf("websocket"); reconnection = true }
+        val socket = SocketIOConfig.acquireSharedSocket("core-events", socketOptions)
         val listener = io.socket.emitter.Emitter.Listener { args ->
             val event = args.firstOrNull() as? JSONObject ?: return@Listener
             if (activeBagId.isBlank() || event.optString("bagId") != activeBagId) return@Listener
@@ -144,8 +145,7 @@ fun LuckyBag(senderId: String, senderName: String, senderImage: String, roomId: 
             socket.off("lucky_bag_claimed", listener)
             socket.off("lucky_bag_snapshot", snapshotListener)
             socket.off(io.socket.client.Socket.EVENT_CONNECT, connectListener)
-            socket.disconnect()
-            socket.close()
+            SocketIOConfig.releaseSharedSocket("core-events", socket)
         }
     }
 

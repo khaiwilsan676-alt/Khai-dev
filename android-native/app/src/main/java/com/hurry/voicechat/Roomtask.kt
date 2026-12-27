@@ -152,6 +152,7 @@ private object NativeRoomTaskApi {
         val token = Tasks.await(user.getIdToken(false), 30, TimeUnit.SECONDS).token
             ?: error("Authentication token unavailable.")
         val options = IO.Options().apply {
+            forceNew = true
             transports = arrayOf("websocket")
             reconnection = false
             timeout = 15000
@@ -345,7 +346,7 @@ fun Roomtask(roomId: String, onBack: () -> Unit = {}) {
                 reconnection = true
                 timeout = 15000
             }
-            val liveSocket = IO.socket("https://zyora-group-voice-chat.onrender.com", options)
+            val liveSocket = SocketIOConfig.acquireSharedSocket("core-events", options)
             taskSocket = liveSocket
             val connectListener = Emitter.Listener {
                 liveSocket.emit(
@@ -386,8 +387,7 @@ fun Roomtask(roomId: String, onBack: () -> Unit = {}) {
         } catch (error: Exception) {
             android.util.Log.w("ZyoraRoomTask", "Universal task stream unavailable", error)
         } finally {
-            taskSocket?.disconnect()
-            taskSocket?.close()
+            taskSocket?.let { SocketIOConfig.releaseSharedSocket("core-events", it) }
         }
     }
 

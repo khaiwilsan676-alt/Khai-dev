@@ -239,7 +239,8 @@ fun MedalScreen(onBack: () -> Unit) {
     DisposableEffect(medalUserId) {
         if (medalUserId.isBlank()) return@DisposableEffect onDispose { }
         medalInventoryLoading = true
-        val socket = io.socket.client.IO.socket(SocketIOConfig.BASE_URL, io.socket.client.IO.Options().apply { transports = arrayOf("websocket"); reconnection = true })
+        val socketOptions = io.socket.client.IO.Options().apply { transports = arrayOf("websocket"); reconnection = true; reconnectionAttempts = Int.MAX_VALUE }
+        val socket = SocketIOConfig.acquireSharedSocket("core-events", socketOptions)
         val snapshotListener = io.socket.emitter.Emitter.Listener { args ->
             val payload = args.firstOrNull() as? JSONObject ?: return@Listener
             val items = payload.optJSONArray("items") ?: return@Listener
@@ -271,8 +272,7 @@ fun MedalScreen(onBack: () -> Unit) {
             socket.off("store_inventory_snapshot", snapshotListener)
             socket.off("store_inventory_updated", snapshotListener)
             socket.off(io.socket.client.Socket.EVENT_CONNECT, connectListener)
-            socket.disconnect()
-            socket.close()
+            SocketIOConfig.releaseSharedSocket("core-events", socket)
         }
     }
     // Full authenticated inventory snapshots arrive from Redis/Socket.IO; MongoDB remains canonical.

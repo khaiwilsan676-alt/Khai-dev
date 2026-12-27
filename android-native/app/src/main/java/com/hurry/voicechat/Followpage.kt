@@ -249,10 +249,8 @@ fun OtherSocialPages(type: String, onBack: () -> Unit, onOpenProfile: (RoomUser)
             val followScope = rememberCoroutineScope()
             DisposableEffect(type, myId) {
                 if (myId.isBlank()) return@DisposableEffect onDispose { }
-                val socket = IO.socket(VISITOR_API, IO.Options().apply {
-                    transports = arrayOf("websocket")
-                    reconnection = true
-                })
+                val visitorOptions = IO.Options().apply { transports = arrayOf("websocket"); reconnection = true; reconnectionAttempts = Int.MAX_VALUE }
+                val socket = SocketIOConfig.acquireSharedSocket("core-events", visitorOptions)
                 val listener = Emitter.Listener { args ->
                     val event = args.firstOrNull() as? JSONObject ?: return@Listener
                     val targetMatches = event.optString("targetUid") == myId ||
@@ -286,8 +284,7 @@ fun OtherSocialPages(type: String, onBack: () -> Unit, onOpenProfile: (RoomUser)
                 socket.connect()
                 onDispose {
                     socket.off("follow_updated", listener)
-                    socket.disconnect()
-                    socket.close()
+                    SocketIOConfig.releaseSharedSocket("core-events", socket)
                 }
             }
             when {
@@ -572,13 +569,8 @@ fun VisitorsPage(
 
     DisposableEffect(myId) {
         if (myId.isBlank()) return@DisposableEffect onDispose { }
-        val live = IO.socket(
-            SocketIOConfig.BASE_URL,
-            IO.Options().apply {
-                transports = arrayOf("websocket")
-                reconnection = true
-            }
-        )
+        val visitorOptions = IO.Options().apply { transports = arrayOf("websocket"); reconnection = true; reconnectionAttempts = Int.MAX_VALUE }
+        val live = SocketIOConfig.acquireSharedSocket("core-events", visitorOptions)
         val listener = Emitter.Listener { args ->
             val event = args.firstOrNull() as? JSONObject
             val visitor = event?.optJSONObject("visitor")
@@ -659,8 +651,7 @@ fun VisitorsPage(
         live.connect()
         onDispose {
             live.off("profile_visitor_updated", listener)
-            live.disconnect()
-            live.close()
+            SocketIOConfig.releaseSharedSocket("core-events", live)
         }
     }
 

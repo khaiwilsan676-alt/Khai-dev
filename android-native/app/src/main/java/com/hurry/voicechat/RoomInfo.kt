@@ -192,7 +192,8 @@ fun RoomInfo(
     var ownerLevelRefreshSignal by remember(roomOwnerIdentity) { mutableIntStateOf(0) }
     DisposableEffect(roomOwnerIdentity) {
         if (roomOwnerIdentity.isBlank()) return@DisposableEffect onDispose { }
-        val socket = io.socket.client.IO.socket(SocketIOConfig.BASE_URL)
+        val socketOptions = io.socket.client.IO.Options().apply { transports = arrayOf("websocket"); reconnection = true; reconnectionAttempts = Int.MAX_VALUE }
+        val socket = SocketIOConfig.acquireSharedSocket("core-events", socketOptions)
         // Profile gift receipts are delivered inside the shared universal envelope.
         // Keep the existing identity matching and refresh signal behavior unchanged.
         val listener = io.socket.emitter.Emitter.Listener { args ->
@@ -210,8 +211,7 @@ fun RoomInfo(
         socket.connect()
         onDispose {
             socket.off("zyora_universal_event", listener)
-            socket.disconnect()
-            socket.close()
+            SocketIOConfig.releaseSharedSocket("core-events", socket)
         }
     }
     var memberProfiles by remember { mutableStateOf<Map<String, RoomInfoFollower>>(emptyMap()) }

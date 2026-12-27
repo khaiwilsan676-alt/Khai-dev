@@ -1778,7 +1778,8 @@ fun StorePage(onBack: () -> Unit = {}, initialView: String = "store", userId: St
     // Authenticated Socket.IO inventory and wallet snapshots keep Store/Bag current.
     DisposableEffect(storeInventoryUserId, isActive) {
         if (storeInventoryUserId.isBlank() || !isActive) return@DisposableEffect onDispose { }
-        val socket = io.socket.client.IO.socket(SocketIOConfig.BASE_URL, io.socket.client.IO.Options().apply { transports = arrayOf("websocket"); reconnection = true })
+        val socketOptions = io.socket.client.IO.Options().apply { transports = arrayOf("websocket"); reconnection = true }
+        val socket = SocketIOConfig.acquireSharedSocket("core-events", socketOptions)
         val applyInventory = io.socket.emitter.Emitter.Listener { args ->
             val event = args.firstOrNull() as? JSONObject ?: return@Listener
             val eventUserId = event.optString("userId")
@@ -1855,8 +1856,7 @@ fun StorePage(onBack: () -> Unit = {}, initialView: String = "store", userId: St
             socket.off("store_inventory_updated", applyInventory)
             socket.off("zyora_universal_event", universalWalletListener)
             socket.off(io.socket.client.Socket.EVENT_CONNECT, connectListener)
-            socket.disconnect()
-            socket.close()
+            SocketIOConfig.releaseSharedSocket("core-events", socket)
         }
     }
 

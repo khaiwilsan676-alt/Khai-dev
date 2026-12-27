@@ -601,27 +601,18 @@ private fun WalletNativePage(onBack: () -> Unit, initialTab: Int, onChat: (Strin
         val connectionJob = scope.launch {
             walletToken = SocketIOConfig.getFirebaseIdToken().orEmpty()
             if (walletToken.isBlank()) return@launch
-            val active = runCatching {
-                IO.socket(SocketIOConfig.BASE_URL, IO.Options().apply {
-                    transports = arrayOf("websocket")
-                    reconnection = true
-                    reconnectionAttempts = Int.MAX_VALUE
-                    reconnectionDelay = 1000
-                    reconnectionDelayMax = 5000
-                    extraHeaders = mapOf("Authorization" to listOf("Bearer $walletToken"))
-                })
-            }.getOrNull() ?: return@launch
+            val active = SocketIOConfig.acquireAuthenticatedEventSocket() ?: return@launch
             liveSocket = active
             active.on(Socket.EVENT_CONNECT, connectListener)
             active.on("zyora_universal_event", universalWalletListener)
-            active.connect()
+            if (active.connected()) connectListener.call() else active.connect()
         }
         onDispose {
             connectionJob.cancel()
             liveSocket?.off(Socket.EVENT_CONNECT, connectListener)
             liveSocket?.off("zyora_universal_event", universalWalletListener)
-            liveSocket?.disconnect()
-            liveSocket?.close()
+            // The authenticated shared socket is owned by SocketIOConfig.
+            // Remove only this screen's listeners; do not disconnect other features.
             liveSocket = null
         }
     }
@@ -1682,7 +1673,7 @@ private fun AgentContent(onChat: (String, String, String) -> Unit, currentUserId
     var presenceSocket by remember { mutableStateOf<Socket?>(null) }
     DisposableEffect(Unit) {
         val socket = runCatching {
-            IO.socket(SocketIOConfig.BASE_URL, IO.Options().apply {
+            SocketIOConfig.acquireSharedSocket("core-events", IO.Options().apply {
                 transports = arrayOf("websocket")
                 reconnection = true
                 reconnectionAttempts = Int.MAX_VALUE
@@ -1728,8 +1719,7 @@ private fun AgentContent(onChat: (String, String, String) -> Unit, currentUserId
             socket.off("presence_status", statusListener)
             socket.off("user_online", onlineListener)
             socket.off("user_offline", offlineListener)
-            socket.disconnect()
-            socket.close()
+            SocketIOConfig.releaseSharedSocket("core-events", socket)
             presenceSocket = null
         }
     }

@@ -195,11 +195,12 @@ fun Family(onBack: () -> Unit, onOpenFamily: (String) -> Unit = {}) {
 
     val currentRankingPeriod by rememberUpdatedState(rankingPeriod)
     DisposableEffect(context) {
-        val socket = IO.socket(SocketIOConfig.BASE_URL, IO.Options().apply {
+        val socketOptions = IO.Options().apply {
             transports = arrayOf("websocket")
             reconnection = true
             reconnectionAttempts = Int.MAX_VALUE
-        })
+        }
+        val socket = SocketIOConfig.acquireSharedSocket("core-events", socketOptions)
         val leaderboardListener = Emitter.Listener { args ->
             val payload = args.firstOrNull() as? JSONObject ?: return@Listener
             val eventPeriod = payload.optString("period", "this_week")
@@ -225,8 +226,7 @@ fun Family(onBack: () -> Unit, onOpenFamily: (String) -> Unit = {}) {
 
         onDispose {
             socket.off("family_leaderboard_updated", leaderboardListener)
-            socket.disconnect()
-            socket.close()
+            SocketIOConfig.releaseSharedSocket("core-events", socket)
         }
     }
 

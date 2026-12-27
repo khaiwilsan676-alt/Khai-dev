@@ -366,6 +366,7 @@ fun HelpFeedbackPage(onBack: () -> Unit = {}) {
                                         val mainHandler = Handler(Looper.getMainLooper())
                                         try {
                                             val options = IO.Options().apply {
+                                                forceNew = true
                                                 timeout = 15000
                                                 reconnection = false
                                             }
