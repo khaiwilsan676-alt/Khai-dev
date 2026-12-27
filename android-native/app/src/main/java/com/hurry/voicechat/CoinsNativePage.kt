@@ -614,14 +614,12 @@ private fun WalletNativePage(onBack: () -> Unit, initialTab: Int, onChat: (Strin
             liveSocket = active
             active.on(Socket.EVENT_CONNECT, connectListener)
             active.on("zyora_universal_event", universalWalletListener)
-            active.on("wallet_balance_updated", walletListener)
             active.connect()
         }
         onDispose {
             connectionJob.cancel()
             liveSocket?.off(Socket.EVENT_CONNECT, connectListener)
             liveSocket?.off("zyora_universal_event", universalWalletListener)
-            liveSocket?.off("wallet_balance_updated", walletListener)
             liveSocket?.disconnect()
             liveSocket?.close()
             liveSocket = null
