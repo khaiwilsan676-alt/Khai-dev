@@ -2266,7 +2266,9 @@ fun RoomPage(
             roomSocket.emit("room_snapshot_request",JSONObject().put("roomId",roomId).put("includeLuckyBag",true))
         }
         roomSocket.on("room_snapshot", roomSnapshotListener)
-        roomSocket.on("room_presence",presenceListener)
+        // Room roster joins/leaves and RoomCup Online Users use only the
+        // versioned Universal Event channel. The backend still emits the legacy
+        // event for older app versions, but this client must not double-consume it.
         roomSocket.on("zyora_universal_event", universalRoomPresenceListener)
         roomSocket.on("room_vehicle_entry", vehicleEntryListener)
         roomSocket.on("zyora_universal_event", giftVideoListener)
@@ -2334,7 +2336,6 @@ fun RoomPage(
             roomSocket.emit("room_chat_view", JSONObject().put("roomId", roomId).put("userId", accountId).put("active", false))
             roomSocket.emit("room_leave",JSONObject().put("roomId",roomId).put("userId",accountId).put("accountId",accountId))
             roomSocket.off("room_snapshot", roomSnapshotListener)
-            roomSocket.off("room_presence",presenceListener)
             roomSocket.off("zyora_universal_event", universalRoomPresenceListener)
             roomSocket.off("room_vehicle_entry", vehicleEntryListener)
             roomSocket.off("zyora_universal_event", giftVideoListener)
