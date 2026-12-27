@@ -1753,6 +1753,7 @@ private fun legacyGoogleBackendSignIn(context: android.content.Context, data: an
         JSONObject()
             .put("idToken", firebaseToken)
             .put("deviceId", Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID).orEmpty())
+            .put("registerMethod", "Google")
     )
 }
 
