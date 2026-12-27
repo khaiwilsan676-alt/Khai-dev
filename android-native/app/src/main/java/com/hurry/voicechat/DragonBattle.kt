@@ -1643,6 +1643,9 @@ private fun DragonBattleMainOverlay(
     var globalRoundWinners by remember { mutableStateOf<List<DragonRoundWinner>>(emptyList()) }
     var activeDragonRoundId by remember { mutableLongStateOf(dragonRoundId()) }
     var dragonGameSocket by remember { mutableStateOf<Socket?>(null) }
+    var balance by remember(dragonWalletUserId) {
+        mutableLongStateOf(walletCachePrefs.getLong("balance_$dragonWalletUserId", 0L).coerceAtLeast(0L))
+    }
     LaunchedEffect(Unit) {
         dragonGameSocket?.disconnect()
         dragonGameSocket?.close()
@@ -1742,9 +1745,6 @@ private fun DragonBattleMainOverlay(
 
     var selectedChipIndex by remember { mutableIntStateOf(0) }
     var muted by remember { mutableStateOf(false) }
-    var balance by remember(dragonWalletUserId) {
-        mutableLongStateOf(walletCachePrefs.getLong("balance_$dragonWalletUserId", 0L).coerceAtLeast(0L))
-    }
     var rulesOpen by remember { mutableStateOf(false) }
     var historyOpen by remember { mutableStateOf(false) }
     val dragonHistoryPrefs = remember(context) {
