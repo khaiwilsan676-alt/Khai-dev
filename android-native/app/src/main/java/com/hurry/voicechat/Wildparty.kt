@@ -1310,10 +1310,35 @@ fun Wildparty(onClose:()->Unit={},onMinimize:()->Unit={},modifier:Modifier=Modif
     onWinners.call(payload)
    }
    gameSocket?.on("zyora_universal_event", universalWinnersListener)
+   val universalWalletListener = Emitter.Listener { args ->
+    val envelope = args.firstOrNull() as? JSONObject ?: return@Listener
+    if (envelope.optInt("schemaVersion", 0) != 1 || envelope.optString("category") != "wallet" ||
+        envelope.optString("action") != "wallet_balance_updated") return@Listener
+    val payload = envelope.optJSONObject("payload") ?: return@Listener
+    val aliases = setOf(walletAccountId, walletAccountNumber).filter { it.isNotBlank() }.toSet()
+    val eventAliases = listOf(payload.optString("userId"), payload.optString("uid"), payload.optString("accountId"))
+        .filter { it.isNotBlank() }.toSet()
+    if (eventAliases.none { it in aliases }) return@Listener
+    val canonical = payload.optLong("balance", -1L)
+    if (canonical < 0L) return@Listener
+    val updatedAt = payload.optLong("updatedAt", 0L)
+    val version = walletCachePrefs.getLong("wallet_version_$walletAccountId", 0L)
+    if (updatedAt > 0L && updatedAt <= version) return@Listener
+    val visible = (canonical + NativeWalletPending.delta(context, walletAccountId)).coerceAtLeast(0L)
+    scope.launch(Dispatchers.Main.immediate) {
+     balance = visible
+     walletCachePrefs.edit().putLong("balance_$walletAccountId", visible)
+      .putLong("balance_$walletAccountNumber", visible)
+      .putLong("wallet_version_$walletAccountId", updatedAt)
+      .putLong("wallet_version_$walletAccountNumber", updatedAt).apply()
+    }
+   }
+   gameSocket?.on("zyora_universal_event", universalWalletListener)
    if (gameSocket?.connected() != true) gameSocket?.connect() else { requestWinners(); publishCurrentWinner() }
    onDispose {
     gameSocket?.off(Socket.EVENT_CONNECT, onGameConnect)
     gameSocket?.off("zyora_universal_event", universalWinnersListener)
+    gameSocket?.off("zyora_universal_event", universalWalletListener)
     gameSocket?.disconnect(); gameSocket?.close()
    }
   }
