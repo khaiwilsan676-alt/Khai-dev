@@ -376,22 +376,8 @@ fun NativeLoginScreen(onLoginSuccess: () -> Unit) {
                     authMessage.contains("already in use") ||
                     authMessage.contains("email-already-in-use") ||
                     authMessage.contains("email_exists")) {
-                    runCatching {
-                        withContext(Dispatchers.IO) { JSONObject().put("registered", true).put("email", email.trim()) }
-                    }.onSuccess { registered ->
-                        if (registered.optBoolean("registered", false)) {
-                            registeredDeviceAccountId = registered.optString("accountId")
-                            registeredDeviceEmail = registered.optString("email", email.trim())
-                            registeredDeviceMethod = "Email/Password"
-                            registeredEmailCard = true
-                            showDeviceRegisteredDialog = true
-                            FirebaseAuth.getInstance().signOut()
-                        } else {
-                            error = authErrorText(authErrorDetails(t).ifBlank { "This email is already registered. Please log in." })
-                        }
-                    }.onFailure {
-                        error = authErrorText(authErrorDetails(t).ifBlank { "This email is already registered. Please log in." })
-                    }
+                    error = "This email is already registered. Please log in."
+                    FirebaseAuth.getInstance().signOut()
                 } else {
                     error = authErrorText(authErrorDetails(t).ifBlank { "Authentication failed. Please try again." })
                 }
@@ -1577,31 +1563,6 @@ private fun findActivity(context: android.content.Context): Activity? {
     return null
 }
 
-private fun lookupRegisteredEmailAccount(
-    context: android.content.Context,
-    email: String
-): JSONObject {
-    if (!android.util.Patterns.EMAIL_ADDRESS.matcher(email).matches()) {
-        throw IllegalArgumentException("Please enter a valid email.")
-    }
-    return postAuthJson(
-        "/api/auth/registered-email",
-        JSONObject().put("email", email.trim().lowercase())
-    )
-}
-
-private fun getDeviceRegistration(
-    context: android.content.Context,
-    registerMethod: String = "Google"
-): JSONObject {
-    val deviceId = Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID).orEmpty()
-    if (deviceId.isBlank()) throw IllegalStateException("Could not verify this device.")
-    return postAuthJson(
-        "/api/auth/device-registration",
-        JSONObject().put("deviceId", deviceId).put("registerMethod", registerMethod)
-    )
-}
-
 private fun isOfficialAuthUser(user: JSONObject): Boolean {
     val accountId = user.optString("accountId").trim()
     if (accountId in setOf("100002", "100003", "500001", "500002", "500003", "500004", "500005", "700001", "700002", "700003")) return true
@@ -1624,26 +1585,6 @@ private fun isOfficialAuthUser(user: JSONObject): Boolean {
         "100002",
         "100003"
     )
-}
-
-private fun verifyDeviceGoogleAccount(
-    user: JSONObject,
-    context: android.content.Context,
-    registerMethod: String = "Google"
-): JSONObject {
-    val deviceId = Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID).orEmpty()
-    val uid = user.optString("localId").trim()
-    if (deviceId.isBlank() || uid.isBlank()) throw IllegalStateException("Could not verify this device's registered account.")
-    val idToken = user.optString("idToken").trim()
-    if (idToken.isBlank()) throw IllegalStateException("Please sign in again to verify this device.")
-    val payload = JSONObject()
-        .put("idToken", idToken)
-        .put("deviceId", deviceId)
-        .put("uid", uid)
-        .put("email", user.optString("email"))
-        .put("accountId", user.optString("accountId"))
-        .put("registerMethod", registerMethod)
-    return postAuthJson("/api/auth/device-google-lock", payload)
 }
 
 private fun isDifferentRegisteredGoogleAccount(user: JSONObject, context: android.content.Context): Boolean {
