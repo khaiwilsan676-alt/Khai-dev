@@ -5725,7 +5725,10 @@ io.on("connection", (socket) => {
         respond({ ok: false, error: "authenticated_account_required" });
         return;
       }
-      const canPublish = getRoomSeats(room).some((seat) =>
+      const hasSeat = getRoomSeats(room).some((seat) =>
+        seat?.isOccupied && roomSeatBelongsToSocket(seat, socket)
+      );
+      const canPublish = hasSeat && getRoomSeats(room).some((seat) =>
         seat?.isOccupied && !seat?.isMuted && roomSeatBelongsToSocket(seat, socket)
       );
       socket.roomVoiceActive = canPublish;
@@ -5738,15 +5741,31 @@ io.on("connection", (socket) => {
       const uid = (uidBytes.readUInt32BE(0) & 0x7fffffff) || 1;
       const now = Math.floor(Date.now() / 1000);
       const expiresAt = now + 60 * 60;
-      const role = canPublish ? RtcRole.PUBLISHER : RtcRole.SUBSCRIBER;
+      // A seated user may publish room music even when their microphone is muted.
+      // Mic publishing remains separately controlled by canPublish in the client.
+      socket.roomAgoraUid = uid;
+      socket.roomAgoraRoomId = room;
+      const role = hasSeat ? RtcRole.PUBLISHER : RtcRole.SUBSCRIBER;
       const token = RtcTokenBuilder.buildTokenWithUid(
         appId, certificate, channelName, uid, role, expiresAt
       );
-      respond({ ok: true, appId, channelName, uid, token, canPublish, expiresAt });
+      respond({ ok: true, appId, channelName, uid, token, canPublish, canPublishMusic: hasSeat, expiresAt });
     } catch (error) {
       console.error("Agora RTC token issuance failed:", error.message);
       respond({ ok: false, error: "agora_token_generation_failed" });
     }
+  });
+
+  // Publish the server-authenticated Agora UID-to-account mapping so listeners
+  // can drive the correct seat wave directly from Agora volume indications.
+  socket.on("room_agora_identity", (data = {}) => {
+    const room = String(data.roomId || "");
+    const uid = Number(data.uid) || 0;
+    if (!room || !socketIsInRoom(socket, room) || room !== socket.roomAgoraRoomId ||
+        uid <= 0 || uid !== Number(socket.roomAgoraUid)) return;
+    const userId = String(socket.roomAccountId || socket.accountId || "");
+    if (!userId) return;
+    socket.to("room:" + room).emit("room_agora_identity", { roomId: room, uid, userId });
   });
 
   // Room voice: all room members listen; only an occupied, unmuted seat may publish.
