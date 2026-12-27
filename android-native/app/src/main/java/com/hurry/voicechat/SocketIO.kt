@@ -51,6 +51,40 @@ object SocketIOConfig {
         }
     }
 
+    // Reference-counted Socket.IO leases. Screens sharing a profile reuse one
+    // physical namespace socket; disposing one screen cannot disconnect others.
+    private data class SharedSocketEntry(val socket: Socket, var leases: Int)
+    private val sharedSocketLock = Any()
+    private val sharedSockets = mutableMapOf<String, SharedSocketEntry>()
+
+    fun acquireSharedSocket(profile: String, options: IO.Options): Socket =
+        synchronized(sharedSocketLock) {
+            val existing = sharedSockets[profile]
+            if (existing != null) {
+                existing.leases += 1
+                existing.socket
+            } else {
+                val socket = IO.socket(BASE_URL, options)
+                sharedSockets[profile] = SharedSocketEntry(socket, 1)
+                socket
+            }
+        }
+
+    fun releaseSharedSocket(profile: String, socket: Socket) {
+        val shouldClose = synchronized(sharedSocketLock) {
+            val entry = sharedSockets[profile]
+            if (entry == null || entry.socket !== socket) false
+            else {
+                entry.leases -= 1
+                if (entry.leases <= 0) {
+                    sharedSockets.remove(profile)
+                    true
+                } else false
+            }
+        }
+        if (shouldClose) runCatching { socket.disconnect(); socket.close() }
+    }
+
     // Reuse one authenticated WebSocket for all read snapshots and commands.
     // Previously every page request opened a fresh TLS/WebSocket connection;
     // after reinstall, many pages doing this sequentially caused long startup delays.
