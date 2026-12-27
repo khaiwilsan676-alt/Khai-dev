@@ -1,5 +1,14 @@
 package com.hurry.voicechat
 
+// Send room commands through one Socket.IO transport; the server dispatches
+// the action to its existing validated handler.
+private fun Socket.emitRoomAction(action: String, payload: JSONObject): Socket =
+    emit("zyora_universal_event", JSONObject()
+        .put("schemaVersion", 1)
+        .put("action", action)
+        .put("payload", payload))
+
+
 import android.content.Intent
 import android.net.Uri
 import android.media.MediaMetadataRetriever
@@ -1260,7 +1269,7 @@ fun RoomPage(
                         .put("roomImage", latestRoomImage)
                         .put("level", resolvedLevel)
                         .put("suppressEntry", true)
-                    roomSocket.emit("room_join", refreshPayload)
+                    roomSocket.emitRoomAction("room_join", refreshPayload)
                 }
             }
         }
@@ -1492,7 +1501,7 @@ fun RoomPage(
             if (payload.optString("roomId") == roomId &&
                 payload.optString("inviterId") == accountId &&
                 payload.optString("status") == "accepted") {
-                roomSocket.emit("room_seat_invite_apply", JSONObject()
+                roomSocket.emitRoomAction("room_seat_invite_apply", JSONObject()
                     .put("roomId", roomId).put("inviterId", accountId)
                     .put("targetId", payload.optString("targetId"))
                     .put("inviteId", payload.optString("inviteId"))
@@ -2270,7 +2279,7 @@ fun RoomPage(
             // persistence is useful metadata work, but must never sit on the critical
             // room-entry path and delay the authoritative seat/presence snapshots.
             val joinPayload = JSONObject().put("roomId",roomId).put("userId",currentUser.uid.ifBlank{currentUser.id.ifBlank{accountId}}).put("accountId",accountId).put("roomOwnerId",roomOwner.uid.ifBlank{roomOwner.id.ifBlank{roomOwner.accountId.ifBlank{roomId}}}).put("name",latestRoomDisplayName).put("dp",latestRoomDisplayImage).put("roomName",latestRoomName).put("roomImage",latestRoomImage).put("level", maxOf(canonicalOwnLevel.get(), roomAuthPrefs.getInt("level", 0))).put("suppressEntry", joinMessageSent)
-            roomSocket.emit("room_join",joinPayload)
+            roomSocket.emitRoomAction("room_join",joinPayload)
             subscribeRoomWallet()
             
             // Optimistically show the joining account immediately; the authoritative
@@ -2301,7 +2310,7 @@ fun RoomPage(
             // A kept-room reconnect restores the existing room session. Do not replay
             // the entry vehicle animation when silently restoring that session.
             if (!joinMessageSent && latestEntryEffectEnabled) loadEquippedRoomVehicle()
-            if (latestShowChat) roomSocket.emit("room_chat_view", JSONObject().put("roomId", roomId).put("userId", accountId).put("active", true))
+            if (latestShowChat) roomSocket.emitRoomAction("room_chat_view", JSONObject().put("roomId", roomId).put("userId", accountId).put("active", true))
             if (!joinMessageSent && accountId != "guest") {
                 joinMessageSent = true
                 val joinCreatedAt = System.currentTimeMillis()
@@ -2317,7 +2326,7 @@ fun RoomPage(
                     }
                 }
             }
-            roomSocket.emit("room_snapshot_request",JSONObject().put("roomId",roomId).put("includeLuckyBag",true))
+            roomSocket.emitRoomAction("room_snapshot_request",JSONObject().put("roomId",roomId).put("includeLuckyBag",true))
         }
         roomSocket.on("room_snapshot", roomSnapshotListener)
         // The shared room roster is consumed only from the Universal Event envelope.
@@ -2358,8 +2367,8 @@ fun RoomPage(
             // do not emit room_join or generate another "Enter the Room" event.
             subscribeRoomWallet()
             
-            roomSocket.emit("room_snapshot_request", JSONObject().put("roomId", roomId).put("includeLuckyBag", true))
-            if (latestShowChat) roomSocket.emit("room_chat_view", JSONObject().put("roomId", roomId).put("userId", accountId).put("active", true))
+            roomSocket.emitRoomAction("room_snapshot_request", JSONObject().put("roomId", roomId).put("includeLuckyBag", true))
+            if (latestShowChat) roomSocket.emitRoomAction("room_chat_view", JSONObject().put("roomId", roomId).put("userId", accountId).put("active", true))
         } else {
             roomSocket.connect()
         }
@@ -2381,8 +2390,8 @@ fun RoomPage(
             // stays composed, so its Socket.IO listeners and voice state remain alive.
             roomIoScope.cancel()
             mainHandler.removeCallbacksAndMessages(null)
-            roomSocket.emit("room_chat_view", JSONObject().put("roomId", roomId).put("userId", accountId).put("active", false))
-            roomSocket.emit("room_leave",JSONObject().put("roomId",roomId).put("userId",accountId).put("accountId",accountId))
+            roomSocket.emitRoomAction("room_chat_view", JSONObject().put("roomId", roomId).put("userId", accountId).put("active", false))
+            roomSocket.emitRoomAction("room_leave",JSONObject().put("roomId",roomId).put("userId",accountId).put("accountId",accountId))
             // A deliberate room exit clears the local seat cache; temporary socket
             // disconnects do not dispose this room effect and therefore keep recovery state.
             clearLastRoomSeat()
@@ -2895,7 +2904,7 @@ Column(Modifier.fillMaxSize()) { // REMOVED imePadding() FROM HERE TO PREVENT TO
                             val selfSeatIndex=seats.indexOfFirst{it.occupied && it.accountId==accountId}
                             if(selfSeatIndex>=0) {
                                 val seat = seats[selfSeatIndex]
-                                Box(Modifier.size(42.dp).clip(CircleShape).background(Color.Black.copy(alpha=.30f)).clickable(enabled = !seat.muted){ val nextMuted = !seat.selfMuted; seats[selfSeatIndex]=seat.copy(selfMuted=nextMuted); roomSocketRef.value?.emit("room_seat_action", JSONObject().put("roomId", roomId).put("userId", accountId).put("action", "self_mute").put("seatNumber", seat.number).put("isMuted", nextMuted)) },contentAlignment=Alignment.Center) {
+                                Box(Modifier.size(42.dp).clip(CircleShape).background(Color.Black.copy(alpha=.30f)).clickable(enabled = !seat.muted){ val nextMuted = !seat.selfMuted; seats[selfSeatIndex]=seat.copy(selfMuted=nextMuted); roomSocketRef.value?.emitRoomAction("room_seat_action", JSONObject().put("roomId", roomId).put("userId", accountId).put("action", "self_mute").put("seatNumber", seat.number).put("isMuted", nextMuted)) },contentAlignment=Alignment.Center) {
                                     Icon(imageVector = if (seat.muted || seat.selfMuted) Icons.Default.MicOff else Icons.Default.Mic,contentDescription = "Microphone",tint = if (seat.muted) Color.LightGray else Color.White,modifier = Modifier.size(28.dp))
                                 }
                             }
@@ -3454,7 +3463,7 @@ if (musicControllerVisible && miniMusicTrack != null && !musicControllerMinimize
                 // Keep the Room Settings announcement; this action only clears chat messages.
                 val clearerName = roomDisplayName.ifBlank { "User" }
                 clearedBy = clearerName
-                roomSocketRef.value?.emit("room_clear_chat",JSONObject().put("roomId",roomId).put("userId",accountId).put("userName",clearerName).put("timestamp",System.currentTimeMillis()))
+                roomSocketRef.value?.emitRoomAction("room_clear_chat",JSONObject().put("roomId",roomId).put("userId",accountId).put("userName",clearerName).put("timestamp",System.currentTimeMillis()))
                 showMenu=false
             },
             publicMsgOff=publicMsgOff,
@@ -3478,7 +3487,7 @@ if (musicControllerVisible && miniMusicTrack != null && !musicControllerMinimize
                             type = "pk_system"
                         )
                     )
-                    roomSocketRef.value?.takeIf { it.connected() }?.emit("room_settings_update", JSONObject()
+                    roomSocketRef.value?.takeIf { it.connected() }?.emitRoomAction("room_settings_update", JSONObject()
                         .put("roomId", roomId).put("userId", accountId).put("publicMsgOff", publicMsgOff))
                 }
             },
@@ -3699,7 +3708,7 @@ if (musicControllerVisible && miniMusicTrack != null && !musicControllerMinimize
                 val inviteSeat=seats.firstOrNull { !it.occupied && !it.locked }
                 val socket=roomSocketRef.value
                 if(user.accountId.isNotBlank() && user.accountId != accountId && inviteSeat != null && socket?.connected()==true) {
-                    socket.emit("room_seat_invite_send", JSONObject()
+                    socket.emitRoomAction("room_seat_invite_send", JSONObject()
                         .put("roomId",roomId)
                         .put("inviterId",accountId)
                         .put("inviterName",roomDisplayName.ifBlank{"User"})
@@ -3725,7 +3734,7 @@ if (musicControllerVisible && miniMusicTrack != null && !musicControllerMinimize
             roomName=saved.roomName;roomImage=saved.roomDp;announcement=saved.announcement;showRoomSettingsAnnouncementInChat=saved.announcement.isNotBlank();appContext.getSharedPreferences("room_settings", android.content.Context.MODE_PRIVATE).edit().putBoolean("announcement_chat_visible_$roomId", showRoomSettingsAnnouncementInChat).apply();roomMicMode=saved.micMode;roomTheme=saved.theme;roomCustomThemeUrl=saved.customTheme;roomAdminIds=saved.admin;locked=saved.isLocked;roomPassword=saved.roomPassword
             appContext.getSharedPreferences("room_settings", android.content.Context.MODE_PRIVATE).edit().putInt("micMode_$roomId", saved.micMode).putString("theme_$roomId", saved.theme).putString("customTheme_$roomId", saved.customTheme).putBoolean("room_locked_$roomId", saved.isLocked).putString("room_password_$roomId", saved.roomPassword).apply()
             CoroutineScope(Dispatchers.IO).launch { NativeIndexDatabase(appContext).saveRoomLock(roomId, saved.isLocked, saved.roomPassword) }
-            roomSocketRef.value?.takeIf { it.connected() }?.emit("room_settings_update", JSONObject()
+            roomSocketRef.value?.takeIf { it.connected() }?.emitRoomAction("room_settings_update", JSONObject()
                 .put("roomId", roomId).put("userId", accountId).put("roomOwnerId", roomId)
                 .put("micMode", saved.micMode).put("roomName", saved.roomName).put("roomDp", saved.roomDp)
                 .put("announcement", saved.announcement).put("theme", saved.theme)
@@ -3956,7 +3965,7 @@ if (musicControllerVisible && miniMusicTrack != null && !musicControllerMinimize
                     gifTimestamp=timestamp,
                     gifScale=sticker.seatScale
                 )
-                roomSocketRef.value?.emit("room_seat_action",JSONObject().put("roomId",roomId).put("userId",accountId).put("action","emoji").put("seatNumber",selected.number).put("user",JSONObject().put("name",roomDisplayName.ifBlank{"User"}).put("image",roomDisplayImage.ifBlank{ZYORA_DEFAULT_AVATAR_URL}).put("accountId",accountId)).put("src",seatMediaUrl).put("scale",sticker.seatScale).put("timestamp",timestamp))
+                roomSocketRef.value?.emitRoomAction("room_seat_action",JSONObject().put("roomId",roomId).put("userId",accountId).put("action","emoji").put("seatNumber",selected.number).put("user",JSONObject().put("name",roomDisplayName.ifBlank{"User"}).put("image",roomDisplayImage.ifBlank{ZYORA_DEFAULT_AVATAR_URL}).put("accountId",accountId)).put("src",seatMediaUrl).put("scale",sticker.seatScale).put("timestamp",timestamp))
                 
                 Handler(Looper.getMainLooper()).postDelayed({ if(seats.getOrNull(seatIndex)?.gifTimestamp==timestamp) seats[seatIndex]=seats[seatIndex].copy(gifSrc="",gifTimestamp=0L) },5000)
             }
@@ -4045,7 +4054,7 @@ if (musicControllerVisible && miniMusicTrack != null && !musicControllerMinimize
                     if (index >= 0) {
                         val seatNumber = seats[index].number
                         seats[index] = NativeRoomSeat(number = seatNumber)
-                        roomSocketRef.value?.emit("room_seat_action", JSONObject().put("roomId", roomId).put("userId", accountId).put("targetUserId", profileId).put("action", "leave").put("seatNumber", seatNumber))
+                        roomSocketRef.value?.emitRoomAction("room_seat_action", JSONObject().put("roomId", roomId).put("userId", accountId).put("targetUserId", profileId).put("action", "leave").put("seatNumber", seatNumber))
                     }
                     selectedChatProfile = null
                 },
@@ -4063,7 +4072,7 @@ if (musicControllerVisible && miniMusicTrack != null && !musicControllerMinimize
                         if (isSelfSeat || canModerateTarget) {
                             val nextMuted = if (isSelfSeat) !seats[index].selfMuted else !seats[index].muted
                             seats[index] = if (isSelfSeat) seats[index].copy(selfMuted = nextMuted) else seats[index].copy(muted = nextMuted)
-                            roomSocketRef.value?.emit("room_seat_action", JSONObject().put("roomId", roomId).put("userId", accountId)
+                            roomSocketRef.value?.emitRoomAction("room_seat_action", JSONObject().put("roomId", roomId).put("userId", accountId)
                                 .put("action", if (isSelfSeat) "self_mute" else "owner_mute")
                                 .put("seatNumber", seats[index].number).put("isMuted", nextMuted))
                         }
@@ -4076,7 +4085,7 @@ if (musicControllerVisible && miniMusicTrack != null && !musicControllerMinimize
                         val nextLocked = !seats[index].locked
                         seats[index] = if (nextLocked) NativeRoomSeat(number = seatNumber, locked = true)
                             else seats[index].copy(locked = false)
-                        roomSocketRef.value?.emit("room_seat_action", JSONObject().put("roomId", roomId).put("userId", accountId).put("action", "lock").put("seatNumber", seatNumber).put("isLocked", nextLocked))
+                        roomSocketRef.value?.emitRoomAction("room_seat_action", JSONObject().put("roomId", roomId).put("userId", accountId).put("action", "lock").put("seatNumber", seatNumber).put("isLocked", nextLocked))
                     }
                 },
                 onKickOut = { selectedTime ->
@@ -4087,7 +4096,7 @@ if (musicControllerVisible && miniMusicTrack != null && !musicControllerMinimize
                         "24 hours" -> 24L * 60L * 60_000L
                         else -> 30L * 60_000L
                     }
-                    roomSocketRef.value?.emit("room_seat_action", JSONObject().put("roomId", roomId)
+                    roomSocketRef.value?.emitRoomAction("room_seat_action", JSONObject().put("roomId", roomId)
                         .put("userId", accountId).put("action", "kick").put("targetUserId", profileId)
                         .put("durationMs", durationMs).put("targetName", profileMessage.sender)
                         .put("targetImage", profileMessage.senderImage)
@@ -4124,14 +4133,14 @@ if (musicControllerVisible && miniMusicTrack != null && !musicControllerMinimize
                         }
                         if(seatIndex>=0) seats[seatIndex]=seat.copy(occupied=true,userName=roomDisplayName.ifBlank{"User"},userImage=roomDisplayImage.ifBlank { ZYORA_DEFAULT_AVATAR_URL },accountId=accountId,muted=seat.muted,selfMuted=false,speaking=false,locked=false)
                         if (seatIndex >= 0) saveLastRoomSeat(seats[seatIndex])
-                        roomSocketRef.value?.emit("room_seat_action",JSONObject().put("roomId",roomId).put("userId",accountId).put("action","take").put("seatNumber",seat.number).put("user",user))
+                        roomSocketRef.value?.emitRoomAction("room_seat_action",JSONObject().put("roomId",roomId).put("userId",accountId).put("action","take").put("seatNumber",seat.number).put("user",user))
                         showSeatSheet=false;selectedSeat=0
                     }
                 },
                 onLeave={
                     if(seatIndex>=0) seats[seatIndex]=NativeRoomSeat(number=seat.number)
                     if (seat.accountId == accountId) clearLastRoomSeat()
-                    roomSocketRef.value?.emit("room_seat_action",JSONObject().put("roomId",roomId).put("userId",accountId).put("action","leave").put("seatNumber",seat.number))
+                    roomSocketRef.value?.emitRoomAction("room_seat_action",JSONObject().put("roomId",roomId).put("userId",accountId).put("action","leave").put("seatNumber",seat.number))
                     showSeatSheet=false;selectedSeat=0
                 },
                 onMute={
@@ -4139,7 +4148,7 @@ if (musicControllerVisible && miniMusicTrack != null && !musicControllerMinimize
                     // in the current user's Room Profile and never uses owner_mute.
                     val nextMuted = !seat.muted
                     if (seatIndex >= 0) seats[seatIndex] = seat.copy(muted = nextMuted)
-                    roomSocketRef.value?.emit("room_seat_action", JSONObject().put("roomId", roomId)
+                    roomSocketRef.value?.emitRoomAction("room_seat_action", JSONObject().put("roomId", roomId)
                         .put("userId", accountId).put("action", "owner_mute")
                         .put("seatNumber", seat.number).put("isMuted", nextMuted))
                     showSeatSheet = false
@@ -4249,7 +4258,7 @@ if (musicControllerVisible && miniMusicTrack != null && !musicControllerMinimize
                         val targetSeat = seats[idx]
                         val nextMuted = !targetSeat.muted
                         seats[idx] = targetSeat.copy(muted = nextMuted)
-                        roomSocketRef.value?.emit("room_seat_action", JSONObject()
+                        roomSocketRef.value?.emitRoomAction("room_seat_action", JSONObject()
                             .put("roomId", roomId)
                             .put("userId", accountId)
                             .put("targetUserId", targetSeat.accountId)
@@ -4264,7 +4273,7 @@ if (musicControllerVisible && miniMusicTrack != null && !musicControllerMinimize
                         val nextLocked = !seats[idx].locked
                         // Lock/unlock the seat in place; do not remove its current occupant.
                         seats[idx] = seats[idx].copy(locked = nextLocked)
-                        roomSocketRef.value?.emit("room_seat_action", JSONObject()
+                        roomSocketRef.value?.emitRoomAction("room_seat_action", JSONObject()
                             .put("roomId", roomId)
                             .put("userId", accountId)
                             .put("targetUserId", seats[idx].accountId)
@@ -4281,7 +4290,7 @@ if (musicControllerVisible && miniMusicTrack != null && !musicControllerMinimize
                         "24 hours" -> 24L * 60L * 60_000L
                         else -> 30L * 60_000L
                     }
-                    roomSocketRef.value?.emit("room_seat_action", JSONObject().put("roomId", roomId)
+                    roomSocketRef.value?.emitRoomAction("room_seat_action", JSONObject().put("roomId", roomId)
                         .put("userId", accountId).put("action", "kick").put("targetUserId", profileSeat.accountId)
                         .put("seatNumber", selectedSeat).put("durationMs", durationMs)
                         .put("targetName", profileSeat.userName).put("targetImage", profileSeat.userImage)
