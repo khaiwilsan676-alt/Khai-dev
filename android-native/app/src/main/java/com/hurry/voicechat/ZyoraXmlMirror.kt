@@ -90,50 +90,17 @@ internal object ZyoraXmlMirror {
         }, 3, TimeUnit.SECONDS)
     }
 
-    // Legacy callers retain the XML HTTP cache fallback. Leaderboard uses
-    // fetchLive() exclusively so its data path never performs HTTP requests.
+    // XML is delivered by the live WebSocket snapshot. Never fall back to
+    // downloading the full XML document over HTTP when the socket cache is empty.
     suspend fun fetch(): JSONObject? = withContext(Dispatchers.IO) {
-        val now = SystemClock.elapsedRealtime()
         cachedRoot?.let { cached ->
-            if (now - cachedAtElapsedMs in 0 until CACHE_TTL_MS) {
-                return@withContext runCatching { JSONObject(cached.toString()) }.getOrNull()
-            }
-        }
-        fetchMutex.withLock {
-            val afterLock = SystemClock.elapsedRealtime()
-            cachedRoot?.let { cached ->
-                if (afterLock - cachedAtElapsedMs in 0 until CACHE_TTL_MS) {
-                    return@withLock runCatching { JSONObject(cached.toString()) }.getOrNull()
-                }
-            }
-            val fresh = downloadAndParse()
-            if (fresh != null) {
-                cachedRoot = fresh
-                cachedAtElapsedMs = SystemClock.elapsedRealtime()
-            }
-            fresh?.let { runCatching { JSONObject(it.toString()) }.getOrNull() }
+            runCatching { JSONObject(cached.toString()) }.getOrNull()
         }
     }
 
     suspend fun fetchLive(): JSONObject? = withContext(Dispatchers.IO) {
         cachedRoot?.let { runCatching { JSONObject(it.toString()) }.getOrNull() }
     }
-
-    private fun downloadAndParse(): JSONObject? = runCatching {
-        val connection = (URL("${SocketIOConfig.BASE_URL}/api/mobile/data.xml").openConnection() as HttpURLConnection).apply {
-            connectTimeout = 10000
-            readTimeout = 15000
-            useCaches = false
-            setRequestProperty("Cache-Control", "no-cache")
-            setRequestProperty("Accept", "application/xml")
-        }
-        try {
-            if (connection.responseCode !in 200..299) return@runCatching null
-            parseXml(connection.inputStream.bufferedReader().use { it.readText() })
-        } finally {
-            connection.disconnect()
-        }
-    }.getOrNull()
 
     private fun parseXml(xml: String): JSONObject? = runCatching {
         val parser = Xml.newPullParser()
