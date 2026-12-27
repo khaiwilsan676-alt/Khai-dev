@@ -1682,7 +1682,7 @@ private fun AgentContent(onChat: (String, String, String) -> Unit, currentUserId
     var presenceSocket by remember { mutableStateOf<Socket?>(null) }
     DisposableEffect(Unit) {
         val socket = runCatching {
-            IO.socket(SocketIOConfig.BASE_URL, IO.Options().apply {
+            SocketIOConfig.acquireSharedSocket("core-events", IO.Options().apply {
                 transports = arrayOf("websocket")
                 reconnection = true
                 reconnectionAttempts = Int.MAX_VALUE
@@ -1728,8 +1728,7 @@ private fun AgentContent(onChat: (String, String, String) -> Unit, currentUserId
             socket.off("presence_status", statusListener)
             socket.off("user_online", onlineListener)
             socket.off("user_offline", offlineListener)
-            socket.disconnect()
-            socket.close()
+            SocketIOConfig.releaseSharedSocket("core-events", socket)
             presenceSocket = null
         }
     }
