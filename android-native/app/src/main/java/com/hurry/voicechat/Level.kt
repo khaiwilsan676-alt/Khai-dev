@@ -561,10 +561,18 @@ fun Level(onBack: () -> Unit = {}) {
                     .putLong("levelExp", authoritativeExp).apply()
             }
         }
-        socket.on("level_exp_updated", levelListener)
+        val universalLevelListener = io.socket.emitter.Emitter.Listener { args ->
+            val envelope = args.firstOrNull() as? org.json.JSONObject ?: return@Listener
+            if (envelope.optInt("schemaVersion", 0) != 1 ||
+                envelope.optString("category") != "profile" ||
+                envelope.optString("action") != "level_exp_updated") return@Listener
+            val payload = envelope.optJSONObject("payload") ?: return@Listener
+            levelListener.call(payload)
+        }
+        socket.on("zyora_universal_event", universalLevelListener)
         socket.connect()
         onDispose {
-            socket.off("level_exp_updated", levelListener)
+            socket.off("zyora_universal_event", universalLevelListener)
             socket.disconnect()
             socket.close()
         }
