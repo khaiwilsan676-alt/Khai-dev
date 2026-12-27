@@ -503,7 +503,7 @@ fun PrivateMessageInboxSync() {
     DisposableEffect(authUid, accountId) {
         if (authUid.isBlank() || accountId.isBlank()) return@DisposableEffect onDispose { }
         val options = IO.Options().apply { transports = arrayOf("websocket"); reconnection = true; reconnectionAttempts = Int.MAX_VALUE }
-        val socket = IO.socket(SocketIOConfig.BASE_URL, options)
+        val socket = SocketIOConfig.acquireSharedSocket("core-events", options)
         // Socket inbox persistence is serialized off the UI thread. The previous
         // mainHandler callbacks performed SQLite reads/writes on the main thread,
         // which could freeze Compose while several messages arrived together.
@@ -632,7 +632,7 @@ fun PrivateMessageInboxSync() {
         onDispose {
             inboxScope.cancel()
             socket.off("private_message", incoming); socket.off("private_message_sent", sent); socket.off("zyora_system_message", levelRewardMessage)
-            socket.disconnect(); socket.close()
+            SocketIOConfig.releaseSharedSocket("core-events", socket)
         }
     }
 }
@@ -704,11 +704,12 @@ fun MessageScreen(onChat: (String, String, String) -> Unit, embeddedSheet: Boole
     }
     DisposableEffect(currentUserId) {
         if (currentUserId.isBlank()) return@DisposableEffect onDispose { }
-        val presenceSocket = IO.socket(SocketIOConfig.BASE_URL, IO.Options().apply {
+        val presenceOptions = IO.Options().apply {
             transports = arrayOf("websocket")
             reconnection = true
             reconnectionAttempts = Int.MAX_VALUE
         })
+        val presenceSocket = SocketIOConfig.acquireSharedSocket("core-events", presenceOptions)
         inboxPresenceSocket = presenceSocket
         val mainHandler = Handler(Looper.getMainLooper())
         fun applyRoomStatus(payload: JSONObject?) {
@@ -773,8 +774,7 @@ fun MessageScreen(onChat: (String, String, String) -> Unit, embeddedSheet: Boole
             presenceSocket.off("presence_status", presenceStatusListener)
             presenceSocket.off("user_online", onlineListener)
             presenceSocket.off("user_offline", offlineListener)
-            presenceSocket.disconnect()
-            presenceSocket.close()
+            SocketIOConfig.releaseSharedSocket("core-events", presenceSocket)
         }
     }
 
@@ -1429,7 +1429,7 @@ fun NativeChatScreen(
             reconnectionDelayMax = 5000
             timeout = 20000
         }
-        val chatSocket = IO.socket(SocketIOConfig.BASE_URL, opts)
+        val chatSocket = SocketIOConfig.acquireSharedSocket("core-events", opts)
         directSocket = chatSocket
         val mainHandler = Handler(Looper.getMainLooper())
         val peerPresenceListener = Emitter.Listener { args ->
@@ -1594,8 +1594,7 @@ fun NativeChatScreen(
             chatSocket.off("registration_ready", registrationReady)
             chatRegistered = false
             directSocket = null
-            chatSocket.disconnect()
-            chatSocket.close()
+            SocketIOConfig.releaseSharedSocket("core-events", chatSocket)
         }
     }
 
@@ -1743,10 +1742,7 @@ fun NativeChatScreen(
         socketOptions.reconnectionAttempts = Int.MAX_VALUE
         socketOptions.reconnectionDelay = 1000
         socketOptions.reconnectionDelayMax = 5000
-        val officialSocket: Socket = IO.socket(
-            SocketIOConfig.BASE_URL,
-            socketOptions
-        )
+        val officialSocket: Socket = SocketIOConfig.acquireSharedSocket("core-events", socketOptions)
 
         val appendOfficial: (JSONObject) -> Unit = { payload ->
             mainHandler.post { cacheOfficialMessage(payload, officialId) }
@@ -1799,8 +1795,7 @@ fun NativeChatScreen(
             officialSocket.off("official_broadcast_message", liveListener)
             officialSocket.off("private_message", privateOfficialListener)
             officialSocket.off("official_message_history_response", historyListener)
-            officialSocket.disconnect()
-            officialSocket.close()
+            SocketIOConfig.releaseSharedSocket("core-events", officialSocket)
         }
     }
 
