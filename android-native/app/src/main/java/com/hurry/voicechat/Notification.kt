@@ -143,7 +143,7 @@ fun NotificationController() {
         }
 
         runCatching {
-            socket = IO.socket(ZYORA_NOTIFICATION_SOCKET_URL)
+            socket = SocketIOConfig.acquireSharedSocket("core-events", IO.Options().apply { transports = arrayOf("websocket"); reconnection = true; reconnectionAttempts = Int.MAX_VALUE })
             socket?.on("zyora_luxury_gift_notification", giftListener)
             socket?.on("zyora_game_big_win_notification", gameListener)
             socket?.on("zyora_notification_history", historyListener)
@@ -157,8 +157,7 @@ fun NotificationController() {
             socket?.off("zyora_game_big_win_notification", gameListener)
             socket?.off("zyora_notification_history", historyListener)
             socket?.off(Socket.EVENT_CONNECT, connectListener)
-            socket?.disconnect()
-            socket?.close()
+            socket?.let { SocketIOConfig.releaseSharedSocket("core-events", it) }
             mainHandler.removeCallbacksAndMessages(null)
         }
     }
