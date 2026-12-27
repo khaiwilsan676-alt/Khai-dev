@@ -103,11 +103,13 @@ import androidx.compose.ui.window.DialogProperties
 
 // Send room commands through one Socket.IO transport; the server dispatches
 // the action to its existing validated handler.
-private fun Socket.emitRoomAction(action: String, payload: JSONObject): Socket =
+private fun Socket.emitRoomAction(action: String, payload: JSONObject): Socket {
     emit("zyora_universal_event", JSONObject()
         .put("schemaVersion", 1)
         .put("action", action)
         .put("payload", payload))
+    return this
+}
 
 
 // Copy only after a deliberate two-second hold; release/cancel before then does nothing.
