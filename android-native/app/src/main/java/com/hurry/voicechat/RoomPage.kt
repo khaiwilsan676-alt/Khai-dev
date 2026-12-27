@@ -1231,49 +1231,10 @@ fun RoomPage(
                 }
             }
         }
-        // Resolve the authoritative MongoDB profile independently of room presence.
-        // If it completes after room_join, send a silent roster refresh so the server
-        // stops broadcasting the initial stale/default level for this user.
-        roomIoScope.launch {
-            val firebaseUid = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
-            val profile = ProfilePersistence.loadLevelProfile(
-                TargetUser(uid = firebaseUid, id = accountId, accountId = accountId)
-            )
-            if (profile != null) {
-                val remoteLevel = zyoraPublicLevel(profile).coerceIn(0, 100)
-                val remoteExp = zyoraLevelExp(profile)
-                val resolvedLevel = maxOf(canonicalOwnLevel.get(), remoteLevel).coerceIn(0, 100)
-                canonicalOwnLevel.set(resolvedLevel)
-                mainHandler.post {
-                    roomAuthPrefs.edit()
-                        .putInt("level", resolvedLevel)
-                        .putLong("levelExp", maxOf(cachedLevelExp, remoteExp))
-                        .apply()
-                    val rosterIndex = backendRoomUsers.indexOfFirst { it.accountId == accountId }
-                    if (rosterIndex >= 0) backendRoomUsers[rosterIndex] =
-                        backendRoomUsers[rosterIndex].copy(level = maxOf(backendRoomUsers[rosterIndex].level, resolvedLevel))
-                    messages.indices.filter { messages[it].senderAccountId == accountId }.forEach { index ->
-                        messages[index] = messages[index].copy(
-                            senderLevel = maxOf(messages[index].senderLevel, resolvedLevel)
-                        )
-                    }
-                }
-                if (roomSocket.connected()) {
-                    val refreshPayload = JSONObject()
-                        .put("roomId", roomId)
-                        .put("userId", currentUser.uid.ifBlank { currentUser.id.ifBlank { accountId } })
-                        .put("accountId", accountId)
-                        .put("roomOwnerId", roomOwner.uid.ifBlank { roomOwner.id.ifBlank { roomOwner.accountId.ifBlank { roomId } } })
-                        .put("name", latestRoomDisplayName)
-                        .put("dp", latestRoomDisplayImage)
-                        .put("roomName", latestRoomName)
-                        .put("roomImage", latestRoomImage)
-                        .put("level", resolvedLevel)
-                        .put("suppressEntry", true)
-                    roomSocket.emitRoomAction("room_join", refreshPayload)
-                }
-            }
-        }
+        // Room profile/level is hydrated by the combined login snapshot and kept in
+        // local preferences. Do not issue a second profile HTTP read or replay room_join
+        // after entering: the initial room_join snapshot plus change-only Socket.IO
+        // events are the live room source of truth.
         val presenceListener = Emitter.Listener { args ->
             val payload = args.firstOrNull() as? JSONObject
             if (payload != null && payload.optString("roomId") == roomId) {
