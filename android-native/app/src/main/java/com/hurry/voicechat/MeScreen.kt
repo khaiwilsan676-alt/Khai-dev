@@ -331,18 +331,14 @@ fun MeScreen(onOpen: (String) -> Unit = {}, onPublicProfile: (RoomProfileUser) -
         contentPadding = PaddingValues(bottom = 75.dp)
     ) {
         item {
-            Box(Modifier.fillMaxWidth()) {
-                AsyncImage(
-                    model = RAW_ME + "file_00000000733082108b77cff496257481.png",
-                    contentDescription = null,
-                    modifier = Modifier.matchParentSize(),
-                    contentScale = ContentScale.Crop
-                )
-                Column(
-                    Modifier.fillMaxWidth()
-                        .background(Color.Transparent)
-                        .padding(top = 64.dp, start = 16.dp, end = 16.dp, bottom = 16.dp)
-                ) {
+            Column(
+                Modifier.fillMaxWidth().background(
+                    Brush.verticalGradient(
+                        listOf(Color(0xFF2563EB), Color(0xFFEFF6FF), Color(0xFFF1F1F1)),
+                        startY = 0f, endY = 620f
+                    )
+                ).padding(top = 64.dp, start = 16.dp, end = 16.dp, bottom = 16.dp)
+            ) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
                     Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(80.dp).clickable {
@@ -422,7 +418,6 @@ fun MeScreen(onOpen: (String) -> Unit = {}, onPublicProfile: (RoomProfileUser) -
                     Stat(followingCount.coerceAtLeast(0).toString(), nativeText(languageCode, "following"), onClick = { onOpen("Following") })
                     DividerV()
                     Stat(visitorCount.toString(), nativeText(languageCode, "visitors"), onClick = { onOpen("Visitors") })
-                }
                 }
             }
         }
