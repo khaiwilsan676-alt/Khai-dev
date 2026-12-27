@@ -2322,10 +2322,10 @@ fun RoomPage(
         roomSocket.on("lucky_bag_claim_reserved", luckyBagClaimReservedListener)
         roomSocket.on(Socket.EVENT_CONNECT,connectListener)
         if (roomSocket.connected()) {
-            // The retained socket is already a room member. Only refresh snapshots;
-            // do not emit room_join or generate another "Enter the Room" event.
-            subscribeRoomWallet()
-            
+            // Home may have established the shared transport before this room was
+            // opened. Join exactly once for this room screen lifecycle, then request
+            // its room-scoped snapshot on the same connection.
+            connectListener.call()
             roomSocket.emitRoomAction("room_snapshot_request", JSONObject().put("roomId", roomId).put("includeLuckyBag", true))
             if (latestShowChat) roomSocket.emitRoomAction("room_chat_view", JSONObject().put("roomId", roomId).put("userId", accountId).put("active", true))
         } else {
