@@ -172,6 +172,26 @@ private object NativeRoomMemoryCache {
 
 // Request an immediate server reconciliation after a room is created or its settings are saved
 // by the room-management flow; Home itself does not expose pull-to-refresh.
+// One process-wide Socket.IO transport shared by Home and every room feature.
+// Screens own only their listeners/subscriptions; they must never close this connection.
+internal object ZyoraSharedSocket {
+    @Volatile private var instance: Socket? = null
+
+    @Synchronized
+    fun get(): Socket {
+        instance?.let { return it }
+        val options = IO.Options().apply {
+            transports = arrayOf("websocket")
+            reconnection = true
+            reconnectionAttempts = Int.MAX_VALUE
+            reconnectionDelay = 1_000
+            reconnectionDelayMax = 5_000
+            timeout = 20_000
+        }
+        return IO.socket(SocketIOConfig.BASE_URL, options).also { instance = it }
+    }
+}
+
 private object NativeRoomCatalogueSocket {
     @Volatile var socket: Socket? = null
 }
@@ -447,14 +467,7 @@ fun HomeScreen(
         if (checkInUserId.isBlank()) {
             onDispose { }
         } else {
-            val options = IO.Options().apply {
-                transports = arrayOf("websocket")
-                reconnection = true
-                reconnectionAttempts = Int.MAX_VALUE
-                reconnectionDelay = 1_000
-                reconnectionDelayMax = 5_000
-            }
-            val socket = runCatching { IO.socket(SocketIOConfig.BASE_URL, options) }.getOrNull()
+            val socket = runCatching { ZyoraSharedSocket.get() }.getOrNull()
             if (socket == null) {
                 onDispose { }
             } else {
@@ -855,9 +868,7 @@ fun HomeScreen(
                     socket.off("daily_checkin_updated", dailyCheckinUpdatedListener)
                     socket.off("leaderboard_snapshot_updated", leaderboardSnapshotListener)
                     socket.off(Socket.EVENT_CONNECT, connectListener)
-                    if (NativeRoomCatalogueSocket.socket === socket) NativeRoomCatalogueSocket.socket = null
-                    socket.disconnect()
-                    socket.close()
+                    // Keep the shared transport alive for RoomPage and other app features.
                 }
             }
         }
