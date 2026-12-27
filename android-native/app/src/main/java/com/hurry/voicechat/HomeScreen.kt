@@ -857,7 +857,7 @@ fun HomeScreen(
                 socket.on("leaderboard_snapshot_updated", leaderboardSnapshotListener)
                 // Catalogue upserts/deletes are consumed only from zyora_universal_event.
                 socket.on(Socket.EVENT_CONNECT, connectListener)
-                socket.connect()
+                if (socket.connected()) connectListener.call() else socket.connect()
                 onDispose {
                     socket.off("zyora_universal_event", universalEventListener)
                     socket.off("home_banners_updated", homeBannersListener)
