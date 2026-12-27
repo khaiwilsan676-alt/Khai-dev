@@ -668,17 +668,6 @@ fun HomeScreen(
                     val payload = args.firstOrNull() as? JSONObject ?: return@Listener
                     applyLeaderboardSnapshot(payload)
                 }
-                val leaderboardUpdatedListener = Emitter.Listener { args ->
-                    val event = args.firstOrNull() as? JSONObject ?: return@Listener
-                    // A generic leaderboard notification is not a reason to reload
-                    // all three Home category avatars. Refresh only the named daily tab;
-                    // nameless/irrelevant notifications leave the cached DPs untouched.
-                    if (event.optString("roomId").isNotBlank()) return@Listener
-                    val tab = event.optString("tab").lowercase()
-                    if (tab in listOf("honour", "charm", "room")) {
-                        requestHomeLeaderboardSnapshots(listOf(tab))
-                    }
-                }
                 fun applyHomeAccountSnapshot(payload: JSONObject) {
                     val rows = payload.optJSONArray("follows") ?: JSONArray()
                     val normalized = JSONArray()
@@ -853,7 +842,6 @@ fun HomeScreen(
                 socket.on("home_following_changed", homeFollowingChangedListener)
                 socket.on("daily_checkin_updated", dailyCheckinUpdatedListener)
                 socket.on("leaderboard_snapshot_updated", leaderboardSnapshotListener)
-                socket.on("leaderboard_updated", leaderboardUpdatedListener)
                 // Catalogue upserts/deletes are consumed only from zyora_universal_event.
                 socket.on(Socket.EVENT_CONNECT, connectListener)
                 socket.connect()
@@ -866,7 +854,6 @@ fun HomeScreen(
                     socket.off("home_following_changed", homeFollowingChangedListener)
                     socket.off("daily_checkin_updated", dailyCheckinUpdatedListener)
                     socket.off("leaderboard_snapshot_updated", leaderboardSnapshotListener)
-                    socket.off("leaderboard_updated", leaderboardUpdatedListener)
                     socket.off(Socket.EVENT_CONNECT, connectListener)
                     if (NativeRoomCatalogueSocket.socket === socket) NativeRoomCatalogueSocket.socket = null
                     socket.disconnect()
