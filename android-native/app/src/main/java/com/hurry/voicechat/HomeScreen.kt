@@ -670,10 +670,13 @@ fun HomeScreen(
                 }
                 val leaderboardUpdatedListener = Emitter.Listener { args ->
                     val event = args.firstOrNull() as? JSONObject ?: return@Listener
-                    // Room gifts are delivered as leaderboard_snapshot_updated pushes.
-                    // Keep the legacy reconciliation only for non-room profile changes.
-                    if (event.optString("roomId").isBlank()) {
-                        requestHomeLeaderboardSnapshots()
+                    // A generic leaderboard notification is not a reason to reload
+                    // all three Home category avatars. Refresh only the named daily tab;
+                    // nameless/irrelevant notifications leave the cached DPs untouched.
+                    if (event.optString("roomId").isNotBlank()) return@Listener
+                    val tab = event.optString("tab").lowercase()
+                    if (tab in listOf("honour", "charm", "room")) {
+                        requestHomeLeaderboardSnapshots(listOf(tab))
                     }
                 }
                 fun applyHomeAccountSnapshot(payload: JSONObject) {
@@ -824,9 +827,9 @@ fun HomeScreen(
                         .putLong("sync_at:$checkInUserId", System.currentTimeMillis()).apply()
                 }
                 val connectListener = Emitter.Listener {
-                    // Fetch the three daily Top-3 snapshots immediately on socket
-                    // connect; do not wait for a later leaderboard update/bootstrap.
-                    requestHomeLeaderboardSnapshots()
+                    // The authenticated Home bootstrap already carries all three
+                    // daily leaderboard snapshots. Do not issue a duplicate set of
+                    // three requests on every connect/reconnect.
                     roomScope.launch {
                         val token = SocketIOConfig.getFirebaseIdToken() ?: return@launch
                         // Store inventory is a live subscription, not a homepage data fetch.
