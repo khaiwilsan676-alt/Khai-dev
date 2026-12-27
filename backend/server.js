@@ -5758,11 +5758,29 @@ io.on("connection", (socket) => {
 
   // Publish the server-authenticated Agora UID-to-account mapping so listeners
   // can drive the correct seat wave directly from Agora volume indications.
-  socket.on("room_agora_identity", (data = {}) => {
+  socket.on("room_agora_identity", async (data = {}) => {
     const room = String(data.roomId || "");
+    if (!room || !socketIsInRoom(socket, room)) return;
+    // A newly joined listener asks for the current UID/account map so Agora
+    // volume callbacks can highlight existing occupied seats immediately.
+    if (data.request === true) {
+      try {
+        const peers = await io.in("room:" + room).fetchSockets();
+        for (const peer of peers) {
+          if (peer.id === socket.id || peer.roomAgoraRoomId !== room) continue;
+          const peerUid = Number(peer.roomAgoraUid) || 0;
+          const peerUserId = String(peer.roomAccountId || peer.accountId || "");
+          if (peerUid > 0 && peerUserId) {
+            socket.emit("room_agora_identity", { roomId: room, uid: peerUid, userId: peerUserId });
+          }
+        }
+      } catch (error) {
+        console.warn("Agora identity snapshot failed:", error.message);
+      }
+      return;
+    }
     const uid = Number(data.uid) || 0;
-    if (!room || !socketIsInRoom(socket, room) || room !== socket.roomAgoraRoomId ||
-        uid <= 0 || uid !== Number(socket.roomAgoraUid)) return;
+    if (room !== socket.roomAgoraRoomId || uid <= 0 || uid !== Number(socket.roomAgoraUid)) return;
     const userId = String(socket.roomAccountId || socket.accountId || "");
     if (!userId) return;
     socket.to("room:" + room).emit("room_agora_identity", { roomId: room, uid, userId });
