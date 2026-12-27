@@ -661,11 +661,12 @@ fun PublicProfileScreen(
 
     DisposableEffect(targetPresenceId) {
         if (targetPresenceId.isBlank()) return@DisposableEffect onDispose { }
-        val presenceSocket = IO.socket(SocketIOConfig.BASE_URL, IO.Options().apply {
+        val presenceOptions = IO.Options().apply {
             transports = arrayOf("websocket")
             reconnection = true
             reconnectionAttempts = Int.MAX_VALUE
-        })
+        }
+        val presenceSocket = SocketIOConfig.acquireSharedSocket("core-events", presenceOptions)
         val mainHandler = Handler(Looper.getMainLooper())
         val statusListener = Emitter.Listener { args ->
             val payload = args.firstOrNull() as? JSONObject ?: return@Listener
@@ -872,8 +873,7 @@ fun PublicProfileScreen(
         presenceSocket.connect()
         onDispose {
             presenceSocket.off("zyora_universal_event", universalProfileListener)
-            presenceSocket.disconnect()
-            presenceSocket.close()
+            SocketIOConfig.releaseSharedSocket("core-events", presenceSocket)
         }
     }
 
