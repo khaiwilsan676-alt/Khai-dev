@@ -4815,38 +4815,91 @@ io.on("connection", (socket) => {
     }
   );
 
-  // Initial Room Cup count: one authoritative MongoDB snapshot on room entry.
-  // The header always requests the India-local DAILY total, independent of the
-  // Daily/Weekly selector inside the contribution sheet.
-  socket.on("room_cup_snapshot_request", async ({ roomId, period } = {}) => {
+  // Room Cup snapshot: MongoDB is authoritative. The room header always asks
+  // for daily; the contribution sheet can still request daily or weekly rows.
+  socket.on("room_cup_snapshot_request", async ({ roomId, period, userId } = {}) => {
     const room = String(roomId || "");
     if (!room || !socketIsInRoom(socket, room)) return;
+    const selectedPeriod = String(period || "daily").toLowerCase() === "weekly" ? "weekly" : "daily";
     try {
-      let totalRoomCoins = 0;
+      let records = [];
       if (db) {
         const now = new Date();
-        const parts = new Intl.DateTimeFormat("en-CA", {
-          timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit"
+        const dateParts = new Intl.DateTimeFormat("en-US", {
+          timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit",
+          weekday: "short"
         }).formatToParts(now);
-        const part = (type) => parts.find((item) => item.type === type)?.value || "0";
-        const indiaMidnightUtc = Date.UTC(Number(part("year")), Number(part("month")) - 1, Number(part("day"))) - (330 * 60 * 1000);
-        const rows = await db.collection("room_gift_contributions").aggregate([
-          { $match: { roomId: room, kind: "sent", timestamp: { $gte: indiaMidnightUtc, $lt: now.getTime() } } },
-          { $group: { _id: null, totalRoomCoins: { $sum: "$amount" } } }
-        ]).toArray();
-        totalRoomCoins = Math.max(0, Number(rows[0]?.totalRoomCoins) || 0);
+        const part = (type) => dateParts.find((item) => item.type === type)?.value || "0";
+        const indiaMidnightUtc = Date.UTC(
+          Number(part("year")), Number(part("month")) - 1, Number(part("day"))
+        ) - (330 * 60 * 1000);
+        const weekdayIndex = ({ Mon: 0, Tue: 1, Wed: 2, Thu: 3, Fri: 4, Sat: 5, Sun: 6 })[part("weekday")] ?? 0;
+        const rangeStart = selectedPeriod === "weekly"
+          ? indiaMidnightUtc - weekdayIndex * 24 * 60 * 60 * 1000
+          : indiaMidnightUtc;
+        records = await db.collection("room_gift_contributions").find({
+          roomId: room, kind: "sent",
+          timestamp: { $gte: rangeStart, $lt: now.getTime() }
+        }).toArray();
       }
+      const bySender = new Map();
+      let totalRoomCoins = 0;
+      for (const record of records) {
+        const amount = Math.max(0, Number(record.amount) || 0);
+        const giftCount = Math.max(0, Number(record.count) || 0);
+        totalRoomCoins += amount;
+        const senderId = String(record.senderId || "").trim();
+        if (!senderId) continue;
+        const existing = bySender.get(senderId) || {
+          userId: senderId, name: String(record.senderName || "User"),
+          image: String(record.senderImage || ""), coins: 0, giftCount: 0,
+          level: Math.max(0, Number(record.level) || 0), gender: String(record.gender || ""),
+          aliases: new Set()
+        };
+        existing.coins += amount;
+        existing.giftCount += giftCount;
+        for (const alias of (Array.isArray(record.senderAliases) ? record.senderAliases : [])) {
+          if (alias) existing.aliases.add(String(alias));
+        }
+        existing.aliases.add(senderId);
+        if (record.senderName) existing.name = String(record.senderName);
+        if (record.senderImage) existing.image = String(record.senderImage);
+        bySender.set(senderId, existing);
+      }
+      const leaderboard = [...bySender.values()]
+        .sort((a, b) => b.coins - a.coins || b.giftCount - a.giftCount)
+        .slice(0, 100)
+        .map((entry, index) => ({
+          userId: entry.userId, name: entry.name, image: entry.image,
+          coins: entry.coins, giftCount: entry.giftCount, rank: index + 1,
+          level: entry.level, gender: entry.gender
+        }));
+      const current = [...bySender.values()].find((entry) =>
+        entry.aliases.has(String(userId || "")) || entry.userId === String(userId || "")
+      );
       socket.emit("zyora_universal_event", {
         schemaVersion: 1,
         action: "room_cup_snapshot",
-        payload: { roomId: room, period: "daily", totalRoomCoins }
+        payload: {
+          roomId: room, period: selectedPeriod,
+          totalRoomCoins: Math.max(0, totalRoomCoins),
+          leaderboard,
+          currentUser: current ? {
+            userId: current.userId, name: current.name, image: current.image,
+            coins: current.coins, giftCount: current.giftCount,
+            level: current.level, gender: current.gender
+          } : null
+        }
       });
     } catch (error) {
-      console.error("Room Cup daily snapshot failed:", error.message);
+      console.error("Room Cup snapshot failed:", error.message);
       socket.emit("zyora_universal_event", {
         schemaVersion: 1,
         action: "room_cup_snapshot",
-        payload: { roomId: room, period: "daily", totalRoomCoins: 0 }
+        payload: {
+          roomId: room, period: selectedPeriod,
+          totalRoomCoins: 0, leaderboard: [], currentUser: null
+        }
       });
     }
   });
