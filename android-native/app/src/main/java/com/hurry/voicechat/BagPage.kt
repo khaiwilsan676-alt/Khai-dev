@@ -90,7 +90,8 @@ fun BagPage(onBack: () -> Unit = {}) {
 
     DisposableEffect(userId) {
         if (userId.isBlank()) return@DisposableEffect onDispose { }
-        val socket = io.socket.client.IO.socket(SocketIOConfig.BASE_URL, io.socket.client.IO.Options().apply { transports = arrayOf("websocket"); reconnection = true })
+        val socketOptions = io.socket.client.IO.Options().apply { transports = arrayOf("websocket"); reconnection = true }
+        val socket = SocketIOConfig.acquireSharedSocket("core-events", socketOptions)
         val applyInventory = io.socket.emitter.Emitter.Listener { args ->
             val event = args.firstOrNull() as? JSONObject ?: return@Listener
             val eventUserId = event.optString("userId")
@@ -114,8 +115,7 @@ fun BagPage(onBack: () -> Unit = {}) {
             socket.off("store_inventory_snapshot", applyInventory)
             socket.off("store_inventory_updated", applyInventory)
             socket.off(io.socket.client.Socket.EVENT_CONNECT, connect)
-            socket.disconnect()
-            socket.close()
+            SocketIOConfig.releaseSharedSocket("core-events", socket)
         }
     }
 
