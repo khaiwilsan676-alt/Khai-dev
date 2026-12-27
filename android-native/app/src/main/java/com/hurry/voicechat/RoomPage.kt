@@ -2000,7 +2000,10 @@ fun RoomPage(
             }
         }
         val roomSnapshotListener = Emitter.Listener { args ->
-            val payload = args.firstOrNull() as? JSONObject ?: return@Listener
+            val envelope = args.firstOrNull() as? JSONObject ?: return@Listener
+            if (envelope.optInt("schemaVersion", 0) != 1 ||
+                envelope.optString("action") != "room_snapshot") return@Listener
+            val payload = envelope.optJSONObject("payload") ?: return@Listener
             if (payload.optString("roomId") != roomId) return@Listener
             presenceListener.call(arrayOf(JSONObject(payload.toString()).put("users", payload.optJSONArray("users") ?: JSONArray())))
             seatListener.call(arrayOf(JSONObject(payload.toString()).put("seats", payload.optJSONArray("seats") ?: JSONArray())))
@@ -2290,7 +2293,7 @@ fun RoomPage(
             }
             roomSocket.emitRoomAction("room_snapshot_request",JSONObject().put("roomId",roomId).put("includeLuckyBag",true))
         }
-        roomSocket.on("room_snapshot", roomSnapshotListener)
+        roomSocket.on("zyora_universal_event", roomSnapshotListener)
         // The shared room roster is consumed only from the Universal Event envelope.
         roomSocket.on("zyora_universal_event", universalRoomPresenceListener)
         roomSocket.on("zyora_universal_event", universalRoomEventListener)
@@ -2357,7 +2360,7 @@ fun RoomPage(
             // A deliberate room exit clears the local seat cache; temporary socket
             // disconnects do not dispose this room effect and therefore keep recovery state.
             clearLastRoomSeat()
-            roomSocket.off("room_snapshot", roomSnapshotListener)
+            roomSocket.off("zyora_universal_event", roomSnapshotListener)
             roomSocket.off("zyora_universal_event", universalRoomPresenceListener)
                 roomSocket.off("zyora_universal_event", giftVideoListener)
             roomSocket.off("avatar_frame_updated", avatarFrameUpdatedListener)
