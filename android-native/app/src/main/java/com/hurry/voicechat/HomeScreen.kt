@@ -789,6 +789,14 @@ fun HomeScreen(
                             val snapshot = envelope.optJSONObject("payload") ?: return@Listener
                             applyRoomPresenceSnapshot(snapshot)
                         }
+                        envelope.optString("action") == "room_catalogue_upsert" -> {
+                            val payload = envelope.optJSONObject("payload") ?: return@Listener
+                            catalogueUpsertListener.call(payload)
+                        }
+                        envelope.optString("action") == "room_catalogue_delete" -> {
+                            val payload = envelope.optJSONObject("payload") ?: return@Listener
+                            catalogueDeleteListener.call(payload)
+                        }
                     }
                 }
                 val storeInventoryListener = Emitter.Listener { args ->
@@ -842,8 +850,7 @@ fun HomeScreen(
                 socket.on("daily_checkin_updated", dailyCheckinUpdatedListener)
                 socket.on("leaderboard_snapshot_updated", leaderboardSnapshotListener)
                 socket.on("leaderboard_updated", leaderboardUpdatedListener)
-                socket.on("room_catalogue_upsert", catalogueUpsertListener)
-                socket.on("room_catalogue_delete", catalogueDeleteListener)
+                // Catalogue upserts/deletes are consumed only from zyora_universal_event.
                 socket.on(Socket.EVENT_CONNECT, connectListener)
                 socket.connect()
                 onDispose {
@@ -856,8 +863,6 @@ fun HomeScreen(
                     socket.off("daily_checkin_updated", dailyCheckinUpdatedListener)
                     socket.off("leaderboard_snapshot_updated", leaderboardSnapshotListener)
                     socket.off("leaderboard_updated", leaderboardUpdatedListener)
-                    socket.off("room_catalogue_upsert", catalogueUpsertListener)
-                    socket.off("room_catalogue_delete", catalogueDeleteListener)
                     socket.off(Socket.EVENT_CONNECT, connectListener)
                     if (NativeRoomCatalogueSocket.socket === socket) NativeRoomCatalogueSocket.socket = null
                     socket.disconnect()

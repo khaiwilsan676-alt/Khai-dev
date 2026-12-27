@@ -2266,7 +2266,7 @@ fun RoomPage(
             roomSocket.emit("room_snapshot_request",JSONObject().put("roomId",roomId).put("includeLuckyBag",true))
         }
         roomSocket.on("room_snapshot", roomSnapshotListener)
-        roomSocket.on("room_presence",presenceListener)
+        // The shared room roster is consumed only from the Universal Event envelope.
         roomSocket.on("zyora_universal_event", universalRoomPresenceListener)
         roomSocket.on("room_vehicle_entry", vehicleEntryListener)
         roomSocket.on("zyora_universal_event", giftVideoListener)
@@ -2334,7 +2334,6 @@ fun RoomPage(
             roomSocket.emit("room_chat_view", JSONObject().put("roomId", roomId).put("userId", accountId).put("active", false))
             roomSocket.emit("room_leave",JSONObject().put("roomId",roomId).put("userId",accountId).put("accountId",accountId))
             roomSocket.off("room_snapshot", roomSnapshotListener)
-            roomSocket.off("room_presence",presenceListener)
             roomSocket.off("zyora_universal_event", universalRoomPresenceListener)
             roomSocket.off("room_vehicle_entry", vehicleEntryListener)
             roomSocket.off("zyora_universal_event", giftVideoListener)
