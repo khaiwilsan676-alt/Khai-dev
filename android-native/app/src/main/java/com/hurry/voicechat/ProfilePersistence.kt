@@ -135,6 +135,7 @@ internal object ProfilePersistence {
             fields.forEach { (key, value) -> fieldPayload.put(key, value) }
             val payload = JSONObject().put("token", idToken).put("fields", fieldPayload)
             val socket = IO.socket(API, IO.Options().apply {
+                forceNew = true
                 transports = arrayOf("websocket")
                 reconnection = false
                 timeout = 12000
