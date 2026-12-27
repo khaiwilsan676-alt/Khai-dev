@@ -6779,10 +6779,10 @@ io.on("connection", (socket) => {
       // Mobile WebSocket drops are often transient. Keep the seat for a
       // 15-second reconnect window; a silent room_join rebinds its socketId
       // and cancels this cleanup. Explicit room_leave still clears immediately.
-      // Keep the existing short transport-disconnect grace unchanged.
-      // A reconnecting room_join now preserves/rebinds the seat instead of
-      // clearing it as a fresh entry.
-      clearUserSeatGracefully(String(room), String(userId), 15000, String(socket.id));
+      // Android background/network recovery can take several minutes. Keep the
+      // seat during a five-minute transport recovery window; room_leave remains
+      // authoritative and clears it immediately on an intentional exit.
+      clearUserSeatGracefully(String(room), String(userId), 300000, String(socket.id));
 
       removeUserFromRoom(String(room), String(userId));
       const roomStillHasUser = Boolean(roomUsers.get(String(room))?.has(String(userId)));
