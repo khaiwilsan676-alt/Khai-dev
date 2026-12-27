@@ -78,11 +78,18 @@ fun RoomDailyCupTotal(roomId: String, roomSocket: Socket? = null) {
             val delta = payload.optLong("amount", 0L).coerceAtLeast(0L)
             if (delta > 0L) total += delta
         }
+        val requestDailySnapshot = Emitter.Listener {
+            roomSocket?.emit("room_cup_snapshot_request", JSONObject().put("roomId", roomId).put("period", "daily"))
+        }
+        val presenceListener = Emitter.Listener { args ->
+            val payload = args.firstOrNull() as? JSONObject ?: return@Listener
+            if (payload.optString("roomId") == roomId) requestDailySnapshot.call()
+        }
         val snapshotListener = Emitter.Listener { args ->
             val event = args.firstOrNull() as? JSONObject ?: return@Listener
             if (event.optInt("schemaVersion") != 1 || event.optString("action") != "room_cup_snapshot") return@Listener
             val payload = event.optJSONObject("payload") ?: return@Listener
-            if (payload.optString("roomId") != roomId) return@Listener
+            if (payload.optString("roomId") != roomId || payload.optString("period") != "daily") return@Listener
             val todayKey = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
                 timeZone = TimeZone.getTimeZone("Asia/Kolkata")
             }.format(Date())
@@ -91,12 +98,17 @@ fun RoomDailyCupTotal(roomId: String, roomSocket: Socket? = null) {
         }
         roomSocket?.on("zyora_universal_event", listener)
         roomSocket?.on("zyora_universal_event", snapshotListener)
+        // Room presence is the server acknowledgement that room_join completed.
+        // Request again here so the daily count is ready immediately on entry,
+        // even when the socket connected just before the room was joined.
+        roomSocket?.on("room_presence", presenceListener)
         if (roomSocket?.connected() == true) {
             roomSocket.emit("room_cup_snapshot_request", JSONObject().put("roomId", roomId).put("period", "daily"))
         }
         onDispose {
             roomSocket?.off("zyora_universal_event", listener)
             roomSocket?.off("zyora_universal_event", snapshotListener)
+            roomSocket?.off("room_presence", presenceListener)
         }
     }
     Text(
