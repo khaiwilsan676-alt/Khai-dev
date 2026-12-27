@@ -540,9 +540,19 @@ fun RoomPage(
         }
     }
     
-    fun saveLastRoomSeat(seatNumber: Int) {
-        appContext.getSharedPreferences("room_settings", android.content.Context.MODE_PRIVATE)
-            .edit().putInt("lastSeat_$roomId", seatNumber).apply()
+    val roomSeatCachePrefs = remember(appContext) {
+        appContext.getSharedPreferences("zyora_room_seat_cache", android.content.Context.MODE_PRIVATE)
+    }
+    val roomSeatCacheKey = "seat_${roomId}_${accountId}"
+    fun saveLastRoomSeat(seat: NativeRoomSeat) {
+        if (!seat.occupied || seat.accountId != accountId) return
+        roomSeatCachePrefs.edit().putString(roomSeatCacheKey, JSONObject()
+            .put("number", seat.number).put("accountId", accountId)
+            .put("name", seat.userName).put("image", seat.userImage)
+            .put("savedAt", System.currentTimeMillis()).toString()).apply()
+    }
+    fun clearLastRoomSeat() {
+        roomSeatCachePrefs.edit().remove(roomSeatCacheKey).apply()
     }
 
     val luckyAnimation = rememberLuckyAnimationController(roomId)
@@ -1156,7 +1166,21 @@ fun RoomPage(
     LaunchedEffect(giftEffectEnabled) {
         if (!giftEffectEnabled) { roomGiftVideoPreview = ""; roomGiftVideoStyle = "fade"; roomGiftVideoGreenRemove = false }
     }
-    val seats=remember{mutableStateListOf<NativeRoomSeat>().apply{for(i in 1..15)add(NativeRoomSeat(i))}}
+    val seats=remember(roomId, accountId) {
+        mutableStateListOf<NativeRoomSeat>().apply {
+            for (i in 1..15) add(NativeRoomSeat(i))
+            // Restore only this account's last locally cached seat as a short-lived
+            // visual hint. The next authoritative room_seats universal event replaces it.
+            val cached = runCatching { JSONObject(roomSeatCachePrefs.getString(roomSeatCacheKey, null) ?: "") }.getOrNull()
+            val number = cached?.optInt("number", 0) ?: 0
+            if (number in 1..15 && cached?.optString("accountId") == accountId) {
+                this[number - 1] = NativeRoomSeat(
+                    number = number, occupied = true, userName = cached.optString("name", "User"),
+                    userImage = cached.optString("image", ""), accountId = accountId
+                )
+            }
+        }
+    }
     // Preserve live speaker state across room_seats snapshots.
     val activeVoiceSpeakerIds=remember(roomId){mutableStateSetOf<String>()}
     val activeMusicSpeakerIds=remember(roomId){mutableStateSetOf<String>()}
@@ -2341,6 +2365,9 @@ fun RoomPage(
             mainHandler.removeCallbacksAndMessages(null)
             roomSocket.emit("room_chat_view", JSONObject().put("roomId", roomId).put("userId", accountId).put("active", false))
             roomSocket.emit("room_leave",JSONObject().put("roomId",roomId).put("userId",accountId).put("accountId",accountId))
+            // A deliberate room exit clears the local seat cache; temporary socket
+            // disconnects do not dispose this room effect and therefore keep recovery state.
+            clearLastRoomSeat()
             roomSocket.off("room_snapshot", roomSnapshotListener)
             roomSocket.off("zyora_universal_event", universalRoomPresenceListener)
             roomSocket.off("room_vehicle_entry", vehicleEntryListener)
@@ -2661,7 +2688,7 @@ Column(Modifier.fillMaxSize()) { // REMOVED imePadding() FROM HERE TO PREVENT TO
                                     occupied = true, userName = displayName, userImage = displayImage,
                                     accountId = accountId, muted = tappedSeat.muted, locked = false
                                 )
-                                saveLastRoomSeat(tappedSeat.number)
+                                saveLastRoomSeat(seats[targetIndex])
                                 roomSocketRef.value?.emit(
                                     "room_seat_action",
                                     JSONObject().put("roomId", roomId).put("userId", accountId)
@@ -4083,13 +4110,14 @@ if (musicControllerVisible && miniMusicTrack != null && !musicControllerMinimize
                             seats[index] = NativeRoomSeat(number = previous.number, locked = previous.locked)
                         }
                         if(seatIndex>=0) seats[seatIndex]=seat.copy(occupied=true,userName=roomDisplayName.ifBlank{"User"},userImage=roomDisplayImage.ifBlank { ZYORA_DEFAULT_AVATAR_URL },accountId=accountId,muted=seat.muted,selfMuted=false,speaking=false,locked=false)
-                        saveLastRoomSeat(seat.number)
+                        if (seatIndex >= 0) saveLastRoomSeat(seats[seatIndex])
                         roomSocketRef.value?.emit("room_seat_action",JSONObject().put("roomId",roomId).put("userId",accountId).put("action","take").put("seatNumber",seat.number).put("user",user))
                         showSeatSheet=false;selectedSeat=0
                     }
                 },
                 onLeave={
                     if(seatIndex>=0) seats[seatIndex]=NativeRoomSeat(number=seat.number)
+                    if (seat.accountId == accountId) clearLastRoomSeat()
                     roomSocketRef.value?.emit("room_seat_action",JSONObject().put("roomId",roomId).put("userId",accountId).put("action","leave").put("seatNumber",seat.number))
                     showSeatSheet=false;selectedSeat=0
                 },
@@ -4180,6 +4208,7 @@ if (musicControllerVisible && miniMusicTrack != null && !musicControllerMinimize
                 onLeaveSeat = {
                     seats[seats.indexOfFirst { it.number == selectedSeat }.takeIf { it >= 0 } ?: 0] =
                         NativeRoomSeat(number = selectedSeat)
+                    if (profileSeat.accountId == accountId) clearLastRoomSeat()
                     roomSocketRef.value?.emit(
                         "room_seat_action",
                         JSONObject().put("roomId", roomId).put("userId", accountId)
