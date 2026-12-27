@@ -708,7 +708,7 @@ fun MessageScreen(onChat: (String, String, String) -> Unit, embeddedSheet: Boole
             transports = arrayOf("websocket")
             reconnection = true
             reconnectionAttempts = Int.MAX_VALUE
-        })
+        }
         val presenceSocket = SocketIOConfig.acquireSharedSocket("core-events", presenceOptions)
         inboxPresenceSocket = presenceSocket
         val mainHandler = Handler(Looper.getMainLooper())
