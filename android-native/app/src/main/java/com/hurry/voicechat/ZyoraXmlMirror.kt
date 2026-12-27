@@ -1,16 +1,11 @@
 package com.hurry.voicechat
 
-import android.os.SystemClock
 import android.util.Xml
 import org.json.JSONArray
 import org.json.JSONObject
 import org.xmlpull.v1.XmlPullParser
 import java.io.StringReader
-import java.net.HttpURLConnection
-import java.net.URL
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -32,11 +27,8 @@ internal object ZyoraXmlMirror {
         .build()
     private val reconnectExecutor = Executors.newSingleThreadScheduledExecutor()
     private val listeners = CopyOnWriteArrayList<() -> Unit>()
-    private val fetchMutex = Mutex()
-    private const val CACHE_TTL_MS = 60_000L
 
     @Volatile private var cachedRoot: JSONObject? = null
-    @Volatile private var cachedAtElapsedMs: Long = 0L
     @Volatile private var socket: WebSocket? = null
     @Volatile private var shouldConnect = false
     @Volatile private var reconnectPending = false
@@ -65,7 +57,6 @@ internal object ZyoraXmlMirror {
             override fun onMessage(webSocket: WebSocket, text: String) {
                 val parsed = parseXml(text) ?: return
                 cachedRoot = parsed
-                cachedAtElapsedMs = SystemClock.elapsedRealtime()
                 listeners.forEach { listener -> runCatching { listener() } }
             }
 
