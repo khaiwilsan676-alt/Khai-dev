@@ -119,16 +119,17 @@ export default function SellerCenterUsers({ ownerSessionToken, onOpenUser }: Sel
     };
     const onUniversalEvent = (envelope: any) => {
       if (!envelope || Number(envelope.schemaVersion) !== 1) return;
-      if (envelope.action === 'owner_users_changed' || envelope.action === 'seller_center_status_updated' ||
+      if (envelope.action === 'owner_seller_center_changed') {
+        const payload = envelope.payload || {};
+        onSellerChanged(payload);
+      } else if (envelope.action === 'owner_users_changed' || envelope.action === 'seller_center_status_updated' ||
           envelope.action === 'seller_wallet_balance_updated' || envelope.action === 'seller_leaderboard_updated') {
         void reloadSellerRows();
       }
     };
-    socket.on('owner_seller_center_changed', onSellerChanged);
     socket.on('zyora_universal_event', onUniversalEvent);
     return () => {
       mounted = false;
-      socket.off('owner_seller_center_changed', onSellerChanged);
       socket.off('zyora_universal_event', onUniversalEvent);
     };
   }, [query, ownerSessionToken]);
