@@ -1,13 +1,5 @@
 package com.hurry.voicechat
 
-// Send room commands through one Socket.IO transport; the server dispatches
-// the action to its existing validated handler.
-private fun Socket.emitRoomAction(action: String, payload: JSONObject): Socket =
-    emit("zyora_universal_event", JSONObject()
-        .put("schemaVersion", 1)
-        .put("action", action)
-        .put("payload", payload))
-
 
 import android.content.Intent
 import android.net.Uri
@@ -108,6 +100,15 @@ import androidx.compose.foundation.basicMarquee
 import coil3.compose.AsyncImage
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+
+// Send room commands through one Socket.IO transport; the server dispatches
+// the action to its existing validated handler.
+private fun Socket.emitRoomAction(action: String, payload: JSONObject): Socket =
+    emit("zyora_universal_event", JSONObject()
+        .put("schemaVersion", 1)
+        .put("action", action)
+        .put("payload", payload))
+
 
 // Copy only after a deliberate two-second hold; release/cancel before then does nothing.
 internal fun Modifier.twoSecondLongPress(onLongPress: () -> Unit): Modifier = pointerInput(onLongPress) {
