@@ -64,7 +64,7 @@ object SocketIOConfig {
                 existing.leases += 1
                 existing.socket
             } else {
-                val socket = IO.socket(BASE_URL, options)
+                val socket = IO.socket(BASE_URL, options.apply { forceNew = true })
                 sharedSockets[profile] = SharedSocketEntry(socket, 1)
                 socket
             }
@@ -112,6 +112,7 @@ object SocketIOConfig {
             if (active == null || authenticatedRequestToken != token) {
                 runCatching { active?.disconnect(); active?.close() }
                 active = IO.socket(BASE_URL, IO.Options().apply {
+                    forceNew = true
                     transports = arrayOf("websocket")
                     reconnection = true
                     reconnectionAttempts = Int.MAX_VALUE
@@ -230,6 +231,7 @@ object SocketIOConfig {
         val token = getFirebaseIdToken() ?: return null
         return runCatching {
             IO.socket(BASE_URL, IO.Options().apply {
+                forceNew = true
                 transports = arrayOf("websocket")
                 reconnection = true
                 reconnectionAttempts = Int.MAX_VALUE
@@ -246,6 +248,7 @@ object SocketIOConfig {
 
         return runCatching {
             IO.socket(GAME_URL, IO.Options().apply {
+                forceNew = true
                 transports = arrayOf("websocket")
                 reconnection = true
                 reconnectionAttempts = Int.MAX_VALUE
