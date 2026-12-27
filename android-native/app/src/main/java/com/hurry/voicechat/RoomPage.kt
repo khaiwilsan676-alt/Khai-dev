@@ -1451,6 +1451,19 @@ fun RoomPage(
                 mainHandler.post { showPkPage = true }
             }
         }
+        val universalRoomEventListener = Emitter.Listener { args ->
+            val envelope = args.firstOrNull() as? JSONObject ?: return@Listener
+            if (envelope.optInt("schemaVersion", 0) != 1 ||
+                envelope.optString("category") != "home_room") return@Listener
+            val payload = envelope.optJSONObject("payload") ?: return@Listener
+            when (envelope.optString("action")) {
+                "room_message", "room_chat_message" -> messageListener.call(payload)
+                "room_chat_cleared" -> clearedListener.call(payload)
+                "room_vehicle_entry" -> vehicleEntryListener.call(payload)
+                "room_voice_speaker" -> voiceSpeakerListener.call(payload)
+                "room_kick_announcement" -> kickAnnouncementListener.call(payload)
+            }
+        }
         val pkSystemMessageListener = Emitter.Listener { args ->
             val payload = args.firstOrNull() as? JSONObject ?: return@Listener
             if (payload.optString("roomId") != roomId) return@Listener
@@ -2305,16 +2318,13 @@ fun RoomPage(
         roomSocket.on("room_snapshot", roomSnapshotListener)
         // The shared room roster is consumed only from the Universal Event envelope.
         roomSocket.on("zyora_universal_event", universalRoomPresenceListener)
-        roomSocket.on("room_vehicle_entry", vehicleEntryListener)
+        roomSocket.on("zyora_universal_event", universalRoomEventListener)
         roomSocket.on("zyora_universal_event", giftVideoListener)
         roomSocket.on("avatar_frame_updated", avatarFrameUpdatedListener)
         roomSocket.on("room_seat_invite", seatInviteListener)
         roomSocket.on("room_kicked", roomKickedListener)
         roomSocket.on("room_kick_blocked", roomKickBlockedListener)
         roomSocket.on("room_seat_invite_result", seatInviteResultListener)
-        roomSocket.on("room_message",messageListener)
-        roomSocket.on("room_chat_message",messageListener)
-        roomSocket.on("room_chat_cleared",clearedListener)
         roomSocket.on("room_kick_announcement",kickAnnouncementListener)
         roomSocket.on("pk_system_message",pkSystemMessageListener)
         roomSocket.on("pk_started",pkStartedRoomListener)
@@ -2322,7 +2332,6 @@ fun RoomPage(
         roomSocket.on("zyora_universal_event", universalWalletBalanceListener)
         roomSocket.on("zyora_universal_event", luckyGiftReceivedListener)
         roomSocket.on("coin_transfer_failed", coinTransferFailedListener)
-        roomSocket.on("room_voice_speaker",voiceSpeakerListener)
         val roomPublicMessageBlockedListener = Emitter.Listener { args ->
             val payload = args.firstOrNull() as? JSONObject
             if (payload != null && payload.optString("roomId") == roomId) {
@@ -2375,16 +2384,12 @@ fun RoomPage(
             clearLastRoomSeat()
             roomSocket.off("room_snapshot", roomSnapshotListener)
             roomSocket.off("zyora_universal_event", universalRoomPresenceListener)
-            roomSocket.off("room_vehicle_entry", vehicleEntryListener)
-            roomSocket.off("zyora_universal_event", giftVideoListener)
+                roomSocket.off("zyora_universal_event", giftVideoListener)
             roomSocket.off("avatar_frame_updated", avatarFrameUpdatedListener)
             roomSocket.off("room_seat_invite", seatInviteListener)
             roomSocket.off("room_kicked", roomKickedListener)
             roomSocket.off("room_kick_blocked", roomKickBlockedListener)
             roomSocket.off("room_seat_invite_result", seatInviteResultListener)
-            roomSocket.off("room_message",messageListener)
-            roomSocket.off("room_chat_message",messageListener)
-            roomSocket.off("room_chat_cleared",clearedListener)
             roomSocket.off("room_kick_announcement",kickAnnouncementListener)
             roomSocket.off("pk_system_message",pkSystemMessageListener)
             roomSocket.off("pk_started",pkStartedRoomListener)
@@ -2392,7 +2397,6 @@ fun RoomPage(
             roomSocket.off("zyora_universal_event", universalWalletBalanceListener)
             roomSocket.off("zyora_universal_event", luckyGiftReceivedListener)
             roomSocket.off("coin_transfer_failed", coinTransferFailedListener)
-            roomSocket.off("room_voice_speaker",voiceSpeakerListener)
             mainHandler.post { activeVoiceSpeakerIds.clear() }
             roomSocket.off("zyora_universal_event", universalRoomSettingsListener)
             roomSocket.off("room_public_message_blocked", roomPublicMessageBlockedListener)
