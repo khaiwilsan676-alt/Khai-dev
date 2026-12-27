@@ -136,9 +136,18 @@ fun AgoraRoomVoice(
                 runCatching { engine.get()?.muteRemoteAudioStream(uid, !latestPlaybackEnabled.value) }
             }
 
+            override fun onUserOffline(uid: Int, reason: Int) {
+                activeRemoteSpeakers.remove(uid)
+                remoteAccounts.remove(uid)?.let { latestRemoteAudioActivityChanged.value(it, false) }
+            }
+
             override fun onLeaveChannel(stats: IRtcEngineEventHandler.RtcStats?) {
                 channelJoined.set(false)
                 latestSpeakingChanged.value(false)
+                activeRemoteSpeakers.toList().forEach { uid ->
+                    remoteAccounts[uid]?.let { latestRemoteAudioActivityChanged.value(it, false) }
+                }
+                activeRemoteSpeakers.clear()
             }
 
             override fun onAudioVolumeIndication(
@@ -149,7 +158,13 @@ fun AgoraRoomVoice(
                 val localVolume = speakers?.firstOrNull { it.uid == expectedUid }?.volume ?: 0
                 val speaking = latestCanPublish.value && localVolume > 5
                 latestSpeakingChanged.value(speaking)
-                speakers.orEmpty().filter { it.uid != expectedUid && it.uid != 0 }.forEach { info ->
+                val remoteVolumeEntries = speakers.orEmpty().filter { it.uid != expectedUid && it.uid != 0 }
+                val activeNow = remoteVolumeEntries.filter { it.volume > 5 }.mapTo(HashSet()) { it.uid }
+                activeRemoteSpeakers.toList().filter { it !in activeNow }.forEach { uid ->
+                    activeRemoteSpeakers.remove(uid)
+                    remoteAccounts[uid]?.let { latestRemoteAudioActivityChanged.value(it, false) }
+                }
+                remoteVolumeEntries.forEach { info ->
                     val accountId = remoteAccounts[info.uid] ?: return@forEach
                     val active = info.volume > 5
                     val wasActive = if (active) activeRemoteSpeakers.add(info.uid) else activeRemoteSpeakers.remove(info.uid)
