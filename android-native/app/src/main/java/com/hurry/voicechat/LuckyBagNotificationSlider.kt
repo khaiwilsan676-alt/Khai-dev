@@ -117,14 +117,13 @@ fun LuckyBagNotificationSlider(currentUserId: String, onGoToRoom: (String, Strin
             }
         }
         runCatching {
-            socket = IO.socket(LUCKY_BAG_SOCKET_URL)
+            socket = SocketIOConfig.acquireSharedSocket("core-events", IO.Options().apply { transports = arrayOf("websocket"); reconnection = true; reconnectionAttempts = Int.MAX_VALUE })
             socket?.on("lucky_bag_banner", listener)
             socket?.connect()
         }
         onDispose {
             socket?.off("lucky_bag_banner", listener)
-            socket?.disconnect()
-            socket?.close()
+            socket?.let { SocketIOConfig.releaseSharedSocket("core-events", it) }
         }
     }
 
