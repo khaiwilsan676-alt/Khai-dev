@@ -984,15 +984,48 @@ export default function StaffPanel() {
         return changed ? next : current;
       });
     };
+    const refreshUserProfile = (payload: any) => {
+      const data = payload?.profile || payload?.user || payload;
+      const ids = [payload?.uid, payload?.userId, payload?.accountId, payload?.id, data?.uid, data?.userId, data?.accountId, data?.id]
+        .map((value) => String(value || '').trim()).filter(Boolean);
+      if (!ids.length) return;
+      setUsers((current) => {
+        let changed = false;
+        const next = current.map((user: any) => {
+          const userIds = [user.id, user.uid, user.firebaseUid, user.firebaseUID, user.appLongId, user.hurryId, user.accountId, user.accountNumber, user.longId]
+            .map((value) => String(value || '').trim()).filter(Boolean);
+          if (!userIds.some((id) => ids.includes(id))) return user;
+          const patch: any = {};
+          if (data.name !== undefined || data.displayName !== undefined || data.userName !== undefined) patch.name = String(data.name || data.displayName || data.userName || user.name);
+          if (data.image !== undefined || data.dp !== undefined || data.avatar !== undefined || data.photoURL !== undefined) {
+            patch.image = ownerUserImageUrl(ownerUserImageValue({ ...user, ...data }));
+          }
+          if (data.country !== undefined || data.countryName !== undefined) patch.country = String(data.country || data.countryName || '');
+          if (data.vipId !== undefined || data.vipID !== undefined) patch.vipId = String(data.vipId || data.vipID || '');
+          if (data.vipIdDays !== undefined) patch.vipIdDays = Number(data.vipIdDays || 0);
+          if (data.vipIdExpiresAt !== undefined) patch.vipIdExpiresAt = Number(data.vipIdExpiresAt || 0);
+          if (data.vipIdBadge !== undefined) patch.vipIdBadge = Boolean(data.vipIdBadge);
+          if (data.level !== undefined || data.userLevel !== undefined || data.lv !== undefined) patch.level = Number(data.level ?? data.userLevel ?? data.lv ?? 0);
+          if (data.levelExp !== undefined || data.exp !== undefined) patch.levelExp = Number(data.levelExp ?? data.exp ?? 0);
+          if (!Object.keys(patch).length) return user;
+          changed = true;
+          return { ...user, ...patch };
+        });
+        if (changed) {
+          try { localStorage.setItem('zyora_owner_users_cache_v1', JSON.stringify(next)); } catch {}
+        }
+        return changed ? next : current;
+      });
+    };
     const onUniversalEvent = (envelope: any) => {
       if (!envelope || Number(envelope.schemaVersion) !== 1 || !envelope.action) return;
       const payload = envelope.payload;
       if (envelope.action === 'owner_users_changed') refreshUserDelta(payload);
       else if (envelope.action === 'wallet_balance_updated') refreshUserWallet(payload);
       else if (envelope.action === 'seller_wallet_balance_updated') refreshSellerWallet(payload);
+      else if (envelope.action === 'profile_updated' || envelope.action === 'level_exp_updated') refreshUserProfile(payload);
     };
-    socket.on('wallet_balance_updated', refreshUserWallet);
-    socket.on('owner_users_changed', refreshUserDelta);
+    // Owner Panel receives all live account changes from the same versioned stream.
     socket.on('zyora_universal_event', onUniversalEvent);
     if (!socket.connected) socket.connect();
 
@@ -1011,8 +1044,6 @@ export default function StaffPanel() {
 
     return () => {
       isMounted = false;
-      socket.off('owner_users_changed', refreshUserDelta);
-      socket.off('wallet_balance_updated', refreshUserWallet);
       socket.off('zyora_universal_event', onUniversalEvent);
       unsubscribe();
     };
