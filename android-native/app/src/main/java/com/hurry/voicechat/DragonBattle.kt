@@ -2472,6 +2472,10 @@ private fun DragonBattleMainOverlay(
                                         translationY = if (isSelected) -8.dp.toPx() else 0f
                                         rotationZ = if (isSelected) chipRotation else 0f
                                     }
+                                    .then(
+                                        if (isSelected) Modifier.border(1.8.dp, Color(0xFFFFD83D), CircleShape)
+                                        else Modifier
+                                    )
                                     .clickable(
                                         interactionSource = remember { MutableInteractionSource() },
                                         indication = null
