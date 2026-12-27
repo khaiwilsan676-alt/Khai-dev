@@ -152,6 +152,7 @@ private object NativeRoomTaskApi {
         val token = Tasks.await(user.getIdToken(false), 30, TimeUnit.SECONDS).token
             ?: error("Authentication token unavailable.")
         val options = IO.Options().apply {
+            forceNew = true
             transports = arrayOf("websocket")
             reconnection = false
             timeout = 15000
