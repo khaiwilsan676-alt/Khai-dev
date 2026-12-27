@@ -4815,6 +4815,42 @@ io.on("connection", (socket) => {
     }
   );
 
+  // Initial Room Cup count: one authoritative MongoDB snapshot on room entry.
+  // The header always requests the India-local DAILY total, independent of the
+  // Daily/Weekly selector inside the contribution sheet.
+  socket.on("room_cup_snapshot_request", async ({ roomId, period } = {}) => {
+    const room = String(roomId || "");
+    if (!room || !socketIsInRoom(socket, room)) return;
+    try {
+      let totalRoomCoins = 0;
+      if (db) {
+        const now = new Date();
+        const parts = new Intl.DateTimeFormat("en-CA", {
+          timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit"
+        }).formatToParts(now);
+        const part = (type) => parts.find((item) => item.type === type)?.value || "0";
+        const indiaMidnightUtc = Date.UTC(Number(part("year")), Number(part("month")) - 1, Number(part("day"))) - (330 * 60 * 1000);
+        const rows = await db.collection("room_gift_contributions").aggregate([
+          { $match: { roomId: room, kind: "sent", timestamp: { $gte: indiaMidnightUtc, $lt: now.getTime() } } },
+          { $group: { _id: null, totalRoomCoins: { $sum: "$amount" } } }
+        ]).toArray();
+        totalRoomCoins = Math.max(0, Number(rows[0]?.totalRoomCoins) || 0);
+      }
+      socket.emit("zyora_universal_event", {
+        schemaVersion: 1,
+        action: "room_cup_snapshot",
+        payload: { roomId: room, period: "daily", totalRoomCoins }
+      });
+    } catch (error) {
+      console.error("Room Cup daily snapshot failed:", error.message);
+      socket.emit("zyora_universal_event", {
+        schemaVersion: 1,
+        action: "room_cup_snapshot",
+        payload: { roomId: room, period: "daily", totalRoomCoins: 0 }
+      });
+    }
+  });
+
   socket.on(
     "global_room_presence_request",
     async () => {
@@ -4996,15 +5032,9 @@ io.on("connection", (socket) => {
           }
         }
 
-        // A normal room entry must not inherit a stale seat from an older
-        // session. A silent Keep restore is different: it is the same logical
-        // room session reconnecting after a temporary transport drop, so retain
-        // that account's seat and let the authoritative room_seats snapshot
-        // restore it. suppressEntry is only sent by the native retained-session
-        // recovery path; explicit room entry continues to clear stale seats.
-        if (!suppressEntry && clearUserSeat(room, accId)) {
-          emitRoomSeats(room);
-        }
+        // Keep the user's occupied seat across room re-entry and same-account
+        // session refreshes. Explicit room_leave and the disconnect grace cleanup
+        // remain the only automatic lifecycle paths that release the seat.
 
         socket.join(`room:${room}`);
         isNewRoomJoin = true;
@@ -5446,6 +5476,22 @@ io.on("connection", (socket) => {
           amount: Math.floor(value), giftCount: sentGiftCount, timestamp: Date.now()
         };
         io.to("room:" + room).emit("room_cup_updated", contributionUpdate);
+        io.to("room:" + room).emit("zyora_universal_event", {
+          schemaVersion: 1,
+          action: "room_cup_updated",
+          payload: {
+            roomId: room,
+            senderId: canonicalSenderId,
+            senderAliases: [...new Set([...senderAliases, canonicalSenderId])],
+            senderName: canonicalName,
+            senderImage: canonicalImage,
+            gender: String(senderProfile?.gender || senderProfile?.sex || senderUser?.gender || ""),
+            level: Math.max(0, Number(senderProfile?.level ?? senderProfile?.userLevel ?? senderUser?.level) || 0),
+            amount: Math.floor(value),
+            giftCount: sentGiftCount,
+            timestamp: contributionUpdate.timestamp
+          }
+        });
         io.emit("leaderboard_updated", {
           reason: "room_gift", roomId: room, transferId: eventId,
           senderId: canonicalSenderId, amount: Math.floor(value), timestamp: contributionUpdate.timestamp
@@ -6680,7 +6726,11 @@ io.on("connection", (socket) => {
       // Mobile WebSocket drops are often transient. Keep the seat for a
       // 15-second reconnect window; a silent room_join rebinds its socketId
       // and cancels this cleanup. Explicit room_leave still clears immediately.
-      clearUserSeatGracefully(String(room), String(userId), 15000, String(socket.id));
+      // Mobile networks and Android backgrounding can suspend the transport
+      // longer than a short reconnect window. Preserve the seat for five minutes;
+      // a successful silent room_join rebinds it, while explicit room_leave
+      // continues to release it immediately.
+      clearUserSeatGracefully(String(room), String(userId), 300000, String(socket.id));
 
       removeUserFromRoom(String(room), String(userId));
       const roomStillHasUser = Boolean(roomUsers.get(String(room))?.has(String(userId)));
