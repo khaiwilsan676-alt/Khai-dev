@@ -860,15 +860,16 @@ fun MessageScreen(onChat: (String, String, String) -> Unit, embeddedSheet: Boole
             }
         } else {
             Box(
-                Modifier.fillMaxWidth().background(
-                    Brush.verticalGradient(
-                        0.0f to Color(0xFF3B82F6),
-                        0.3f to Color(0xFF3B82F6),
-                        0.75f to Color(0xFFF1F1F1),
-                        1.0f to Color(0xFFF1F1F1)
-                    )
-                ).statusBarsPadding().padding(top = 12.dp, bottom = 12.dp)
+                Modifier.fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(top = 12.dp, bottom = 12.dp)
             ) {
+                AsyncImage(
+                    model = RAW_MSG + "file_00000000733082108b77cff496257481.png",
+                    contentDescription = null,
+                    modifier = Modifier.matchParentSize(),
+                    contentScale = ContentScale.Crop
+                )
                 Text(
                     "Message",
                     Modifier.align(Alignment.Center),
