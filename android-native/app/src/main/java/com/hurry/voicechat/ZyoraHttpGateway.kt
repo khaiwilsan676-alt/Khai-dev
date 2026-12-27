@@ -88,6 +88,10 @@ private class SharedOkHttpConnection(
             query[URLDecoder.decode(pair[0], "UTF-8")] = URLDecoder.decode(pair.getOrElse(1) { "" }, "UTF-8")
         }
         val (operation, params) = when {
+            path == "/api/invites/bind" && method.equals("POST", true) -> "invite_bind" to emptyMap()
+            path == "/api/invites/claim" && method.equals("POST", true) -> "invite_claim" to emptyMap()
+            path == "/api/invites/share" && method.equals("POST", true) -> "invite_share" to emptyMap()
+            path.matches(Regex("/api/invites/[^/]+")) && method.equals("GET", true) -> "invite_stats" to mapOf("userId" to path.substringAfterLast("/"))
             path == "/api/wallet/demo-recharge" && method.equals("POST", true) -> "wallet_demo_recharge" to emptyMap()
             path == "/api/wallet/exchange" && method.equals("POST", true) -> "wallet_exchange" to emptyMap()
             path == "/api/users" && method.equals("GET", true) && query["publicProfileBundle"] == "true" -> "public_profile_bundle" to query.filterKeys { it in setOf("uid", "accountId", "search", "cacheBust") }
