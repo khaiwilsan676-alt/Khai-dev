@@ -1207,17 +1207,9 @@ fun RoomPage(
     val latestGiftEffectEnabled by rememberUpdatedState(giftEffectEnabled)
 
     DisposableEffect(roomId,accountId,roomOwner.id,roomOwner.accountId) {
-        val roomSocketOptions = IO.Options().apply {
-            transports = arrayOf("websocket")
-            reconnection = true
-            reconnectionAttempts = Int.MAX_VALUE
-            reconnectionDelay = 1000
-            reconnectionDelayMax = 30000
-            timeout = 20000
-        }
-        // RoomPage stays composed while minimized, so its original socket is never
-        // torn down or re-created merely because another page is shown.
-        val roomSocket = IO.socket(SocketIOConfig.BASE_URL, roomSocketOptions)
+        // Reuse the exact Home transport. Room entry/exit changes room membership,
+        // not the application's underlying Socket.IO connection.
+        val roomSocket = ZyoraSharedSocket.get()
         roomSocketRef.value=roomSocket
         val mainHandler = Handler(Looper.getMainLooper())
         // Keep one monotonic level snapshot for this room session. Room presence can
@@ -2388,8 +2380,7 @@ fun RoomPage(
             roomSocket.off("lucky_bag_transaction",luckyBagTransactionListener)
             roomSocket.off("lucky_bag_claim_reserved", luckyBagClaimReservedListener)
             roomSocket.off(Socket.EVENT_CONNECT,connectListener)
-            roomSocket.disconnect()
-            roomSocket.close()
+            // Keep the app-wide transport alive for Home and other realtime features.
             roomSocketRef.value=null
             mainHandler.post { backendRoomUsers.clear() }
         }
