@@ -773,11 +773,12 @@ fun HomeScreen(
                             if (snapshot.has("leaderboard")) {
                                 applyLeaderboardSnapshot(snapshot)
                             } else {
+                                // Ignore notifications without a category. Never fan
+                                // one ambiguous update out into three DP snapshot requests.
                                 val tab = snapshot.optString("tab").lowercase()
-                                requestHomeLeaderboardSnapshots(
-                                    if (tab in listOf("honour", "charm", "room")) listOf(tab)
-                                    else listOf("honour", "charm", "room")
-                                )
+                                if (tab in listOf("honour", "charm", "room")) {
+                                    requestHomeLeaderboardSnapshots(listOf(tab))
+                                }
                             }
                         }
                         envelope.optString("action") == "home_bootstrap_snapshot" -> {
