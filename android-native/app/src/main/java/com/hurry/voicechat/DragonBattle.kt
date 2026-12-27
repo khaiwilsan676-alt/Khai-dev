@@ -1687,10 +1687,37 @@ private fun DragonBattleMainOverlay(
             onWinners.call(payload)
         }
         dragonGameSocket?.on("zyora_universal_event", universalWinnersListener)
+        val universalWalletListener = Emitter.Listener { args ->
+            val envelope = args.firstOrNull() as? JSONObject ?: return@Listener
+            if (envelope.optInt("schemaVersion", 0) != 1 || envelope.optString("category") != "wallet" ||
+                envelope.optString("action") != "wallet_balance_updated") return@Listener
+            val payload = envelope.optJSONObject("payload") ?: return@Listener
+            val aliases = setOf(dragonWalletUserId, dragonAccountId).filter { it.isNotBlank() }.toSet()
+            val eventAliases = listOf(payload.optString("userId"), payload.optString("uid"), payload.optString("accountId"))
+                .filter { it.isNotBlank() }.toSet()
+            if (eventAliases.none { it in aliases }) return@Listener
+            val canonical = payload.optLong("balance", -1L)
+            if (canonical < 0L) return@Listener
+            val updatedAt = payload.optLong("updatedAt", 0L)
+            val version = walletCachePrefs.getLong("wallet_version_$dragonWalletUserId", 0L)
+            if (updatedAt > 0L && updatedAt <= version) return@Listener
+            val pending = NativeWalletPending.delta(context, dragonWalletUserId)
+            scope.launch(Dispatchers.Main.immediate) {
+                walletPendingDelta = pending
+                balance = (canonical + pending).coerceAtLeast(0L)
+                walletReady = true
+                walletCachePrefs.edit().putLong("balance_$dragonWalletUserId", balance)
+                    .putLong("balance_$dragonAccountId", balance)
+                    .putLong("wallet_version_$dragonWalletUserId", updatedAt)
+                    .putLong("wallet_version_$dragonAccountId", updatedAt).apply()
+            }
+        }
+        dragonGameSocket?.on("zyora_universal_event", universalWalletListener)
         dragonGameSocket?.on(Socket.EVENT_CONNECT, onConnect)
         dragonGameSocket?.connect()
         onDispose {
             dragonGameSocket?.off("zyora_universal_event", universalWinnersListener)
+            dragonGameSocket?.off("zyora_universal_event", universalWalletListener)
             dragonGameSocket?.off(Socket.EVENT_CONNECT, onConnect)
             dragonGameSocket?.disconnect()
             dragonGameSocket?.close()
