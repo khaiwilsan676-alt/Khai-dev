@@ -3277,6 +3277,30 @@ fun FruitRottle(onClose: () -> Unit = {}) {
         }
         fruitGameSocket?.on("zyora_universal_event", universalRoundBetsListener)
         fruitGameSocket?.on("zyora_universal_event", universalOnlineCountListener)
+        val universalWalletListener = Emitter.Listener { args ->
+            val envelope = args.firstOrNull() as? JSONObject ?: return@Listener
+            if (envelope.optInt("schemaVersion", 0) != 1 || envelope.optString("category") != "wallet" ||
+                envelope.optString("action") != "wallet_balance_updated") return@Listener
+            val payload = envelope.optJSONObject("payload") ?: return@Listener
+            val aliases = setOf(walletUserId, walletAccountNumber).filter { it.isNotBlank() }.toSet()
+            val eventAliases = listOf(payload.optString("userId"), payload.optString("uid"), payload.optString("accountId"))
+                .filter { it.isNotBlank() }.toSet()
+            if (eventAliases.none { it in aliases }) return@Listener
+            val canonical = payload.optLong("balance", -1L)
+            if (canonical < 0L) return@Listener
+            val updatedAt = payload.optLong("updatedAt", 0L)
+            val version = walletPrefs.getLong("wallet_version_$walletUserId", 0L)
+            if (updatedAt > 0L && updatedAt <= version) return@Listener
+            val visible = (canonical + NativeWalletPending.delta(context, walletUserId)).coerceAtLeast(0L)
+            scope.launch(Dispatchers.Main.immediate) {
+                walletBalance = visible
+                walletPrefs.edit().putLong("balance_$walletUserId", visible)
+                    .putLong("balance_$walletAccountNumber", visible)
+                    .putLong("wallet_version_$walletUserId", updatedAt)
+                    .putLong("wallet_version_$walletAccountNumber", updatedAt).apply()
+            }
+        }
+        fruitGameSocket?.on("zyora_universal_event", universalWalletListener)
         val universalWinnersListener = Emitter.Listener { args ->
             val event = args.firstOrNull() as? JSONObject ?: return@Listener
             if (event.optInt("schemaVersion") != 1 || event.optString("category") != "games" || event.optString("action") != "fruitparty_top_winners_v2") return@Listener
@@ -3290,6 +3314,7 @@ fun FruitRottle(onClose: () -> Unit = {}) {
             fruitGameSocket?.off(Socket.EVENT_CONNECT, onGameConnect)
             fruitGameSocket?.off("zyora_universal_event", universalRoundBetsListener)
             fruitGameSocket?.off("zyora_universal_event", universalOnlineCountListener)
+            fruitGameSocket?.off("zyora_universal_event", universalWalletListener)
             fruitGameSocket?.off("zyora_universal_event", universalWinnersListener)
             fruitGameSocket?.emit("fruitrottle_game_leave")
             fruitGameSocket?.disconnect(); fruitGameSocket?.close()
