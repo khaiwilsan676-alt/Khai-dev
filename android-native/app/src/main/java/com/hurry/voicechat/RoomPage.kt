@@ -1955,6 +1955,14 @@ fun RoomPage(
                 }
             }
         }
+        // Seat snapshots are delivered only through the versioned universal stream.
+        val universalSeatListener = Emitter.Listener { args ->
+            val envelope = args.firstOrNull() as? JSONObject ?: return@Listener
+            if (envelope.optInt("schemaVersion", 0) != 1 ||
+                envelope.optString("action") != "room_seats") return@Listener
+            val payload = envelope.optJSONObject("payload") ?: return@Listener
+            seatListener.call(payload)
+        }
         val voiceSpeakerListener = Emitter.Listener { args ->
             val payload = args.firstOrNull() as? JSONObject
             if (payload != null && payload.optString("roomId") == roomId) {
@@ -2281,7 +2289,7 @@ fun RoomPage(
         roomSocket.on("room_kick_announcement",kickAnnouncementListener)
         roomSocket.on("pk_system_message",pkSystemMessageListener)
         roomSocket.on("pk_started",pkStartedRoomListener)
-        roomSocket.on("room_seats",seatListener)
+        roomSocket.on("zyora_universal_event",universalSeatListener)
         roomSocket.on("zyora_universal_event", universalWalletBalanceListener)
         roomSocket.on("zyora_universal_event", luckyGiftReceivedListener)
         roomSocket.on("coin_transfer_failed", coinTransferFailedListener)
@@ -2348,7 +2356,7 @@ fun RoomPage(
             roomSocket.off("room_kick_announcement",kickAnnouncementListener)
             roomSocket.off("pk_system_message",pkSystemMessageListener)
             roomSocket.off("pk_started",pkStartedRoomListener)
-            roomSocket.off("room_seats",seatListener)
+            roomSocket.off("zyora_universal_event",universalSeatListener)
             roomSocket.off("zyora_universal_event", universalWalletBalanceListener)
             roomSocket.off("zyora_universal_event", luckyGiftReceivedListener)
             roomSocket.off("coin_transfer_failed", coinTransferFailedListener)
