@@ -68,17 +68,23 @@ fun HurrySupport(onBack: () -> Unit) {
     var supportSocket by remember { mutableStateOf<Socket?>(null) }
     DisposableEffect(supportUserId) {
         var socket: Socket? = null
+        val registerSupport = io.socket.emitter.Emitter.Listener {
+            socket?.emit("register", JSONObject().put("userId", supportUserId).put("accountId", supportUserAccountId).put("deviceName", "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}"))
+        }
         runCatching {
-            socket = IO.socket(DAISY_SUPPORT_SOCKET_URL)
-            socket?.on(Socket.EVENT_CONNECT) {
-                socket?.emit("register", JSONObject().put("userId", supportUserId).put("accountId", supportUserAccountId).put("deviceName", "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}"))
-            }
+            socket = SocketIOConfig.acquireSharedSocket("core-events", IO.Options().apply {
+                transports = arrayOf("websocket")
+                reconnection = true
+                reconnectionAttempts = Int.MAX_VALUE
+            })
+            socket?.on(Socket.EVENT_CONNECT, registerSupport)
+            if (socket?.connected() == true) registerSupport.call()
             supportSocket = socket
         }
         onDispose {
             supportSocket = null
-            socket?.disconnect()
-            socket?.close()
+            socket?.off(Socket.EVENT_CONNECT, registerSupport)
+            socket?.let { SocketIOConfig.releaseSharedSocket("core-events", it) }
         }
     }
     var draft by remember { mutableStateOf("") }
