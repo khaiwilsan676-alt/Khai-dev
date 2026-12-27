@@ -1879,6 +1879,10 @@ private fun syncHurryUser(
         .put("image", image).put("avatar", image)
         .put("accountId", accountId).put("accountNumber", accountId)
         .put("country", country).put("countryName", existingProfile.optString("countryName", country)).put("countryCode", existingProfile.optString("countryCode", "")).put("deviceId", deviceId)
+        .put("coins", existingProfile.optLong("coins", 0L).coerceAtLeast(0L))
+        .put("diamonds", existingProfile.optLong("diamonds", 0L).coerceAtLeast(0L))
+        .put("level", existingProfile.optInt("level", existingProfile.optInt("userLevel", 0)).coerceAtLeast(0))
+        .put("exp", existingProfile.optLong("exp", existingProfile.optLong("experience", existingProfile.optLong("totalExp", 0L))).coerceAtLeast(0L))
 
     val save = (URL("$HURRY_API_BASE/api/users").openConnection() as HttpURLConnection).apply {
         requestMethod = "PUT"
