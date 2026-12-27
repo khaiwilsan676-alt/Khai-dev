@@ -1976,6 +1976,11 @@ fun RoomPage(
                             ))
                         }
                     }
+                    // Reconcile the local hint against authoritative universal seat state.
+                    // A server-side leave or kick therefore removes stale local cache too.
+                    val confirmedOwnSeat = seats.firstOrNull { it.occupied && it.accountId == accountId }
+                    if (confirmedOwnSeat != null) saveLastRoomSeat(confirmedOwnSeat)
+                    else clearLastRoomSeat()
                 }
             }
         }
