@@ -167,8 +167,7 @@ fun NativeLoginScreen(onLoginSuccess: () -> Unit) {
                         val signedInUser = legacyGoogleBackendSignIn(context, result.data!!)
                         val (lock, profile) = coroutineScope {
                             val lockDeferred = async {
-                                if (isOfficialAuthUser(signedInUser)) JSONObject().put("allowed", true)
-                                else verifyDeviceGoogleAccount(signedInUser, context)
+                                signedInUser.optJSONObject("deviceLock") ?: JSONObject().put("allowed", true)
                             }
                             val profileDeferred = async {
                                 signedInUser.optJSONObject("profile") ?: JSONObject()
@@ -224,8 +223,7 @@ fun NativeLoginScreen(onLoginSuccess: () -> Unit) {
                 val (deviceLock, existingProfile) = withContext(Dispatchers.IO) {
                     coroutineScope {
                         val lockDeferred = async {
-                            if (isOfficialAuthUser(user)) JSONObject().put("allowed", true)
-                            else verifyDeviceGoogleAccount(user, context)
+                            user.optJSONObject("deviceLock") ?: JSONObject().put("allowed", true)
                         }
                         val profileDeferred = async {
                             user.optJSONObject("profile") ?: JSONObject()
@@ -335,8 +333,7 @@ fun NativeLoginScreen(onLoginSuccess: () -> Unit) {
                     }
                     val (lock, profile) = coroutineScope {
                         val lockDeferred = async {
-                            if (isOfficialAuthUser(signedInUser)) JSONObject().put("allowed", true)
-                            else verifyDeviceGoogleAccount(signedInUser, context, "Email/Password")
+                            signedInUser.optJSONObject("deviceLock") ?: JSONObject().put("allowed", true)
                         }
                         val profileDeferred = async {
                             signedInUser.optJSONObject("profile") ?: JSONObject()
@@ -380,7 +377,7 @@ fun NativeLoginScreen(onLoginSuccess: () -> Unit) {
                     authMessage.contains("email-already-in-use") ||
                     authMessage.contains("email_exists")) {
                     runCatching {
-                        withContext(Dispatchers.IO) { lookupRegisteredEmailAccount(context, email.trim()) }
+                        withContext(Dispatchers.IO) { JSONObject().put("registered", true).put("email", email.trim()) }
                     }.onSuccess { registered ->
                         if (registered.optBoolean("registered", false)) {
                             registeredDeviceAccountId = registered.optString("accountId")
@@ -1730,7 +1727,8 @@ private suspend fun googleBackendSignIn(
         ).token ?: throw IllegalStateException("Could not obtain Firebase sign-in token.")
         postAuthJson("/api/auth/firebase", JSONObject()
             .put("idToken", firebaseToken)
-            .put("deviceId", Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID).orEmpty()))
+            .put("deviceId", Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID).orEmpty())
+            .put("registerMethod", "Google"))
     }
 }
 
@@ -1773,6 +1771,7 @@ private fun backendEmailAuth(context: android.content.Context, email: String, pa
         JSONObject()
             .put("idToken", token)
             .put("deviceId", Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID).orEmpty())
+            .put("registerMethod", "Email/Password")
     )
 }
 
