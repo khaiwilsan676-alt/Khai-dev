@@ -9,8 +9,8 @@ import io.socket.client.Socket
  * Room audio transport is Agora-only.
  *
  * Keep the legacy parameter shape so RoomPage callers do not need unrelated
- * UI changes. Song playback remains owned by the room's local media player;
- * no music PCM is captured, chunked, emitted, received, or played here.
+ * UI changes. The existing local RoomMusicService remains the local player;
+ * Agora independently publishes the same selected URI to room listeners.
  */
 @Composable
 fun JitsiRoomAudio(
@@ -36,6 +36,10 @@ fun JitsiRoomAudio(
         hasActiveSpeaker = hasActiveSpeaker,
         roomMemberCount = roomMemberCount,
         playbackEnabled = playbackVoiceEnabled,
-        onSpeakingChanged = onSpeakingChanged
+        canShareMusic = canShareMusic,
+        musicUri = musicUri,
+        musicPlaying = musicPlaying,
+        onSpeakingChanged = onSpeakingChanged,
+        onRemoteAudioActivityChanged = onMusicActivityChanged
     )
 }
