@@ -158,6 +158,13 @@ object SocketIOConfig {
             socket
         }
 
+    // Reuse the authenticated command/snapshot transport for long-lived wallet events.
+    // The Firebase auth listener owns its lifetime and closes it on logout.
+    suspend fun acquireAuthenticatedEventSocket(): Socket? {
+        val token = getFirebaseIdToken() ?: return null
+        return runCatching { sharedAuthenticatedRequestSocket(token) }.getOrNull()
+    }
+
     private suspend fun emitAuthenticatedAck(
         event: String,
         payload: JSONObject,
