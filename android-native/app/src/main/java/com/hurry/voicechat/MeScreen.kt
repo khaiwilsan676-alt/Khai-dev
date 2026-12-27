@@ -254,11 +254,12 @@ fun MeScreen(onOpen: (String) -> Unit = {}, onPublicProfile: (RoomProfileUser) -
     // This is event-driven: no timer, polling loop, or profile HTTP reload is added.
     DisposableEffect(uid, account) {
         if (uid.isBlank()) return@DisposableEffect onDispose { }
-        val profileSocket = IO.socket(SocketIOConfig.BASE_URL, IO.Options().apply {
+        val profileOptions = IO.Options().apply {
             transports = arrayOf("websocket")
             reconnection = true
             reconnectionAttempts = Int.MAX_VALUE
-        })
+        }
+        val profileSocket = SocketIOConfig.acquireSharedSocket("core-events", profileOptions)
         val aliases = setOf(uid, account, savedAccount, prefs.getString("accountId", "").orEmpty(), prefs.getString("id", "").orEmpty())
             .map { it.trim() }.filter { it.isNotBlank() }.toSet()
         val profileEventListener = Emitter.Listener { args ->
@@ -310,8 +311,7 @@ fun MeScreen(onOpen: (String) -> Unit = {}, onPublicProfile: (RoomProfileUser) -
         profileSocket.connect()
         onDispose {
             profileSocket.off("zyora_universal_event", profileEventListener)
-            profileSocket.disconnect()
-            profileSocket.close()
+            SocketIOConfig.releaseSharedSocket("core-events", profileSocket)
         }
     }
 
