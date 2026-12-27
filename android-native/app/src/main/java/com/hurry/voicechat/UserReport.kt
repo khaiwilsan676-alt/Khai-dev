@@ -34,44 +34,26 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 
-internal fun updateZyoraUserBlock(context: Context, blockerId: String, blockedId: String, block: Boolean): Boolean {
-    if (blockerId.isBlank() || blockedId.isBlank()) return false
+internal suspend fun updateZyoraUserBlock(context: Context, blockerId: String, blockedId: String, block: Boolean): Boolean {
+    if (blockerId.isBlank() || blockedId.isBlank() || blockerId == blockedId) return false
     return runCatching {
-        val endpoint = if (block) "block" else "unblock"
-        val connection = (URL("${SocketIOConfig.BASE_URL}/api/users/$endpoint").openConnection() as HttpURLConnection).apply {
-            requestMethod = "POST"
-            connectTimeout = 10000
-            readTimeout = 10000
-            doOutput = true
-            setRequestProperty("Content-Type", "application/json")
-        }
-        try {
-            connection.outputStream.use {
-                it.write(JSONObject().put("blockedBy", blockerId).put("blockedUser", blockedId).toString().toByteArray(Charsets.UTF_8))
-            }
-            connection.responseCode in 200..299
-        } finally { connection.disconnect() }
+        SocketIOConfig.requestSocialFollowCommand(
+            "user_block_update",
+            JSONObject()
+                .put("targetId", blockedId)
+                .put("action", if (block) "block" else "unblock")
+        ).optBoolean("success")
     }.getOrDefault(false)
 }
 
-internal fun fetchZyoraUserBlockState(viewerId: String, targetId: String): Pair<Boolean, Boolean> {
-    if (viewerId.isBlank() || targetId.isBlank()) return false to false
+internal suspend fun fetchZyoraUserBlockState(viewerId: String, targetId: String): Pair<Boolean, Boolean> {
+    if (viewerId.isBlank() || targetId.isBlank() || viewerId == targetId) return false to false
     return runCatching {
-        val connection = (URL("${SocketIOConfig.BASE_URL}/api/users/block/status").openConnection() as HttpURLConnection).apply {
-            requestMethod = "POST"
-            connectTimeout = 10000
-            readTimeout = 10000
-            doOutput = true
-            setRequestProperty("Content-Type", "application/json")
-        }
-        try {
-            connection.outputStream.use {
-                it.write(JSONObject().put("viewerId", viewerId).put("targetId", targetId).toString().toByteArray(Charsets.UTF_8))
-            }
-            if (connection.responseCode !in 200..299) return@runCatching false to false
-            val response = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
-            response.optBoolean("viewerBlockedTarget") to response.optBoolean("targetBlockedViewer")
-        } finally { connection.disconnect() }
+        val response = SocketIOConfig.requestSocialFollowCommand(
+            "user_block_status_request",
+            JSONObject().put("targetId", targetId)
+        )
+        response.optBoolean("viewerBlockedTarget") to response.optBoolean("targetBlockedViewer")
     }.getOrDefault(false to false)
 }
 
