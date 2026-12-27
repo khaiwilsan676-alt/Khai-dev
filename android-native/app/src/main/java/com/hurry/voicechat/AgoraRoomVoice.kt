@@ -277,7 +277,10 @@ fun AgoraRoomVoice(
                                 joinedAsPublisher.set(shouldBeBroadcaster)
                                 runCatching { activeEngine.muteAllRemoteAudioStreams(!latestPlaybackEnabled.value) }
                                 syncAgoraMusic()
-                                if (roomSocket.connected()) roomSocket.emit("room_agora_identity", JSONObject().put("roomId", roomId).put("uid", uid))
+                                if (roomSocket.connected()) {
+                                    roomSocket.emit("room_agora_identity", JSONObject().put("roomId", roomId).put("uid", uid))
+                                    roomSocket.emit("room_agora_identity", JSONObject().put("roomId", roomId).put("request", true))
+                                }
                             } else {
                                 Log.e("ZyoraAgora", "joinChannel failed result=$result")
                                 latestSpeakingChanged.value(false)
@@ -297,7 +300,10 @@ fun AgoraRoomVoice(
                                 if (tokenResult == 0 && optionsResult == 0) {
                                     joinedAsPublisher.set(shouldBeBroadcaster)
                                     syncAgoraMusic()
-                                    if (roomSocket.connected()) roomSocket.emit("room_agora_identity", JSONObject().put("roomId", roomId).put("uid", uid))
+                                    if (roomSocket.connected()) {
+                                    roomSocket.emit("room_agora_identity", JSONObject().put("roomId", roomId).put("uid", uid))
+                                    roomSocket.emit("room_agora_identity", JSONObject().put("roomId", roomId).put("request", true))
+                                }
                                 } else {
                                     latestSpeakingChanged.value(false)
                                     scheduleTokenRetry()
