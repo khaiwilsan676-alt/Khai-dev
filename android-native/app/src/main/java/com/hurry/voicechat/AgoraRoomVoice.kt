@@ -49,7 +49,11 @@ fun AgoraRoomVoice(
     hasActiveSpeaker: Boolean,
     roomMemberCount: Int,
     playbackEnabled: Boolean = true,
-    onSpeakingChanged: (Boolean) -> Unit = {}
+    canShareMusic: Boolean = false,
+    musicUri: String? = null,
+    musicPlaying: Boolean = false,
+    onSpeakingChanged: (Boolean) -> Unit = {},
+    onRemoteAudioActivityChanged: (String, Boolean) -> Unit = { _, _ -> }
 ) {
     var hasMicPermission by remember(context) {
         mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
@@ -64,15 +68,25 @@ fun AgoraRoomVoice(
     val latestRoomMemberCount = rememberUpdatedState(roomMemberCount.coerceAtLeast(0))
     val latestPlaybackEnabled = rememberUpdatedState(playbackEnabled)
     val latestMicPermission = rememberUpdatedState(hasMicPermission)
+    val latestCanShareMusic = rememberUpdatedState(canShareMusic)
+    val latestMusicUri = rememberUpdatedState(musicUri)
+    val latestMusicPlaying = rememberUpdatedState(musicPlaying)
     val latestSpeakingChanged = rememberUpdatedState(onSpeakingChanged)
+    val latestRemoteAudioActivityChanged = rememberUpdatedState(onRemoteAudioActivityChanged)
     var refreshAgoraRole by remember(context, roomId, roomSocket) {
+        mutableStateOf<(() -> Unit)?>(null)
+    }
+    var refreshAgoraMusic by remember(context, roomId, roomSocket) {
         mutableStateOf<(() -> Unit)?>(null)
     }
 
     // Seat occupancy and mute state can change while the room remains open.
     // Sync the role on those changes without restarting the Agora engine.
-    LaunchedEffect(canPublish, hasActiveSpeaker, hasMicPermission, playbackEnabled, roomMemberCount, roomSocket, roomId) {
+    LaunchedEffect(canPublish, canShareMusic, hasActiveSpeaker, hasMicPermission, playbackEnabled, roomMemberCount, roomSocket, roomId) {
         refreshAgoraRole?.invoke()
+    }
+    LaunchedEffect(musicUri, musicPlaying, canShareMusic, roomMemberCount) {
+        refreshAgoraMusic?.invoke()
     }
 
     DisposableEffect(context, roomId, roomSocket) {
@@ -89,7 +103,11 @@ fun AgoraRoomVoice(
         val channelJoined = AtomicBoolean(false)
         val joinedAsPublisher = AtomicReference<Boolean?>(null)
         val localAgoraUid = AtomicInteger(0)
+        val remoteAccounts = java.util.concurrent.ConcurrentHashMap<Int, String>()
+        val activeRemoteSpeakers = java.util.concurrent.ConcurrentHashMap.newKeySet<Int>()
+        val activeMixingUri = AtomicReference<String?>(null)
         lateinit var requestTokenAndSync: () -> Unit
+        lateinit var syncAgoraMusic: () -> Unit
         fun scheduleTokenRetry() {
             if (!alive.get() || !roomSocket.connected()) return
             val attempt = retryAttempts.incrementAndGet()
@@ -109,6 +127,7 @@ fun AgoraRoomVoice(
                 // later role change (for example, taking and leaving a seat).
                 runCatching { engine.get()?.muteAllRemoteAudioStreams(!latestPlaybackEnabled.value) }
                 latestSpeakingChanged.value(false)
+                syncAgoraMusic()
             }
 
             override fun onUserJoined(uid: Int, elapsed: Int) {
@@ -130,6 +149,12 @@ fun AgoraRoomVoice(
                 val localVolume = speakers?.firstOrNull { it.uid == expectedUid }?.volume ?: 0
                 val speaking = latestCanPublish.value && localVolume > 5
                 latestSpeakingChanged.value(speaking)
+                speakers.orEmpty().filter { it.uid != expectedUid && it.uid != 0 }.forEach { info ->
+                    val accountId = remoteAccounts[info.uid] ?: return@forEach
+                    val active = info.volume > 5
+                    val wasActive = if (active) activeRemoteSpeakers.add(info.uid) else activeRemoteSpeakers.remove(info.uid)
+                    if (wasActive != active) latestRemoteAudioActivityChanged.value(accountId, active)
+                }
                 if (roomSocket.connected()) {
                     roomSocket.emit(
                         "room_voice_activity",
@@ -160,6 +185,8 @@ fun AgoraRoomVoice(
             // Connect RTC only when at least two distinct users are in this room.
             // Keep the engine reusable, but fully leave the channel while alone.
             if (latestRoomMemberCount.value < 2) {
+                runCatching { engine.get()?.stopAudioMixing() }
+                activeMixingUri.set(null)
                 if (channelJoined.getAndSet(false)) runCatching { engine.get()?.leaveChannel() }
                 joinedAsPublisher.set(null)
                 latestSpeakingChanged.value(false)
@@ -190,14 +217,16 @@ fun AgoraRoomVoice(
                         val token = payload.optString("token")
                         val uid = payload.optInt("uid")
                         val serverCanPublish = payload.optBoolean("canPublish")
+                        val serverCanPublishMusic = payload.optBoolean("canPublishMusic", serverCanPublish)
                         if (appId.isBlank() || channel.isBlank() || token.isBlank() || uid <= 0) {
                             scheduleTokenRetry()
                             return@Ack
                         }
 
-                        val shouldPublish = serverCanPublish && latestCanPublish.value && latestMicPermission.value
+                        val shouldPublishMic = serverCanPublish && latestCanPublish.value && latestMicPermission.value
+                        val shouldBeBroadcaster = serverCanPublishMusic && latestCanShareMusic.value
                         val previousRole = joinedAsPublisher.get()
-                        val roleChanged = previousRole != null && previousRole != shouldPublish
+                        val roleChanged = previousRole != null && previousRole != shouldBeBroadcaster
                         var activeEngine = engine.get()
 
                         if (activeEngine == null) {
@@ -220,8 +249,8 @@ fun AgoraRoomVoice(
                             // Zyora rooms have seated publishers and listening audience members.
                             // Live-broadcasting mode is required for Agora audience/broadcaster roles.
                             channelProfile = Constants.CHANNEL_PROFILE_LIVE_BROADCASTING
-                            clientRoleType = if (shouldPublish) Constants.CLIENT_ROLE_BROADCASTER else Constants.CLIENT_ROLE_AUDIENCE
-                            publishMicrophoneTrack = shouldPublish
+                            clientRoleType = if (shouldBeBroadcaster) Constants.CLIENT_ROLE_BROADCASTER else Constants.CLIENT_ROLE_AUDIENCE
+                            publishMicrophoneTrack = shouldPublishMic
                             autoSubscribeAudio = latestPlaybackEnabled.value
                             autoSubscribeVideo = false
                         }
@@ -230,8 +259,10 @@ fun AgoraRoomVoice(
                             val result = activeEngine.joinChannel(token, channel, uid, options)
                             if (result == 0) {
                                 channelJoined.set(true)
-                                joinedAsPublisher.set(shouldPublish)
+                                joinedAsPublisher.set(shouldBeBroadcaster)
                                 runCatching { activeEngine.muteAllRemoteAudioStreams(!latestPlaybackEnabled.value) }
+                                syncAgoraMusic()
+                                if (roomSocket.connected()) roomSocket.emit("room_agora_identity", JSONObject().put("roomId", roomId).put("uid", uid))
                             } else {
                                 Log.e("ZyoraAgora", "joinChannel failed result=$result")
                                 latestSpeakingChanged.value(false)
@@ -249,7 +280,9 @@ fun AgoraRoomVoice(
                             runCatching { activeEngine.muteAllRemoteAudioStreams(!latestPlaybackEnabled.value) }
                             if (roleChanged) {
                                 if (tokenResult == 0 && optionsResult == 0) {
-                                    joinedAsPublisher.set(shouldPublish)
+                                    joinedAsPublisher.set(shouldBeBroadcaster)
+                                    syncAgoraMusic()
+                                    if (roomSocket.connected()) roomSocket.emit("room_agora_identity", JSONObject().put("roomId", roomId).put("uid", uid))
                                 } else {
                                     latestSpeakingChanged.value(false)
                                     scheduleTokenRetry()
@@ -269,6 +302,42 @@ fun AgoraRoomVoice(
             )
         }
 
+        syncAgoraMusic = {
+            val activeEngine = engine.get()
+            if (!alive.get() || activeEngine == null || !channelJoined.get() || joinedAsPublisher.get() != true || !latestCanShareMusic.value) {
+                runCatching { activeEngine?.stopAudioMixing() }
+                activeMixingUri.set(null)
+            } else {
+                val uri = latestMusicUri.value?.trim().orEmpty()
+                if (uri.isBlank()) {
+                    runCatching { activeEngine.stopAudioMixing() }
+                    activeMixingUri.set(null)
+                } else if (latestMusicPlaying.value) {
+                    if (activeMixingUri.get() != uri) {
+                        runCatching { activeEngine.stopAudioMixing() }
+                        activeMixingUri.set(null)
+                        val result = runCatching { activeEngine.startAudioMixing(uri, false, -1, 0) }.getOrDefault(-1)
+                        if (result == 0) {
+                            activeMixingUri.set(uri)
+                            runCatching { activeEngine.adjustAudioMixingPublishVolume(100) }
+                            // RoomMusicService remains the only local player; mute Agora's local duplicate.
+                            runCatching { activeEngine.adjustAudioMixingPlayoutVolume(0) }
+                            Log.i("ZyoraAgora", "Agora song publishing started")
+                        } else Log.e("ZyoraAgora", "Agora song start failed result=$result")
+                    } else runCatching { activeEngine.resumeAudioMixing() }
+                } else if (activeMixingUri.get() == uri) {
+                    runCatching { activeEngine.pauseAudioMixing() }
+                }
+            }
+        }
+        val identityListener = io.socket.emitter.Emitter.Listener { args ->
+            val payload = args.firstOrNull() as? JSONObject ?: return@Listener
+            if (payload.optString("roomId") == roomId) {
+                val uid = payload.optInt("uid")
+                val accountId = payload.optString("userId")
+                if (uid > 0 && accountId.isNotBlank()) remoteAccounts[uid] = accountId
+            }
+        }
         val connectListener = io.socket.emitter.Emitter.Listener {
             requestTokenAndSync()
         }
@@ -276,9 +345,11 @@ fun AgoraRoomVoice(
             tokenRequestPending.set(false)
             retryHandler.removeCallbacksAndMessages(null)
         }
+        roomSocket.on("room_agora_identity", identityListener)
         roomSocket.on(Socket.EVENT_CONNECT, connectListener)
         roomSocket.on(Socket.EVENT_DISCONNECT, disconnectListener)
         refreshAgoraRole = { requestTokenAndSync() }
+        refreshAgoraMusic = { syncAgoraMusic() }
 
         // Do not abandon Agora setup if the room socket is still connecting.
         // Its connect listener above will request the token as soon as it is ready.
@@ -287,10 +358,14 @@ fun AgoraRoomVoice(
         onDispose {
             alive.set(false)
             refreshAgoraRole = null
+            refreshAgoraMusic = null
+            roomSocket.off("room_agora_identity", identityListener)
             roomSocket.off(Socket.EVENT_CONNECT, connectListener)
             roomSocket.off(Socket.EVENT_DISCONNECT, disconnectListener)
             retryHandler.removeCallbacksAndMessages(null)
             latestSpeakingChanged.value(false)
+            runCatching { engine.get()?.stopAudioMixing() }
+            activeMixingUri.set(null)
             if (channelJoined.get()) runCatching { engine.get()?.leaveChannel() }
             engine.getAndSet(null)
             channelJoined.set(false)
