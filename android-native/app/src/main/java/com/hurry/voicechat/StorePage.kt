@@ -1839,14 +1839,21 @@ fun StorePage(onBack: () -> Unit = {}, initialView: String = "store", userId: St
         }
         socket.on("store_inventory_snapshot", applyInventory)
         socket.on("store_inventory_updated", applyInventory)
-        socket.on("wallet_balance_updated", walletListener)
+        val universalWalletListener = io.socket.emitter.Emitter.Listener { args ->
+            val envelope = args.firstOrNull() as? JSONObject ?: return@Listener
+            if (envelope.optInt("schemaVersion", 0) != 1 ||
+                envelope.optString("category") != "wallet" ||
+                envelope.optString("action") != "wallet_balance_updated") return@Listener
+            walletListener.call(envelope.optJSONObject("payload") ?: return@Listener)
+        }
+        socket.on("zyora_universal_event", universalWalletListener)
         socket.on(io.socket.client.Socket.EVENT_CONNECT, connectListener)
         socket.connect()
         if (socket.connected()) subscribe()
         onDispose {
             socket.off("store_inventory_snapshot", applyInventory)
             socket.off("store_inventory_updated", applyInventory)
-            socket.off("wallet_balance_updated", walletListener)
+            socket.off("zyora_universal_event", universalWalletListener)
             socket.off(io.socket.client.Socket.EVENT_CONNECT, connectListener)
             socket.disconnect()
             socket.close()
