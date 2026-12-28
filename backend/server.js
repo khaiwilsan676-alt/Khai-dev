@@ -156,10 +156,13 @@ async function cacheRealtimeEvent(stream, event, ttlSeconds = 172800, maxItems =
   const key = String(stream).replace(/[^a-zA-Z0-9:_-]/g, "_");
   const payload = JSON.stringify(event);
   try {
-    await redis.set(`zyora:realtime:${key}:latest`, payload, { ex: ttlSeconds });
-    await redis.rpush(`zyora:realtime:${key}:events`, payload);
-    await redis.ltrim(`zyora:realtime:${key}:events`, -maxItems, -1);
-    await redis.expire(`zyora:realtime:${key}:events`, ttlSeconds);
+    // Keep the latest snapshot and bounded replay list in one Redis HTTP round-trip.
+    const batch = redis.pipeline();
+    batch.set(`zyora:realtime:${key}:latest`, payload, { ex: ttlSeconds });
+    batch.rpush(`zyora:realtime:${key}:events`, payload);
+    batch.ltrim(`zyora:realtime:${key}:events`, -maxItems, -1);
+    batch.expire(`zyora:realtime:${key}:events`, ttlSeconds);
+    await batch.exec();
     return true;
   } catch (error) {
     console.warn(`Redis realtime cache skipped for ${key}:`, error.message);
