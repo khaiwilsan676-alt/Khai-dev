@@ -47,8 +47,15 @@ async function mirrorSecondary(key, value, ttlSeconds = 300) {
 
 async function appendSecondary(key, value, ttlSeconds = 604800, maxItems = 500) {
   if (!redis2) return false;
-  try { await redis2.rpush(String(key), JSON.stringify(value)); await redis2.ltrim(String(key), -maxItems, -1); await redis2.expire(String(key), ttlSeconds); return true; }
-  catch (error) { console.warn("Redis 2 event mirror skipped:", error.message); return false; }
+  try {
+    // Append, cap and expire the mirror list in one Redis HTTP round-trip.
+    const batch = redis2.pipeline();
+    batch.rpush(String(key), JSON.stringify(value));
+    batch.ltrim(String(key), -Math.max(1, Number(maxItems) || 500), -1);
+    batch.expire(String(key), Math.max(1, Number(ttlSeconds) || 604800));
+    await batch.exec();
+    return true;
+  } catch (error) { console.warn("Redis 2 event mirror skipped:", error.message); return false; }
 }
 
 async function checkRedisConnection() {
