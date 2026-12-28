@@ -273,7 +273,10 @@ fun UserReport(
                                         .put("timestamp", timestamp)
                                     localIndexDb.saveUserReport(reportId, payload)
                                     runCatching {
-                                        val reportSocket = IO.socket(SocketIOConfig.BASE_URL, IO.Options().apply { forceNew = true })
+                                        val reportSocket = IO.socket(SocketIOConfig.BASE_URL, IO.Options().apply {
+                                            forceNew = true
+                                            transports = arrayOf("websocket")
+                                        })
                                         reportSocket.on(Socket.EVENT_CONNECT) {
                                             reportSocket.emit("user_report", payload, Ack {
                                                 reportSocket.disconnect()

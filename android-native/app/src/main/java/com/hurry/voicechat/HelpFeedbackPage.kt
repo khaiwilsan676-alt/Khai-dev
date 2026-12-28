@@ -367,6 +367,7 @@ fun HelpFeedbackPage(onBack: () -> Unit = {}) {
                                         try {
                                             val options = IO.Options().apply {
                                                 forceNew = true
+                                                transports = arrayOf("websocket")
                                                 timeout = 15000
                                                 reconnection = false
                                             }
