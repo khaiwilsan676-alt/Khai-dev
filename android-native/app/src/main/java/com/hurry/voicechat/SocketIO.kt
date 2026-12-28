@@ -64,7 +64,14 @@ object SocketIOConfig {
                 existing.leases += 1
                 existing.socket
             } else {
-                val socket = IO.socket(BASE_URL, options.apply { forceNew = true })
+                // Force WebSocket transport for every shared app socket.
+                // Socket.IO's default transport starts with HTTP long-polling,
+                // which creates recurring HTTP requests when a screen is idle.
+                val socketOptions = options.apply {
+                    forceNew = true
+                    transports = arrayOf("websocket")
+                }
+                val socket = IO.socket(BASE_URL, socketOptions)
                 sharedSockets[profile] = SharedSocketEntry(socket, 1)
                 socket
             }
