@@ -39,6 +39,83 @@ import io.socket.emitter.Emitter
 
 private data class CupEntry(val id:String,val name:String,val image:String,val coins:Long,val rank:Int,val level:Int=0,val gender:String="",val giftCount:Long=0L)
 
+// Online Users identity details are enriched from the same authoritative Public Profile
+// bundle used by PublicProfileScreen. The room roster remains the source for presence,
+// display name and avatar; missing gender/country fields are never treated as final.
+private data class RoomCupPublicIdentity(val gender:String="", val country:String="")
+
+private object RoomCupPublicIdentityCache {
+    private const val PREFS = "room_cup_public_identity_v1"
+    private const val TTL_MS = 30L * 60L * 1000L
+
+    fun get(context: android.content.Context, id: String): RoomCupPublicIdentity? {
+        if (id.isBlank()) return null
+        val prefs = context.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE)
+        val raw = prefs.getString(id, null) ?: return null
+        val json = runCatching { JSONObject(raw) }.getOrNull() ?: return null
+        if (System.currentTimeMillis() - json.optLong("savedAt", 0L) > TTL_MS) return null
+        return RoomCupPublicIdentity(json.optString("gender"), json.optString("country"))
+            .takeIf { it.gender.isNotBlank() || it.country.isNotBlank() }
+    }
+
+    fun put(context: android.content.Context, id: String, identity: RoomCupPublicIdentity) {
+        if (id.isBlank() || (identity.gender.isBlank() && identity.country.isBlank())) return
+        context.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE).edit()
+            .putString(id, JSONObject()
+                .put("gender", identity.gender)
+                .put("country", identity.country)
+                .put("savedAt", System.currentTimeMillis()).toString())
+            .apply()
+    }
+}
+
+private fun roomCupProfileField(profile: JSONObject, vararg keys: String): String {
+    val objects = buildList {
+        add(profile)
+        listOf("user", "profile", "data", "userData").forEach { key ->
+            profile.optJSONObject(key)?.let(::add)
+        }
+    }
+    return objects.asSequence().flatMap { obj ->
+        keys.asSequence().map { key -> obj.optString(key, "").trim() }
+    }.firstOrNull {
+        it.isNotBlank() && it != "null" && !it.equals("undefined", true)
+    }.orEmpty()
+}
+
+private suspend fun loadRoomCupPublicIdentity(
+    context: android.content.Context,
+    user: ActiveUserNative
+): RoomCupPublicIdentity = withContext(Dispatchers.IO) {
+    val id = user.accountId.trim()
+    val cached = RoomCupPublicIdentityCache.get(context, id)
+    val rosterFallback = RoomCupPublicIdentity(
+        gender = user.gender.trim(),
+        country = user.country.trim()
+    )
+    if (cached != null && cached.gender.isNotBlank() && cached.country.isNotBlank()) {
+        return@withContext cached
+    }
+    val target = TargetUser(
+        id = id, uid = id, accountId = id, displayAccountNumber = id,
+        name = user.name, photo = user.image, image = user.image,
+        gender = rosterFallback.gender, country = rosterFallback.country
+    )
+    val profile = runCatching { ProfilePersistence.load(target) }.getOrNull()
+    val fromProfile = profile?.let {
+        RoomCupPublicIdentity(
+            gender = roomCupProfileField(it, "gender", "sex"),
+            country = roomCupProfileField(it, "country", "countryName", "countryCode", "country_code", "flag", "nationality", "location")
+        )
+    } ?: RoomCupPublicIdentity()
+    val resolved = RoomCupPublicIdentity(
+        gender = fromProfile.gender.ifBlank { cached?.gender ?: rosterFallback.gender },
+        country = fromProfile.country.ifBlank { cached?.country ?: rosterFallback.country }
+    )
+    RoomCupPublicIdentityCache.put(context, id, resolved)
+    resolved
+}
+
 private fun formatCupCoins(value: Long): String {
     val amount = value.coerceAtLeast(0L).toDouble()
     return when {
@@ -290,12 +367,43 @@ fun RoomCupSheet(roomId:String,userId:String,userName:String,userImage:String,on
             
             if (selectedOnline) {
                 val visibleUsers = remember(roomUsers,roomOwnerId) { roomUsers.filter { it.accountId.isNotBlank() }.distinctBy { it.accountId }.sortedWith(compareBy<ActiveUserNative> { if(it.accountId==roomOwnerId) 0 else 1 }.thenBy { it.name.lowercase() }) }
-                // Use the live Socket.IO roster as the source of truth.
-                // Never perform per-user profile/HTTP lookups while rendering Room Cup.
+                // Presence/name/avatar come from the live room roster. Gender and country
+                // are resolved from each user's authoritative Public Profile, with a
+                // short local cache so 2.5s roster updates never trigger repeated lookups.
+                var publicIdentityByUser by remember(roomId) {
+                    mutableStateOf<Map<String, RoomCupPublicIdentity>>(emptyMap())
+                }
+                LaunchedEffect(roomId, selectedOnline, visibleUsers.map { it.accountId }) {
+                    if (selectedOnline) {
+                        val unresolved = visibleUsers.filter { user ->
+                            val cached = RoomCupPublicIdentityCache.get(context, user.accountId)
+                            cached == null || cached.gender.isBlank() || cached.country.isBlank()
+                        }
+                        val resolved = kotlinx.coroutines.coroutineScope {
+                            val limiter = kotlinx.coroutines.sync.Semaphore(4)
+                            unresolved.map { user ->
+                                async(Dispatchers.IO) {
+                                    limiter.withPermit {
+                                        user.accountId to loadRoomCupPublicIdentity(context, user)
+                                    }
+                                }
+                            }.awaitAll().toMap()
+                        }
+                        val cached = visibleUsers.mapNotNull { user ->
+                            RoomCupPublicIdentityCache.get(context, user.accountId)?.let { user.accountId to it }
+                        }.toMap()
+                        publicIdentityByUser = cached + resolved
+                    }
+                }
                 val displayUsers = visibleUsers.map { incoming ->
-                    if (incoming.accountId == userId && incoming.image.isBlank() && userImage.isNotBlank()) {
-                        incoming.copy(image = userImage)
-                    } else incoming
+                    val identity = publicIdentityByUser[incoming.accountId]
+                    incoming.copy(
+                        image = incoming.image.ifBlank {
+                            if (incoming.accountId == userId) userImage else incoming.image
+                        },
+                        gender = identity?.gender?.ifBlank { incoming.gender } ?: incoming.gender,
+                        country = identity?.country?.ifBlank { incoming.country } ?: incoming.country
+                    )
                 }
                 LazyColumn(Modifier.weight(1f).fillMaxWidth(),contentPadding=PaddingValues(horizontal=12.dp,vertical=8.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
                     itemsIndexed(displayUsers,key={_,u->u.accountId}) { _,u ->
