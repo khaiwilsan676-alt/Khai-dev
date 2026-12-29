@@ -2563,7 +2563,18 @@ Column(Modifier.fillMaxSize()) { // REMOVED imePadding() FROM HERE TO PREVENT TO
                                                 contentDescription = "Follow room",
                                                 modifier = Modifier.size(26.dp).clickable {
                                             val next = !followed
+                                            val previousFollowers = followedRoomUsers
                                             followed = next
+                                            val ownRoomFollower = RoomInfoFollower(
+                                                accountId, roomDisplayName, roomDisplayImage,
+                                                cachedCurrentProfile?.optString("country").orEmpty().ifBlank { currentUser.country },
+                                                cachedCurrentProfile?.optString("gender").orEmpty().ifBlank { currentUser.gender }
+                                            )
+                                            followedRoomUsers = if (next) {
+                                                followedRoomUsers.filterNot { it.accountId == accountId } + ownRoomFollower
+                                            } else {
+                                                followedRoomUsers.filterNot { it.accountId == accountId }
+                                            }
                                             onFollowToggle(roomId, next)
                                             CoroutineScope(Dispatchers.Main).launch {
                                                 val result = runCatching {
@@ -2579,12 +2590,15 @@ Column(Modifier.fillMaxSize()) { // REMOVED imePadding() FROM HERE TO PREVENT TO
                                                                 .put("roomCountry", roomOwner.country)
                                                                 .put("followerName", roomDisplayName)
                                                                 .put("followerImage", roomDisplayImage)
-                                                                .put("followerCountry", cachedCurrentProfile?.optString("country").orEmpty().ifBlank { appContext.getSharedPreferences("hurry_auth", android.content.Context.MODE_PRIVATE).getString("country", "").orEmpty() })
+                                                                .put("followerCountry", cachedCurrentProfile?.optString("country").orEmpty().ifBlank { currentUser.country }.ifBlank { appContext.getSharedPreferences("hurry_auth", android.content.Context.MODE_PRIVATE).getString("country", "").orEmpty() })
+                                                                .put("followerGender", cachedCurrentProfile?.optString("gender").orEmpty().ifBlank { currentUser.gender })
+                                                                .put("followerCountryCode", cachedCurrentProfile?.optString("countryCode").orEmpty().ifBlank { currentUser.countryCode })
                                                         )
                                                     }
                                                 }
-                                                if (result.isFailure || !result.getOrNull()!!.optBoolean("success", true)) {
+                                                if (result.isFailure || result.getOrNull()?.optBoolean("success", true) != true) {
                                                     followed = !next
+                                                    followedRoomUsers = previousFollowers
                                                 }
                                             }
                                         
