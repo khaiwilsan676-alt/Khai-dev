@@ -151,7 +151,19 @@ export default function SellerCenterUsers({ ownerSessionToken, onOpenUser }: Sel
       setLoading(true);
       setMessage('');
       try {
-        const data = await ownerSocketRequest(ownerSessionToken, 'owner_seller_center_users_request', { activeOnly: true });
+        const response = await fetch(apiUrl('/api/owner/seller-center'), {
+          method: 'GET',
+          headers: {
+            Authorization: `Bearer ${ownerSessionToken}`,
+            Accept: 'application/json',
+          },
+          cache: 'no-store',
+          signal: AbortSignal.timeout(30000),
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          throw new Error(String(data?.error || `Seller list request failed (${response.status})`));
+        }
         const rows = Array.isArray(data?.users) ? data.users : [];
         if (!mounted) return;
         setUsers(
