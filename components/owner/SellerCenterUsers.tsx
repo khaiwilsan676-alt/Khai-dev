@@ -70,7 +70,7 @@ const ownerSocketRequest = <T = any>(
 
   const emitRequest = () => {
     if (settled) return;
-    socket.emit(eventName, { ...payload, ownerSessionToken }, (response: any) => {
+    socket.emit(eventName, { ...payload, ownerToken: ownerSessionToken, ownerSessionToken }, (response: any) => {
       if (response?.ok === false || response?.success === false || response?.error) {
         finish(new Error(String(response.error || response.message || 'Owner request failed')));
         return;
@@ -130,58 +130,6 @@ export default function SellerCenterUsers({ ownerSessionToken, onOpenUser }: Sel
   const [updating, setUpdating] = useState<string | null>(null);
   const [message, setMessage] = useState('');
 
-  useEffect(() => {
-    let mounted = true;
-    const reloadSellerRows = async () => {
-      try {
-        const term = query.trim();
-        const data = await ownerSocketRequest(ownerSessionToken, 'owner_seller_center_users_request',
-          term ? { query: term, activeOnly: false } : { activeOnly: true });
-        const rows = Array.isArray(data?.users) ? data.users : data?.user ? [data.user] : [];
-        if (!mounted) return;
-        setUsers(rows.map((user: any) => ({
-          id: valueOf(user._id, user.id, user.uid, user.accountId),
-          uid: valueOf(user.uid, user.id, user.appLongId, user._id),
-          accountId: valueOf(user.accountId, user.accountNumber, user.displayAccountNumber, user.displayUserNumber, user.id, user.uid),
-          name: valueOf(user.name, user.displayName, user.userName) || 'User',
-          image: valueOf(user.image, user.dp, user.avatar, user.photoURL, user.photoUrl, user.profileImage, user.picture),
-          active: user.coinSellerTag === true || user.coinSeller === true || user.sellerTag === true,
-          coins: Math.max(0, Number(user.sellerWalletCoins ?? user.sellerWallet ?? 0)),
-        })));
-      } catch (error) {
-        console.warn('Seller Center universal refresh skipped:', error);
-      }
-    };
-    const onSellerChanged = (payload: any) => {
-      const uid = String(payload?.uid || payload?.userId || '');
-      const accountId = String(payload?.accountId || payload?.accountNumber || '');
-      setUsers((current) => {
-        const index = current.findIndex((item) =>
-          (uid && [item.uid, item.id].includes(uid)) ||
-          (accountId && item.accountId === accountId)
-        );
-        if (index < 0) return current;
-        if (payload?.active === false && !query.trim()) return current.filter((_, i) => i !== index);
-        return current.map((item, i) => i === index ? { ...item, active: payload.active === true } : item);
-      });
-    };
-    const onUniversalEvent = (envelope: any) => {
-      if (!envelope || Number(envelope.schemaVersion) !== 1) return;
-      if (envelope.action === 'owner_seller_center_changed') {
-        const payload = envelope.payload || {};
-        onSellerChanged(payload);
-      } else if (envelope.action === 'owner_users_changed' || envelope.action === 'seller_center_status_updated' ||
-          envelope.action === 'seller_wallet_balance_updated' || envelope.action === 'seller_leaderboard_updated') {
-        void reloadSellerRows();
-      }
-    };
-    socket.on('zyora_universal_event', onUniversalEvent);
-    return () => {
-      mounted = false;
-      socket.off('zyora_universal_event', onUniversalEvent);
-    };
-  }, [query, ownerSessionToken]);
-
   // Selected Seller Dashboard state
   const [selectedSeller, setSelectedSeller] = useState<SellerUser | null>(null);
   const [dashboardLoading, setDashboardLoading] = useState(false);
@@ -233,7 +181,6 @@ export default function SellerCenterUsers({ ownerSessionToken, onOpenUser }: Sel
                 user.coinSeller === true ||
                 user.sellerTag === true,
             }))
-            .filter((user: SellerUser) => user.active)
         );
       } catch (error) {
         if (mounted) {
