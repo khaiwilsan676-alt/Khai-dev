@@ -936,9 +936,10 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
 
     // Warm in-memory + disk cache so screen doesn't reload again & again
     var leaderboardCache by remember { mutableStateOf(LeaderboardSmartCache.snapshot()) }
-    // Never cover the leaderboard UI while waiting for remote tabs. Render the
-    // selected tab immediately (cached rows when available, normal placeholders
-    // on a fresh install) and let Socket.IO fill it in the background.
+    var showInitialLoading by remember { mutableStateOf(false) }
+    // Cold opens use the same white/cyan loading page as Room Support, but the
+    // overlay is bounded so a stalled socket can never leave a 5-minute loader.
+
 
     var leaderboardSocket by remember { mutableStateOf<Socket?>(null) }
     var leaderboardSocketConnected by remember { mutableStateOf(false) }
@@ -1067,6 +1068,15 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
     val cachedLeaderboard = leaderboardCache[leaderboardKey]
     val leaderboardRows = cachedLeaderboard?.rows.orEmpty()
     val leaderboardEndsAt = cachedLeaderboard?.endsAt ?: 0L
+    LaunchedEffect(tab, period, cachedLeaderboard) {
+        if (cachedLeaderboard != null) {
+            showInitialLoading = false
+        } else {
+            showInitialLoading = true
+            delay(6_500L)
+            showInitialLoading = false
+        }
+    }
     var leaderboardNow by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var ownRoom by remember { mutableStateOf<ZyoraOwnRoom?>(null) }
 
@@ -1597,12 +1607,21 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
                                 horizontalArrangement = Arrangement.Center,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
-                                    text = "⏳$leaderboardCountdown (GMT 5:30+)",
-                                    color = Color(0xFFD4AF37),
-                                    fontSize = 12.sp,
-                                    fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
-                                )
+                                if (cachedLeaderboard == null || leaderboardEndsAt <= 0L) {
+                                    Text(
+                                        text = "Loading...",
+                                        color = Color(0xFFD4AF37),
+                                        fontSize = 12.sp,
+                                        fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
+                                    )
+                                } else {
+                                    Text(
+                                        text = "⏳$leaderboardCountdown (GMT 5:30+)",
+                                        color = Color(0xFFD4AF37),
+                                        fontSize = 12.sp,
+                                        fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
+                                    )
+                                }
                             }
 
                             val remainingUsers = remember(leaderboardRows) {
@@ -1732,6 +1751,13 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
                     )
                 }
             }
+        }
+
+        if (showInitialLoading && cachedLeaderboard == null) {
+            LeaderboardSplashLoadingPage(
+                progress = 0.92f,
+                modifier = Modifier.fillMaxSize()
+            )
         }
 
         if (showRules) {
