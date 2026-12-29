@@ -1298,7 +1298,7 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
                     Text(
                         when {
                             notice.optBoolean("checkFailed", false) -> "Please try again"
-                            notice.optBoolean("blockedByOwner", false) -> "You're blocked by Room owner"
+                            notice.optBoolean("blockedByOwner", false) -> "You can't join. You're blocked by room owner"
                             else -> "You can't join until $untilTime"
                         },
                         color = Color.White,
