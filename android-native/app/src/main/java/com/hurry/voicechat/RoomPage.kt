@@ -275,7 +275,7 @@ private fun ThickBar(
 }
 
 data class RoomPageOwner(val id:String="",val uid:String="",val accountId:String="",val name:String="Room",val image:String="",val country:String="")
-data class RoomPageCurrentUser(val id:String="",val uid:String="",val accountId:String="",val name:String="User",val image:String="")
+data class RoomPageCurrentUser(val id:String="",val uid:String="",val accountId:String="",val name:String="User",val image:String="",val gender:String="",val country:String="",val countryCode:String="")
 data class NativeRoomSeat(val number:Int,val occupied:Boolean=false,val locked:Boolean=false,val muted:Boolean=false,val selfMuted:Boolean=false,val speaking:Boolean=false,val userName:String="",val userImage:String="",val accountId:String="",val gifSrc:String="",val gifTimestamp:Long=0L,val gifDurationMs:Long=5000L,val gifScale:Float=0.8f)
 data class NativeMention(val accountId: String, val name: String)
 data class NativeRoomMessage(val id:String,val text:String,val sender:String,val senderImage:String,val senderAccountId:String="",val timestamp:Long=System.currentTimeMillis(),val type:String="message",val mentions: List<NativeMention> = emptyList(),val imageUrl:String="",val giftName:String="",val giftMultiplier:Int=1,val giftWinAmount:Long=0L,val senderLevel:Int=0)
@@ -700,6 +700,37 @@ fun RoomPage(
     }
     var followed by remember{mutableStateOf(false)}
     var followedRoomUsers by remember(roomId) { mutableStateOf<List<RoomInfoFollower>>(emptyList()) }
+    // Room snapshot follower entries may contain only an ID (or stale/placeholder
+    // display fields). Resolve the signed-in follower from the canonical local
+    // profile snapshot so their own DP/name/gender/country never render blank.
+    fun roomInfoFollower(item: JSONObject): RoomInfoFollower {
+        val id = sequenceOf("userId", "accountId", "uid", "id")
+            .map { item.optString(it, "").trim() }
+            .firstOrNull { it.isNotBlank() && it != "null" }.orEmpty()
+        val ownIds = setOf(accountId, currentUser.id, currentUser.uid, currentUser.accountId)
+            .map { it.trim() }.filter { it.isNotBlank() }.toSet()
+        val isSelf = id.isNotBlank() && id in ownIds
+        val nested = cachedCurrentProfile?.optJSONObject("profile")
+            ?: cachedCurrentProfile?.optJSONObject("userData")
+            ?: cachedCurrentProfile?.optJSONObject("user")
+        fun valid(value: String): String = value.trim().takeIf {
+            it.isNotBlank() && it != "null" && !it.equals("undefined", true) && !it.equals("User", true)
+        }.orEmpty()
+        fun cached(vararg keys: String): String = keys.asSequence()
+            .map { key -> valid(cachedCurrentProfile?.optString(key, "").orEmpty())
+                .ifBlank { valid(nested?.optString(key, "").orEmpty()) } }
+            .firstOrNull { it.isNotBlank() }.orEmpty()
+        val name = valid(item.optString("followerName", item.optString("name", "")))
+            .ifBlank { if (isSelf) roomDisplayName else "" }
+        val image = valid(item.optString("followerImage", item.optString("image", item.optString("avatar", ""))))
+            .ifBlank { if (isSelf) roomDisplayImage else "" }
+        val country = valid(item.optString("followerCountry", item.optString("country", "")))
+            .ifBlank { if (isSelf) cached("country", "countryName", "nationality", "countryCode", "country_code")
+                .ifBlank { currentUser.country.ifBlank { roomAuthPrefs.getString("country", "").orEmpty() } } else "" }
+        val gender = valid(item.optString("followerGender", item.optString("gender", item.optString("sex", ""))))
+            .ifBlank { if (isSelf) cached("gender", "sex").ifBlank { currentUser.gender.ifBlank { roomAuthPrefs.getString("gender", "").orEmpty() } } else "" }
+        return RoomInfoFollower(id, name.ifBlank { "User" }, image, country, gender)
+    }
     // Followers and this user's followed state are hydrated by room_snapshot
     // and patched by room_follow_updated. No per-open HTTP list/status reads.
     val roomEffectsPrefs = remember { appContext.getSharedPreferences("hurry_room_tools", android.content.Context.MODE_PRIVATE) }
@@ -2006,14 +2037,7 @@ fun RoomPage(
                 ?: roomData?.optJSONArray("roomFollow") ?: JSONArray()
             val resolvedFollowers = (0 until followersArray.length()).mapNotNull { index ->
                 val item = followersArray.optJSONObject(index) ?: return@mapNotNull null
-                val id = item.optString("userId").trim()
-                if (id.isBlank()) return@mapNotNull null
-                RoomInfoFollower(
-                    id,
-                    item.optString("followerName").ifBlank { "User" },
-                    item.optString("followerImage"),
-                    item.optString("followerCountry")
-                )
+                roomInfoFollower(item).takeIf { it.accountId.isNotBlank() }
             }.distinctBy { it.accountId }
             mainHandler.post {
                 followedRoomUsers = resolvedFollowers
@@ -2060,14 +2084,7 @@ fun RoomPage(
                 if (followers != null) {
                     val updated = (0 until followers.length()).mapNotNull { index ->
                         val item = followers.optJSONObject(index) ?: return@mapNotNull null
-                        val id = item.optString("userId").trim()
-                        if (id.isBlank()) return@mapNotNull null
-                        RoomInfoFollower(
-                            id,
-                            item.optString("followerName").ifBlank { "User" },
-                            item.optString("followerImage"),
-                            item.optString("followerCountry")
-                        )
+                        roomInfoFollower(item).takeIf { it.accountId.isNotBlank() }
                     }.distinctBy { it.accountId }
                     mainHandler.post { followedRoomUsers = updated }
                 }
