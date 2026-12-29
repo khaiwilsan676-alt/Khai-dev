@@ -293,10 +293,13 @@ internal fun syncHomeLeaderboardAvatarCache(
 ) {
     if (category !in listOf("honour", "charm", "room")) return
     val ranked = rankedImages.filter { it.first in 1..3 }.associate { it.first to it.second.trim() }
-    val ordered = listOf(2, 1, 3).map { rank ->
+    val slotRanks = listOf(2, 1, 3)
+    val previous = NativeLeaderboardAvatarCache.avatars[category].orEmpty()
+    val ordered = slotRanks.mapIndexed { index, rank ->
         val raw = ranked[rank].orEmpty()
-        when {
-            raw.isBlank() || raw.equals("null", true) || raw.equals("undefined", true) -> ""
+        val resolved = when {
+            raw.isBlank() || raw.equals("null", true) || raw.equals("undefined", true) ||
+                raw.equals("/default-avatar.png", true) || raw.equals("default-avatar.png", true) -> ""
             raw.startsWith("data:image/", true) || raw.startsWith("content:", true) || raw.startsWith("file:", true) -> raw
             raw.startsWith("http://", true) || raw.startsWith("https://", true) -> raw.replace(
                 Regex("^https?://(?:zyora-group-voice-chat|zyora-server(?:-[a-z0-9]+)?)\\.onrender\\.com", RegexOption.IGNORE_CASE),
@@ -305,10 +308,9 @@ internal fun syncHomeLeaderboardAvatarCache(
             raw.startsWith("/") -> SocketIOConfig.BASE_URL.trimEnd('/') + raw
             else -> RAW + raw.trimStart('/')
         }
+        // A partial/placeholder response is not a profile-photo deletion.
+        resolved.ifBlank { previous.getOrNull(index).orEmpty() }
     }
-    // The full daily leaderboard is the single source of truth for these
-    // three Home avatars. Replace all three slots exactly as ranked there:
-    // missing/empty DPs become the normal default avatar, never stale URLs.
     if (NativeLeaderboardAvatarCache.avatars[category] != ordered) {
         NativeLeaderboardAvatarCache.avatars[category] = ordered
         NativeLeaderboardAvatarCache.save(context, category, ordered)
@@ -640,9 +642,12 @@ fun HomeScreen(
                     val ranked = (0 until minOf(3, rows.length())).map { index ->
                         val row = rows.optJSONObject(index) ?: JSONObject()
                         val nestedProfile = row.optJSONObject("profile") ?: row.optJSONObject("userData") ?: row.optJSONObject("user")
-                        val raw = sequenceOf("image", "dp", "photoURL", "photoUrl", "avatar", "avatarUrl", "profileImage", "profileImageUrl", "profilePic", "profilePicture", "picture", "userImage", "senderImage",
+                        val raw = sequenceOf("image", "dp", "photoURL", "photoUrl", "avatar", "avatarUrl", "profileImage", "profileImageUrl", "profilePic", "profilePicture", "picture", "userImage", "senderImage", "imageUrl", "photo", "photo_url", "roomImage", "cover",
                             nestedProfile?.optString("image", "").orEmpty(), nestedProfile?.optString("dp", "").orEmpty(),
-                            nestedProfile?.optString("photoURL", "").orEmpty(), nestedProfile?.optString("avatar", "").orEmpty())
+                            nestedProfile?.optString("photoURL", "").orEmpty(), nestedProfile?.optString("photoUrl", "").orEmpty(),
+                            nestedProfile?.optString("avatar", "").orEmpty(), nestedProfile?.optString("avatarUrl", "").orEmpty(),
+                            nestedProfile?.optString("profileImage", "").orEmpty(), nestedProfile?.optString("profileImageUrl", "").orEmpty(),
+                            nestedProfile?.optString("picture", "").orEmpty(), nestedProfile?.optString("imageUrl", "").orEmpty())
                             .map { it.trim() }
                             .firstOrNull { it.isNotBlank() && it != "null" && it != "undefined" &&
                                 !it.equals("/default-avatar.png", true) && !it.equals("default-avatar.png", true) }.orEmpty()
