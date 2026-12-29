@@ -728,7 +728,7 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
                         image = roomSession!!.image,
                         country = roomSession!!.country
                     ),
-                    currentUser = RoomPageCurrentUser(id = userId, uid = userId, accountId = authPrefs.getString("accountId", userId).orEmpty(), name = authPrefs.getString("name", "User").orEmpty(), image = authPrefs.getString("image", "").orEmpty()),
+                    currentUser = RoomPageCurrentUser(id = userId, uid = userId, accountId = authPrefs.getString("accountId", userId).orEmpty(), name = authPrefs.getString("name", "User").orEmpty(), image = authPrefs.getString("image", "").orEmpty(), gender = authPrefs.getString("gender", "").orEmpty(), country = authPrefs.getString("country", "").orEmpty(), countryCode = authPrefs.getString("countryCode", authPrefs.getString("country_code", "")).orEmpty()),
                     onOpenPublicProfile = { profile -> openedPublicProfile = profile },
                     onOpenEventCarnival = { openedEventCarnival = true },
                     onOpenOneDollarRecharge = { openedOneDollarRecharge = true },
