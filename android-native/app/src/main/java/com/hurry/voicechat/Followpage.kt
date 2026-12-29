@@ -240,7 +240,15 @@ fun OtherSocialPages(type: String, onBack: () -> Unit, onOpenProfile: (RoomUser)
                 }
                 loading = rows.isEmpty()
                 try {
-                    rows = SocialFollowApi.list(context, myId, type.lowercase(), forceRefresh = false)
+                    rows = SocialFollowApi.list(
+                        context, myId, type.lowercase(), forceRefresh = false,
+                        onRows = { pageRows ->
+                            if (pageRows.isNotEmpty()) {
+                                rows = pageRows
+                                loading = false
+                            }
+                        }
+                    )
                     listError = withContext(Dispatchers.IO) { SocialFollowApi.listFailed(context, myId, type.lowercase()) }
                 } finally {
                     loading = false
@@ -288,19 +296,9 @@ fun OtherSocialPages(type: String, onBack: () -> Unit, onOpenProfile: (RoomUser)
                 }
             }
             when {
-                loading -> androidx.compose.ui.window.Dialog(
-                    onDismissRequest = {},
-                    properties = androidx.compose.ui.window.DialogProperties(
-                        usePlatformDefaultWidth = false,
-                        decorFitsSystemWindows = false
-                    )
-                ) {
-                    BlueDotsLoadingOverlay(
-                        modifier = Modifier.fillMaxSize(),
-                        scrim = false,
-                        compact = true
-                    )
-                }
+                // No blocking three-dot loading card. First fetched rows appear
+                // immediately; while the first page is in flight keep the list area quiet.
+                loading -> Spacer(Modifier.fillMaxSize())
                 listError && rows.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(
                         "Unable to load. Tap to retry",
