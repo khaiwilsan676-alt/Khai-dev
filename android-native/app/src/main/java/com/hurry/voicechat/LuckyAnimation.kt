@@ -73,7 +73,6 @@ private const val LUCKY_SEAT_FLIGHT_ARC_DP = 42f
 private const val LUCKY_SEAT_FLIGHT_IMAGE_SIZE_DP = 50
 private const val LUCKY_COMBO_PULSE_DURATION_MS = 900
 private const val LUCKY_MAX_RECIPIENT_FLIGHTS = 15
-private const val LUCKY_MAX_ACTIVE_FLIGHTS = 120
 
 private fun luckyNoticeGiftKey(notice: LuckyNotice): String =
     "${notice.senderId}|${notice.giftImage.trim()}|${notice.recipientMode.name}"
@@ -214,13 +213,6 @@ class LuckyAnimationController internal constructor(val roomId: String) {
         if (launchedFlightIds.size > 200) launchedFlightIds.remove(launchedFlightIds.first())
 
         val center = Offset(rootSize.width / 2f, rootSize.height / 2f)
-
-        // Keep each send's image flight independent. Previously a small global cap
-        // removed the oldest in-progress gift flights when another gift was sent
-        // quickly (for example Apple followed by Chai), making the visible sequence
-        // appear to reuse/overwrite the previous gift. Keep a generous safety bound,
-        // and never evict an active flight to make room for a newer send.
-        if (flights.size + targets.size > LUCKY_MAX_ACTIVE_FLIGHTS) return
 
         targets.forEachIndexed { index, (recipientId, target) ->
             flights.add(
