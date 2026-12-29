@@ -1788,6 +1788,8 @@ fun StorePage(onBack: () -> Unit = {}, initialView: String = "store", userId: St
             val items = event.optJSONArray("items") ?: return@Listener
             val snapshot = JSONArray(items.toString())
             storeScope.launch(Dispatchers.Main.immediate) {
+                // Do not let a delayed broadcast replace an in-flight optimistic mutation.
+                if (purchaseBusy) return@launch
                 serverInventory = snapshot
                 val previousInventory = readNativeStoreInventoryCache(appContext, storeInventoryUserId)
                 val hadAvatarFrames = (0 until previousInventory.length()).any { index ->
@@ -2300,7 +2302,29 @@ fun StorePage(onBack: () -> Unit = {}, initialView: String = "store", userId: St
                                                                 .firstOrNull { it.optString("itemId") == id }?.optString("tab")
                                                                 ?: nativeStoreItems.firstOrNull { it.id == id }?.tab) == item.tab
                                                         }
-                                                        // Serialize this card action and wait for the server-confirmed state.
+                                                        // Apply the selected state immediately; retain a rollback snapshot for failures.
+                                                        val previousInventory = JSONArray(serverInventory.toString())
+                                                        val previousEquipped = equippedIds.toList()
+                                                        val optimisticInventory = JSONArray()
+                                                        for (index in 0 until serverInventory.length()) {
+                                                            val existing = serverInventory.optJSONObject(index) ?: continue
+                                                            val copy = JSONObject(existing.toString())
+                                                            if (copy.optString("tab") == item.tab && nextEquipped) copy.put("equipped", false)
+                                                            if (copy.optString("itemId") == item.id) copy.put("equipped", nextEquipped)
+                                                            optimisticInventory.put(copy)
+                                                        }
+                                                        if (nextEquipped) {
+                                                            equippedIds.removeAll { id ->
+                                                                ((0 until serverInventory.length()).mapNotNull { serverInventory.optJSONObject(it) }
+                                                                    .firstOrNull { it.optString("itemId") == id }?.optString("tab")
+                                                                    ?: nativeStoreItems.firstOrNull { it.id == id }?.tab) == item.tab
+                                                            }
+                                                            equippedIds.add(item.id)
+                                                        } else equippedIds.remove(item.id)
+                                                        serverInventory = optimisticInventory
+                                                        writeNativeStoreInventoryCache(appContext, storeInventoryUserId, optimisticInventory)
+                                                        if (item.tab == "Avatar Frame") nativeAvatarFrameRefreshVersions[storeInventoryUserId] = (nativeAvatarFrameRefreshVersions[storeInventoryUserId] ?: 0L) + 1L
+                                                        if (item.tab == "Voice") nativeVoiceWaveRefreshVersions[storeInventoryUserId] = (nativeVoiceWaveRefreshVersions[storeInventoryUserId] ?: 0L) + 1L
                                                         purchaseBusy = true
                                                         purchaseItemId = item.id
                                                         storeScope.launch {
@@ -2334,6 +2358,12 @@ fun StorePage(onBack: () -> Unit = {}, initialView: String = "store", userId: St
                                                                 if (item.tab == "Avatar Frame") nativeAvatarFrameRefreshVersions[storeInventoryUserId] = (nativeAvatarFrameRefreshVersions[storeInventoryUserId] ?: 0L) + 1L
                                                                 if (item.tab == "Voice") nativeVoiceWaveRefreshVersions[storeInventoryUserId] = (nativeVoiceWaveRefreshVersions[storeInventoryUserId] ?: 0L) + 1L
                                                             }.onFailure {
+                                                                serverInventory = previousInventory
+                                                                equippedIds.clear()
+                                                                equippedIds.addAll(previousEquipped)
+                                                                writeNativeStoreInventoryCache(appContext, storeInventoryUserId, previousInventory)
+                                                                if (item.tab == "Avatar Frame") nativeAvatarFrameRefreshVersions[storeInventoryUserId] = (nativeAvatarFrameRefreshVersions[storeInventoryUserId] ?: 0L) + 1L
+                                                                if (item.tab == "Voice") nativeVoiceWaveRefreshVersions[storeInventoryUserId] = (nativeVoiceWaveRefreshVersions[storeInventoryUserId] ?: 0L) + 1L
                                                                 purchaseMessage = it.message ?: if (nextEquipped) "Could not use item" else "Could not remove item"
                                                             }
                                                             purchaseBusy = false
@@ -2344,6 +2374,21 @@ fun StorePage(onBack: () -> Unit = {}, initialView: String = "store", userId: St
                                                     // Buy exactly this card immediately; no purchase sheet.
                                                     // Only show Owned after the backend confirms the purchase.
                                                     val wasAlreadyOwned = ownedIds.contains(item.id)
+                                                    val previousInventory = JSONArray(serverInventory.toString())
+                                                    val optimisticItem = JSONObject()
+                                                        .put("userId", storeInventoryUserId).put("itemId", item.id)
+                                                        .put("name", item.name).put("tab", item.tab)
+                                                        .put("image", item.image).put("video", item.video ?: "")
+                                                        .put("duration", item.duration).put("price", item.price)
+                                                        .put("purchasedAt", System.currentTimeMillis())
+                                                        .put("expiresAt", System.currentTimeMillis() + (item.duration.filter { it.isDigit() }.toLongOrNull() ?: 1L) * 86400000L)
+                                                        .put("equipped", false).put("status", "active")
+                                                    if (!wasAlreadyOwned) {
+                                                        ownedIds.add(item.id)
+                                                        val optimisticInventory = JSONArray(serverInventory.toString()).put(optimisticItem)
+                                                        serverInventory = optimisticInventory
+                                                        writeNativeStoreInventoryCache(appContext, storeInventoryUserId, optimisticInventory)
+                                                    }
                                                     purchaseBusy = true
                                                     purchaseItemId = item.id
                                                     storeScope.launch {
@@ -2392,7 +2437,11 @@ fun StorePage(onBack: () -> Unit = {}, initialView: String = "store", userId: St
                                                             purchaseMessage = if (json.optBoolean("_alreadyOwned")) "Already owned — added to Bag" else "Purchase successful"
                                                             if (item.tab == "Avatar Frame") nativeAvatarFrameRefreshVersions[storeUserId] = (nativeAvatarFrameRefreshVersions[storeUserId] ?: 0L) + 1L
                                                         }.onFailure {
-                                                            if (!wasAlreadyOwned) ownedIds.remove(item.id)
+                                                            if (!wasAlreadyOwned) {
+                                                                ownedIds.remove(item.id)
+                                                                serverInventory = previousInventory
+                                                                writeNativeStoreInventoryCache(appContext, storeInventoryUserId, previousInventory)
+                                                            }
                                                             purchaseMessage = if (it.message?.contains("insufficient", ignoreCase = true) == true) "Insufficient balance" else it.message ?: "Purchase failed"
                                                         }
                                                         purchaseBusy = false
@@ -2402,19 +2451,14 @@ fun StorePage(onBack: () -> Unit = {}, initialView: String = "store", userId: St
                                             },
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        if (purchaseBusy && purchaseItemId == item.id) {
-                                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-                                                CircularProgressIndicator(modifier = Modifier.size(12.dp), strokeWidth = 1.5.dp, color = Color.White)
-                                            }
-                                        } else {
-                                            Text(
-                                                if (owned) {
-                                                    if (isBag) if (equipped) "Remove" else "Use"
-                                                    else "Owned"
-                                                } else "Buy",
-                                                color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold
-                                            )
-                                        }
+                                        // Keep the action label stable; inventory and wallet update optimistically.
+                                        Text(
+                                            if (owned) {
+                                                if (isBag) if (equipped) "Remove" else "Use"
+                                                else "Owned"
+                                            } else "Buy",
+                                            color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold
+                                        )
                                     }
                                 }
                             }
