@@ -39,6 +39,54 @@ type SellerDashboardData = {
 
 const COIN_ICON_URL = "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/file_00000000b2d481fd8cd233482dbeb9ef.png";
 
+// Authenticated Socket.IO request helper for Seller Center.
+// The socket is shared with the Owner Panel; connect only when a request needs it,
+// wait for the connection, and require the server acknowledgement instead of
+// silently leaving the UI in a permanent loading state.
+const ownerSocketRequest = <T = any>(
+  ownerSessionToken: string,
+  eventName: string,
+  payload: Record<string, unknown> = {},
+): Promise<T> => new Promise((resolve, reject) => {
+  if (!ownerSessionToken) {
+    reject(new Error('Owner session expired. Please sign in again.'));
+    return;
+  }
+
+  let settled = false;
+  let timeoutId: ReturnType<typeof setTimeout> | undefined;
+  const finish = (error?: Error, data?: T) => {
+    if (settled) return;
+    settled = true;
+    if (timeoutId) clearTimeout(timeoutId);
+    socket.off('connect_error', onConnectError);
+    if (error) reject(error);
+    else resolve(data as T);
+  };
+  const onConnectError = (error: Error) => finish(new Error(error?.message || 'Owner connection failed'));
+
+  timeoutId = setTimeout(() => finish(new Error('Owner request timed out. Please retry.')), 15000);
+  socket.once('connect_error', onConnectError);
+
+  const emitRequest = () => {
+    if (settled) return;
+    socket.emit(eventName, { ...payload, ownerSessionToken }, (response: any) => {
+      if (response?.ok === false || response?.success === false || response?.error) {
+        finish(new Error(String(response.error || response.message || 'Owner request failed')));
+        return;
+      }
+      finish(undefined, (response?.data ?? response) as T);
+    });
+  };
+
+  if (socket.connected) emitRequest();
+  else {
+    socket.once('connect', emitRequest);
+    socket.connect();
+  }
+});
+
+
 function formatCoins(value: number): string {
   const amount = Math.max(0, Number(value) || 0);
   if (amount >= 1_000_000_000) return `${(amount / 1_000_000_000).toFixed(1).replace(/\.0$/, "")}B`;
