@@ -480,20 +480,24 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
         val joiningAccountId = authPrefs.getString("accountId", userId).orEmpty().ifBlank { userId }
         if (roomIdToCheck.isBlank() || joiningAccountId.isBlank() || roomAccessCheckInProgress) return
 
-        // Fast path for rooms already listed as unlocked: mount the room immediately.
-        // The room_join handler on Zyora-Server still performs authoritative kick,
-        // owner-block, identity and lock checks before admitting the socket.
-        // Locked rooms retain the authenticated password/access preflight below.
-        if (!room.locked) {
-            RecentRoomHistory.record(context, joiningAccountId, room)
-            if (roomSession?.id != room.id) roomSession = room
-            openedRoom = room
+        // A locally known active kick is rejected synchronously, before RoomPage mounts.
+        // This keeps repeat attempts instant and prevents even a one-frame room flash.
+        val localKickKey = "room_kick_until_${roomIdToCheck}_${joiningAccountId}"
+        val localKickExpiry = authPrefs.getLong(localKickKey, 0L)
+        if (localKickExpiry > System.currentTimeMillis()) {
+            tab = HurryTab.HOME
+            homeMine = false
+            openedRoom = null
+            roomSession = null
+            roomBlockedPopup = JSONObject().put("kicked", true).put("expiresAt", localKickExpiry)
             return
+        } else if (localKickExpiry != 0L) {
+            authPrefs.edit().remove(localKickKey).apply()
         }
 
-        // Verify access before mounting password-protected rooms.
-        // The server repeats all admission checks during room_join.
-        // even a brief room flash for users who are not allowed to enter.
+        // Authenticate every entry through the existing Socket.IO preflight.
+        // Kick and owner-block checks complete before RoomPage is mounted.
+        // No HTTP request or change to the successful room UI is introduced.
         roomAccessCheckInProgress = true
         roomEntryLoading = true
         roomEntryLoadingRoomId = room.id.takeIf { fromHomeCard }
@@ -520,9 +524,11 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
                 return@launch
             }
             if (access.optBoolean("kicked", false)) {
-                // The acknowledgement card is only for the live kick event.
-                // A later attempt to re-enter an active kick restriction gets
-                // the compact black restriction popup, never a second Got it card.
+                // Persist the expiry locally so repeat taps are rejected instantly.
+                val expiresAt = access.optLong("expiresAt", 0L)
+                if (expiresAt > System.currentTimeMillis()) {
+                    authPrefs.edit().putLong("room_kick_until_${roomIdToCheck}_${joiningAccountId}", expiresAt).apply()
+                }
                 tab = HurryTab.HOME
                 homeMine = false
                 openedRoom = null
@@ -752,6 +758,12 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
                             homeMine = false
                             openedRoom = null
                             roomSession = null
+                            val kickedRoomId = notice.optString("roomId")
+                            val kickedExpiry = notice.optLong("expiresAt", 0L)
+                            val kickedAccountId = authPrefs.getString("accountId", userId).orEmpty().ifBlank { userId }
+                            if (kickedRoomId.isNotBlank() && kickedAccountId.isNotBlank() && kickedExpiry > System.currentTimeMillis()) {
+                                authPrefs.edit().putLong("room_kick_until_${kickedRoomId}_${kickedAccountId}", kickedExpiry).apply()
+                            }
                             roomKickNotice = JSONObject(notice.toString())
                         }
                     },
@@ -1295,7 +1307,7 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                         modifier = Modifier
                             .clip(RoundedCornerShape(5.dp))
-                            .background(Color.Black.copy(alpha = 0.30f))
+                            .background(Color.Black.copy(alpha = 0.70f))
                             .padding(horizontal = 12.dp, vertical = 7.dp)
                     )
                 }
