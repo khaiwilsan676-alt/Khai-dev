@@ -2053,7 +2053,7 @@ fun RoomPage(
                     } else if (rawImage.isNotBlank()) {
                         roomImage = if (rawImage.startsWith("/")) "https://zyora-group-voice-chat.onrender.com$rawImage" else rawImage
                     }
-                    announcement = roomData.optString("message", "")
+                    announcement = roomData.optString("announcement", roomData.optString("message", ""))
                     showRoomSettingsAnnouncementInChat = announcement.isNotBlank()
                     val mode = roomData.optInt("micMode", roomMicMode)
                     if (mode in listOf(5, 10, 15)) roomMicMode = mode
@@ -2220,32 +2220,33 @@ fun RoomPage(
                     .getString("uid", "").orEmpty()
             ).filter { it.isNotBlank() && it != "guest" }.distinct()
             if (vehicleLookupIds.isEmpty()) return
-            roomIoScope.launch {
-                val equipped = vehicleLookupIds.firstNotNullOfOrNull { lookupId ->
-                    runCatching {
-                        val items = loadNativeStoreInventorySnapshot(appContext, lookupId) ?: JSONArray()
-                        (0 until items.length()).mapNotNull { items.optJSONObject(it) }
-                            .firstOrNull { item ->
-                                item.optString("tab") == "Vehicle" &&
-                                    item.optBoolean("equipped") &&
-                                    (item.optLong("expiresAt") <= 0L || item.optLong("expiresAt") > System.currentTimeMillis()) &&
-                                    item.optString("video").isNotBlank()
-                            }
-                    }.getOrNull()
-                }
-                if (equipped != null && latestEntryEffectEnabled) {
-                    val video = equipped.optString("video").trim()
-                    val videoUrl = if (video.startsWith("http://", true) || video.startsWith("https://", true)) video
-                        else "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/" + video
-                    val itemId = equipped.optString("itemId").trim()
-                    mainHandler.post {
-                        // The server excludes the joining socket from room_vehicle_entry.
-                        if (roomVehiclePreview.isBlank()) {
-                            roomVehiclePreview = videoUrl
-                            roomVehiclePreviewItemId = itemId
-                        } else if (pendingRoomVehicleEntries.size < 20) {
-                            pendingRoomVehicleEntries.add(videoUrl to itemId)
+            // Inventory is already kept fresh by store_inventory_updated socket events.
+            // Read that confirmed local snapshot immediately; do not schedule another coroutine
+            // for a disk-only lookup on the room-entry critical path.
+            val equipped = vehicleLookupIds.firstNotNullOfOrNull { lookupId ->
+                runCatching {
+                    val items = readNativeStoreInventoryCache(appContext, lookupId)
+                    (0 until items.length()).mapNotNull { items.optJSONObject(it) }
+                        .firstOrNull { item ->
+                            item.optString("tab") == "Vehicle" &&
+                                item.optBoolean("equipped") &&
+                                (item.optLong("expiresAt") <= 0L || item.optLong("expiresAt") > System.currentTimeMillis()) &&
+                                item.optString("video").isNotBlank()
                         }
+                }.getOrNull()
+            }
+            if (equipped != null && latestEntryEffectEnabled) {
+                val video = equipped.optString("video").trim()
+                val videoUrl = if (video.startsWith("http://", true) || video.startsWith("https://", true)) video
+                    else "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/" + video
+                val itemId = equipped.optString("itemId").trim()
+                mainHandler.post {
+                    // The server excludes the joining socket from room_vehicle_entry.
+                    if (roomVehiclePreview.isBlank()) {
+                        roomVehiclePreview = videoUrl
+                        roomVehiclePreviewItemId = itemId
+                    } else if (pendingRoomVehicleEntries.size < 20) {
+                        pendingRoomVehicleEntries.add(videoUrl to itemId)
                     }
                 }
             }
