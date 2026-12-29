@@ -60,7 +60,9 @@ private object RoomCupPublicIdentityCache {
     }
 
     fun put(context: android.content.Context, id: String, identity: RoomCupPublicIdentity) {
-        if (id.isBlank() || (identity.gender.isBlank() && identity.country.isBlank())) return
+        if (id.isBlank()) return
+        // Cache even a partial/empty resolution. Otherwise users whose profile omits
+        // country or gender trigger another profile snapshot on every roster update.
         context.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE).edit()
             .putString(id, JSONObject()
                 .put("gender", identity.gender)
@@ -422,8 +424,9 @@ fun RoomCupSheet(roomId:String,userId:String,userName:String,userImage:String,on
                 LaunchedEffect(roomId, selectedOnline, visibleUsers.map { it.accountId }) {
                     if (selectedOnline) {
                         val unresolved = visibleUsers.filter { user ->
-                            val cached = RoomCupPublicIdentityCache.get(context, user.accountId)
-                            cached == null || cached.gender.isBlank() || cached.country.isBlank()
+                            // A partial result is still a valid cached resolution; do not
+                            // refetch it on every 2.5-second room roster update.
+                            RoomCupPublicIdentityCache.get(context, user.accountId) == null
                         }
                         val resolved = kotlinx.coroutines.coroutineScope {
                             val limiter = kotlinx.coroutines.sync.Semaphore(4)
