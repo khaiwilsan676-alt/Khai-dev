@@ -181,7 +181,7 @@ object SocialFollowApi {
         val cached=runCatching{NativeIndexDatabase(context).loadProfile(key)?.optJSONArray("rows")}.getOrNull()
         return parseRows(cached)
     }
-    suspend fun list(context:Context,userId:String,type:String,forceRefresh:Boolean=false):List<SocialFollowUser> = withContext(Dispatchers.IO){
+    suspend fun list(context:Context,userId:String,type:String,forceRefresh:Boolean=false,onRows:((List<SocialFollowUser>)->Unit)?=null):List<SocialFollowUser> = withContext(Dispatchers.IO){
         if(userId.isBlank())return@withContext emptyList()
         val key="social_list:$userId:$type"
         val cachedRows=cachedList(context,userId,type)
@@ -195,28 +195,37 @@ object SocialFollowApi {
             // Fetch bounded pages from MongoDB-backed endpoints, then de-duplicate
             // by canonical account ID before publishing one stable local snapshot.
             val collected = linkedMapOf<String, JSONObject>()
+            val prefs = context.getSharedPreferences("hurry_auth", Context.MODE_PRIVATE)
+            val identities = listOf(
+                userId, prefs.getString("accountId", "").orEmpty(),
+                prefs.getString("uid", "").orEmpty(), prefs.getString("id", "").orEmpty()
+            ).map { it.trim() }.filter { it.isNotBlank() }.distinct()
+            var resolvedIdentity = userId
             var offset = 0
             var hasMore = true
             var pageCount = 0
             while (hasMore && pageCount < 100) {
-                val root = if (type.equals("fans", ignoreCase = true)) {
-                    SocketIOConfig.requestSocialFollowCommand("follow_list_request", JSONObject().put("targetUid", userId).put("limit", 100).put("offset", offset))
+                var root = if (type.equals("fans", ignoreCase = true)) {
+                    SocketIOConfig.requestSocialFollowCommand("follow_list_request", JSONObject().put("targetUid", resolvedIdentity).put("limit", 100).put("offset", offset))
                 } else {
-                    var response = SocketIOConfig.requestAuthenticatedCommand("follow_list_request", JSONObject().put("targetUid", userId).put("type", type).put("limit", 100).put("offset", offset))
-                    // Some older installs stored the Firebase UID as the follow-edge
-                    // identity while the signed-in profile now prefers accountId.
-                    // Retry the same Mongo-backed list with the UID only when the
-                    // canonical account-number lookup has no rows.
-                    if (type.equals("following", true) &&
-                        (response.optJSONArray("rows")?.length() ?: 0) == 0) {
-                        val prefs = context.getSharedPreferences("hurry_auth", Context.MODE_PRIVATE)
-                        val uid = prefs.getString("uid", "").orEmpty().trim()
-                        if (uid.isNotBlank() && uid != userId) {
-                            val uidResponse = SocketIOConfig.requestAuthenticatedCommand("follow_list_request", JSONObject().put("targetUid", uid).put("type", type).put("limit", 100).put("offset", offset))
-                            if ((uidResponse.optJSONArray("rows")?.length() ?: 0) > 0) response = uidResponse
+                    SocketIOConfig.requestAuthenticatedCommand("follow_list_request", JSONObject().put("targetUid", resolvedIdentity).put("type", type).put("limit", 100).put("offset", offset))
+                }
+                // Legacy edges may be keyed by Firebase UID, account number, or
+                // app ID. Resolve the first identity that returns rows, then page
+                // consistently with that identity instead of silently showing empty.
+                if (type.equals("following", true) && offset == 0 &&
+                    (root.optJSONArray("rows")?.length() ?: 0) == 0) {
+                    for (candidate in identities.filter { it != resolvedIdentity }) {
+                        val alternate = SocketIOConfig.requestAuthenticatedCommand(
+                            "follow_list_request",
+                            JSONObject().put("targetUid", candidate).put("type", type).put("limit", 100).put("offset", 0)
+                        )
+                        if ((alternate.optJSONArray("rows")?.length() ?: 0) > 0) {
+                            resolvedIdentity = candidate
+                            root = alternate
+                            break
                         }
                     }
-                    response
                 }
                 val sourceRows = if (type.equals("fans", ignoreCase = true)) {
                     root.optJSONArray("followerList") ?: root.optJSONArray("rows") ?: org.json.JSONArray()
@@ -237,6 +246,9 @@ object SocialFollowApi {
                         .put("country", row.optString("country"))
                         .put("countryFlag", row.optString("countryFlag")))
                 }
+                val partial = org.json.JSONArray()
+                collected.values.forEach { partial.put(it) }
+                onRows?.invoke(parseRows(partial))
                 val next = root.optInt("nextOffset", offset + sourceRows.length())
                 hasMore = root.optBoolean("hasMore", false) && next > offset
                 offset = next
