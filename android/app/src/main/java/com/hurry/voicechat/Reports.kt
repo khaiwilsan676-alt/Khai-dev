@@ -69,9 +69,9 @@ fun Reports(onBack: () -> Unit = {}) {
         "Harassment",
         "Violence",
         "Fraud",
-        "Voice violation",
-        "Low-quality",
-        "Political violation",
+        "Abusing",
+        "Gambling",
+        "Fake Official",
         "Hate speech",
         "Other"
     )
@@ -368,13 +368,7 @@ private fun ReportDetails(report: ReportNative, onClose: () -> Unit) {
         }
         LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
             item {
-                Text("Types", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 8.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("Violence", "Abusing", "Illegal", "Other's").forEach {
-                        Text(it, Modifier.background(FieldBgColor).padding(14.dp))
-                    }
-                }
-                Spacer(Modifier.height(20.dp))
+                Spacer(Modifier.height(12.dp))
                 Text("Description", style = MaterialTheme.typography.titleMedium)
                 Text(report.description.ifBlank { "No description provided" }, Modifier.fillMaxWidth().padding(vertical = 12.dp))
                 Text("Uploaded Image", style = MaterialTheme.typography.titleMedium)
