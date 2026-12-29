@@ -148,11 +148,11 @@ object SocialFollowApi {
                     .put("id", row.optString("id").ifBlank { row.optString("userId") })
                     .put("uid", row.optString("uid").ifBlank { row.optString("userId") })
                     .put("accountId", row.optString("accountId").ifBlank { row.optString("userId") })
-                    .put("name", row.optString("name", "User"))
-                    .put("image", row.optString("image"))
-                    .put("gender", row.optString("gender"))
-                    .put("country", row.optString("country"))
-                    .put("countryFlag", row.optString("countryFlag"))
+                    .put("name", row.optString("name").trim().ifBlank { "User" })
+                    .put("image", row.optString("image").trim())
+                    .put("gender", row.optString("gender").trim())
+                    .put("country", row.optString("country").trim())
+                    .put("countryFlag", row.optString("countryFlag").trim())
                 val updated = org.json.JSONArray().put(normalized)
                 for (i in 0 until kept.length()) updated.put(kept.getJSONObject(i))
                 db.saveProfile(key, JSONObject().put("rows", updated).put("updatedAt", System.currentTimeMillis()).put("loadError", false))
@@ -187,10 +187,11 @@ object SocialFollowApi {
         val cachedRows=cachedList(context,userId,type)
         val cachedRecord = runCatching { NativeIndexDatabase(context).loadProfile(key) }.getOrNull()
         val cachedAt = cachedRecord?.optLong("updatedAt", 0L) ?: 0L
-        // Keep recently synchronized lists warm across navigation. The backend
-        // remains authoritative; an expired or missing snapshot is refreshed below.
-        if (!forceRefresh && cachedRecord != null && !cachedRecord.optBoolean("loadError", false) && cachedAt > 0L &&
-            System.currentTimeMillis() - cachedAt < 60_000L) return@withContext cachedRows
+        // Always reconcile the list with the canonical server snapshot when a
+        // page is opened. A locally fresh timestamp is not proof that a follow
+        // mutation from another screen/device has reached this cache. Cached rows
+        // are still rendered immediately by FollowPage while this read completes.
+        // This prevents an old Following list from surviving navigation/reopen.
         runCatching {
             // Fetch bounded pages from MongoDB-backed endpoints, then de-duplicate
             // by canonical account ID before publishing one stable local snapshot.
