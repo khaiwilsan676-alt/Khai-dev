@@ -2137,6 +2137,11 @@ fun RoomPage(
                         appContext.getSharedPreferences("room_settings", android.content.Context.MODE_PRIVATE)
                             .edit().putString("customTheme_$roomId", updatedCustomTheme).apply()
                     }
+                    if (payload.has("isLocked")) {
+                        locked = payload.optBoolean("isLocked", locked)
+                        appContext.getSharedPreferences("room_settings", android.content.Context.MODE_PRIVATE)
+                            .edit().putBoolean("room_locked_$roomId", locked).apply()
+                    }
                     if (hasAnnouncement) {
                         announcement = updatedAnnouncement
                         showRoomSettingsAnnouncementInChat = if (payload.has("announcementChatVisible")) payload.optBoolean("announcementChatVisible") else updatedAnnouncement.isNotBlank()
@@ -3752,6 +3757,7 @@ if (musicControllerVisible && miniMusicTrack != null && !musicControllerMinimize
                 .put("actorName", latestRoomDisplayName.ifBlank { "Room Owner" })
                 .put("actorImage", latestRoomDisplayImage)
                 .put("isLocked", saved.isLocked)
+                .put("roomPassword", saved.roomPassword)
                 .put("updatedAt", System.currentTimeMillis()))
         })
         }
