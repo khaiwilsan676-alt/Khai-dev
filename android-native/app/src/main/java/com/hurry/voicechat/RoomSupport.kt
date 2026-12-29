@@ -195,6 +195,22 @@ private fun roomSupportAvatarUrl(raw: String): String {
     }
 }
 
+private fun roomSupportMergeJson(base: JSONObject, incoming: JSONObject): JSONObject {
+ val merged = JSONObject(base.toString())
+ val keys = incoming.keys()
+ while (keys.hasNext()) {
+  val key = keys.next()
+  val value = incoming.opt(key)
+  if (value is JSONObject) {
+   val previous = merged.optJSONObject(key) ?: JSONObject()
+   merged.put(key, roomSupportMergeJson(previous, value))
+  } else {
+   merged.put(key, value)
+  }
+ }
+ return merged
+}
+
 private fun parseRoomSupport(j:JSONObject):RoomSupportSnapshot{
  val c=j.optJSONObject("current")?:JSONObject()
  val p=j.optJSONObject("last")?:JSONObject()
@@ -273,7 +289,8 @@ fun RoomSupportContent(bgColor:Color,onShowPopup:(String)->Unit,onBack:()->Unit,
   } ?: RoomSupportSnapshot())
  }
  var token by remember{mutableStateOf("")}
- var loading by remember{mutableStateOf(data.roomId.isBlank())}
+ // Render immediately from cache/defaults; a remote snapshot must never block first paint.
+ var loading by remember{mutableStateOf(false)}
  var hasLoaded by remember{mutableStateOf(data.roomId.isNotBlank())}
  val currentData by rememberUpdatedState(data)
 
@@ -328,13 +345,21 @@ fun RoomSupportContent(bgColor:Color,onShowPopup:(String)->Unit,onBack:()->Unit,
   val updateListener = Emitter.Listener { args ->
    val event = args.firstOrNull() as? JSONObject ?: return@Listener
    val incoming = event.optJSONObject("snapshot") ?: event.optJSONObject("data") ?: event
-   val merged = if (incoming.has("current") || incoming.has("room") || incoming.has("partners")) incoming else JSONObject()
-     .put("room", JSONObject().put("id", currentData.roomId).put("name", currentData.roomName))
-     .put("current", JSONObject().put("visitors", currentData.visitors).put("roomCoins", currentData.roomCoins))
-     .put("last", JSONObject().put("visitors", currentData.lastVisitors).put("roomCoins", currentData.lastRoomCoins))
-     .put("level", currentData.level).put("reward", currentData.reward)
-     .put("lastLevel", currentData.lastLevel).put("lastReward", currentData.lastReward)
-     .put("partners", event.optJSONArray("partners") ?: JSONArray())
+   // Socket deltas may contain only partners or one nested field. Merge field-by-field
+   // so omitted values never become zero/default and erase the last valid snapshot.
+   val base = JSONObject()
+    .put("room", JSONObject().put("id", currentData.roomId).put("name", currentData.roomName))
+    .put("current", JSONObject().put("visitors", currentData.visitors).put("roomCoins", currentData.roomCoins))
+    .put("last", JSONObject().put("visitors", currentData.lastVisitors).put("roomCoins", currentData.lastRoomCoins))
+    .put("level", currentData.level).put("reward", currentData.reward)
+    .put("lastLevel", currentData.lastLevel).put("lastReward", currentData.lastReward)
+    .put("partners", JSONArray().also { rows ->
+     currentData.partners.forEach { partner ->
+      rows.put(JSONObject().put("accountId", partner.id).put("name", partner.name).put("avatarUrl", partner.avatarUrl))
+     }
+    })
+   val cachedJson = runCatching { cachePrefs.getString(cacheKey, null)?.let { JSONObject(it) } }.getOrNull() ?: base
+   val merged = roomSupportMergeJson(roomSupportMergeJson(base, cachedJson), incoming)
    runCatching { parseRoomSupport(merged) }.onSuccess { latest ->
     data=latest
     cachePrefs.edit().putString(cacheKey,merged.toString()).apply()
@@ -351,6 +376,9 @@ fun RoomSupportContent(bgColor:Color,onShowPopup:(String)->Unit,onBack:()->Unit,
     cachePrefs.edit().putString(cacheKey,response.toString()).apply()
     hasLoaded=true
    }
+   // Initial snapshot work is complete. The live subscription must not keep the
+   // loading state active for the lifetime of this screen.
+   loading = false
    liveSocket = SocketIOConfig.createAuthenticatedSocket()
    liveSocket?.on("room_support_updated", updateListener)
    liveSocket?.emit("room_support_subscribe", JSONObject().put("token",freshToken))
@@ -364,7 +392,8 @@ fun RoomSupportContent(bgColor:Color,onShowPopup:(String)->Unit,onBack:()->Unit,
   }finally{loading=false}
  }
 
- val showWhiteLoading = loading || (!headerLoaded && !headerLoadTimedOut)
+ // Header artwork is decorative and must not cover usable page content while loading.
+ val showWhiteLoading = loading
 
  Box(Modifier.fillMaxSize()) {
  Column(Modifier.fillMaxSize().verticalScroll(scroll)){
