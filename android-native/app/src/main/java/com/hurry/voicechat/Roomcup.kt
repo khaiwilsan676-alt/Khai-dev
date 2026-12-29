@@ -308,7 +308,7 @@ fun RoomCupSheet(roomId:String,userId:String,userName:String,userImage:String,on
                                         photo = entry.image, image = entry.image
                                     )
                                     val profile = runCatching {
-                                        ProfilePersistence.loadPublicProfileBundle(target, forceRefresh = true)
+                                        ProfilePersistence.loadPublicProfileBundle(target)
                                             ?.optJSONObject("user")
                                     }.getOrNull()
                                     val latestImage = profile?.let {
