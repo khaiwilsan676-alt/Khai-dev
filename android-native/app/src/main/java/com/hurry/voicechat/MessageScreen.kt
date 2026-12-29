@@ -1071,6 +1071,8 @@ fun NativeChatScreen(
     }
     var directSocket by remember(receiverId, currentUserId) { mutableStateOf<Socket?>(null) }
     var chatRegistered by remember(receiverId, currentUserId) { mutableStateOf(false) }
+    // Queue sends locally until this shared socket has completed server registration.
+    val pendingOutgoingMessages = remember(receiverId, currentUserId) { mutableStateListOf<JSONObject>() }
     var reconnectNoticeShown by remember(receiverId, currentUserId) { mutableStateOf(false) }
     LaunchedEffect(chatRegistered) {
         if (chatRegistered) reconnectNoticeShown = false
@@ -1562,7 +1564,13 @@ fun NativeChatScreen(
             }
         }
         val registrationReady = Emitter.Listener {
-            mainHandler.post { chatRegistered = true }
+            mainHandler.post {
+                chatRegistered = true
+                // Flush messages queued while the shared socket was connecting/registering.
+                val queued = pendingOutgoingMessages.toList()
+                pendingOutgoingMessages.clear()
+                queued.forEach { pending -> chatSocket.emit("private_message", pending) }
+            }
             chatSocket.emit("private_message_history_request", JSONObject()
                 .put("userId", currentUserId)
                 .put("accountId", currentAccountId).put("deviceName", "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}").put("deviceId", context.getSharedPreferences("hurry_auth", android.content.Context.MODE_PRIVATE).getString("deviceId", "").orEmpty())
@@ -2383,11 +2391,6 @@ fun NativeChatScreen(
                                                 }
                                                 if (!blockStateReady) return@clickable
                                                 val activeSocket = directSocket
-                                                if (!chatRegistered || activeSocket == null || !activeSocket.connected()) {
-                                                    android.widget.Toast.makeText(context, "Chat is reconnecting. Please try again.", android.widget.Toast.LENGTH_SHORT).show()
-                                                    activeSocket?.connect()
-                                                    return@clickable
-                                                }
                                                 val outgoingText = text.trim()
                                                 if (containsProhibitedChatText(outgoingText)) {
                                                     blockPopupText = "Can't send text-prohibited"
@@ -2417,7 +2420,16 @@ fun NativeChatScreen(
                                                 text = ""
                                                 replyText = null
                                                 if (!isOfficial && receiverId.isNotBlank() && currentUserId.isNotBlank()) {
-                                                    directSocket?.emit("private_message", outgoing)
+                                                    if (activeSocket != null && activeSocket.connected() && chatRegistered) {
+                                                        activeSocket.emit("private_message", outgoing)
+                                                    } else {
+                                                        pendingOutgoingMessages.add(outgoing)
+                                                        if (activeSocket != null) {
+                                                            if (activeSocket.connected()) {
+                                                                activeSocket.emit("register", JSONObject().put("userId", currentUserId).put("accountId", currentAccountId).put("deviceName", "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}").put("deviceId", context.getSharedPreferences("hurry_auth", android.content.Context.MODE_PRIVATE).getString("deviceId", "").orEmpty()))
+                                                            } else activeSocket.connect()
+                                                        }
+                                                    }
                                                 }
                                             },
                                         contentAlignment = Alignment.Center
@@ -2480,8 +2492,7 @@ fun NativeChatScreen(
                     "YOU_ARE_BLOCKED" -> blockPopupText = "You are blocked"
                     "SENDER_NOT_REGISTERED" -> {
                         chatRegistered = false
-                        android.widget.Toast.makeText(context, "try again", android.widget.Toast.LENGTH_SHORT).show()
-                        socket?.connect()
+                        android.widget.Toast.makeText(context, "Message queued. Sending when chat is ready.", android.widget.Toast.LENGTH_SHORT).show()
                     }
                     else -> {
                         val errorText = payload.optString("message").ifBlank { "Please try again or Check your Internet" }
