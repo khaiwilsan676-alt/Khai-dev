@@ -356,7 +356,11 @@ export default function StaffPanel() {
           cache: 'no-store',
           body: JSON.stringify({ token: saved }),
         });
-        if (!response.ok) throw new Error('Owner session expired');
+        if (response.status === 401 || response.status === 403) throw new Error('Owner session expired');
+        if (!response.ok) {
+          console.warn(`Owner session verification temporarily unavailable (${response.status}); keeping the saved session active.`);
+          return;
+        }
         if (active) {
           setOwnerSessionToken(saved);
           setIsLoggedIn(true);
