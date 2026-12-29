@@ -5702,7 +5702,7 @@ io.on("connection", (socket) => {
 
   // Agora RTC credentials are issued only to a socket already authenticated into
   // this room. The client never supplies an account ID or publisher permission.
-  socket.on("room_agora_token", (data = {}, reply) => {
+  socket.on("room_agora_token", async (data = {}, reply) => {
     const respond = typeof reply === "function" ? reply : () => {};
     try {
       const room = String(data.roomId || "");
@@ -5714,7 +5714,8 @@ io.on("connection", (socket) => {
       }
       // Issue RTC credentials only after two distinct authenticated accounts
       // are present. Duplicate sockets for one account do not count as two users.
-      const roomMemberCount = getRoomUsers(room).filter(user => String(user?.accountId || "").trim()).length;
+      const roomMembers = await getRoomUsersWithRedis(room);
+      const roomMemberCount = new Set(roomMembers.map(user => String(user?.accountId || "").trim()).filter(Boolean)).size;
       if (roomMemberCount < 2) {
         respond({ ok: false, error: "room_needs_two_members", activeUserCount: roomMemberCount });
         return;
