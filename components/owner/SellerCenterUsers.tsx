@@ -10,6 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import socket from '@/src/lib/socket';
+import { apiUrl } from '@/src/lib/api';
 import { loadMasterWalletHistory } from '@/components/owner/ownerShared';
 
 type SellerUser = {
@@ -283,9 +284,23 @@ export default function SellerCenterUsers({ ownerSessionToken, onOpenUser }: Sel
     setDashboardError('');
 
     try {
-      const wallet = await ownerSocketRequest(ownerSessionToken, 'owner_seller_wallet_snapshot_request', {
-        userId: user.uid || user.accountId,
+      // Use the authenticated Seller Wallet API instead of an unhandled/slow
+      // Socket.IO snapshot event. The API returns the authoritative MongoDB
+      // balance and persisted transaction records in one bounded response.
+      const sellerUserId = user.uid || user.accountId;
+      const walletResponse = await fetch(apiUrl(`/api/seller/wallet/${encodeURIComponent(sellerUserId)}`), {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${ownerSessionToken}`,
+          Accept: 'application/json',
+        },
+        cache: 'no-store',
+        signal: AbortSignal.timeout(30000),
       });
+      const wallet = await walletResponse.json().catch(() => ({}));
+      if (!walletResponse.ok || wallet?.success === false) {
+        throw new Error(String(wallet?.error || wallet?.message || `Seller wallet request failed (${walletResponse.status})`));
+      }
       const sellerWalletBalance = Math.max(
         0,
         Number(wallet?.balance ?? wallet?.sellerBalance ?? wallet?.coins ?? 0)
@@ -395,13 +410,24 @@ export default function SellerCenterUsers({ ownerSessionToken, onOpenUser }: Sel
               .reduce((sum, tx) => sum + tx.coins, 0) ||
             mergedTransactions.reduce((sum, tx) => sum + tx.coins, 0);
 
+      // Show the wallet totals immediately, then append transaction rows
+      // progressively so a large history never blocks the whole dashboard.
       setDashboardData({
         sellerWallet: sellerWalletBalance,
         totalRecharge: computedTotalRecharge,
         officialRecharge: computedOfficialRecharge,
-        transactions: mergedTransactions,
+        transactions: [],
       });
       setSelectedSeller({ ...user, coins: sellerWalletBalance });
+      for (let index = 0; index < mergedTransactions.length; index += 1) {
+        const transaction = mergedTransactions[index];
+        setDashboardData((current) => ({
+          ...current,
+          transactions: [...current.transactions, transaction],
+        }));
+        // Yield between rows so the browser can paint each newly loaded record.
+        await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
+      }
     } catch (error) {
       setDashboardError(
         error instanceof Error ? error.message : 'Could not load Seller Center wallet'
