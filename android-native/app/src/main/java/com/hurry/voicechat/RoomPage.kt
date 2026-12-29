@@ -3606,7 +3606,20 @@ if (musicControllerVisible && miniMusicTrack != null && !musicControllerMinimize
             onToggleRoomFollow={ next ->
                 if (accountId.isNotBlank() && accountId != "guest" && accountId != roomId) {
                     val previousFollowState = followed
+                    val previousFollowers = followedRoomUsers
                     followed = next
+                    val ownRoomFollower = RoomInfoFollower(
+                        accountId,
+                        roomDisplayName,
+                        roomDisplayImage,
+                        cachedCurrentProfile?.optString("country").orEmpty().ifBlank { currentUser.country },
+                        cachedCurrentProfile?.optString("gender").orEmpty().ifBlank { currentUser.gender }
+                    )
+                    followedRoomUsers = if (next) {
+                        (followedRoomUsers.filterNot { it.accountId == accountId } + ownRoomFollower)
+                    } else {
+                        followedRoomUsers.filterNot { it.accountId == accountId }
+                    }
                     onFollowToggle(roomId,next)
                     CoroutineScope(Dispatchers.IO).launch {
                         val result = runCatching {
@@ -3620,7 +3633,9 @@ if (musicControllerVisible && miniMusicTrack != null && !musicControllerMinimize
                                     .put("roomCountry", roomOwner.country)
                                     .put("followerName", roomDisplayName)
                                     .put("followerImage", roomDisplayImage)
-                                    .put("followerCountry", cachedCurrentProfile?.optString("country").orEmpty())
+                                    .put("followerCountry", cachedCurrentProfile?.optString("country").orEmpty().ifBlank { currentUser.country })
+                                    .put("followerGender", cachedCurrentProfile?.optString("gender").orEmpty().ifBlank { currentUser.gender })
+                                    .put("followerCountryCode", cachedCurrentProfile?.optString("countryCode").orEmpty().ifBlank { currentUser.countryCode })
                             }
                             // Reuse the authenticated Socket.IO follow connection; no HTTP request per tap.
                             SocketIOConfig.requestSocialFollowCommand("room_follow_toggle", payload)
@@ -3629,6 +3644,7 @@ if (musicControllerVisible && miniMusicTrack != null && !musicControllerMinimize
                             android.util.Log.e("ZyoraRoomFollow","Room follow update failed",result.exceptionOrNull())
                             withContext(Dispatchers.Main) {
                                 followed = previousFollowState
+                                followedRoomUsers = previousFollowers
                                 android.widget.Toast.makeText(appContext, "Room follow update failed. Try again.", android.widget.Toast.LENGTH_SHORT).show()
                             }
                         }
