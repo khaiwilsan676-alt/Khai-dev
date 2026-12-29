@@ -221,6 +221,21 @@ object ZyoraInboxRealtimeState {
 // Added unreadCount to track new messages
 private data class MessagePreview(val uid: String, val name: String, val image: String, val message: String, val time: String = "", val unreadCount: Int = 0, val isInRoom: Boolean = false, val roomId: String = "", val isOnline: Boolean = false)
 
+private object ZyoraActivePrivateChats {
+    private val active = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private fun key(accountId: String, peerId: String) = "$accountId:$peerId"
+    fun isOpen(accountId: String, peerId: String): Boolean = accountId.isNotBlank() && peerId.isNotBlank() && active.contains(key(accountId, peerId))
+    fun open(accountId: String, peerId: String) { if (accountId.isNotBlank() && peerId.isNotBlank()) active.add(key(accountId, peerId)) }
+    fun close(accountId: String, peerId: String) { if (accountId.isNotBlank() && peerId.isNotBlank()) active.remove(key(accountId, peerId)) }
+}
+
+private fun clearConversationUnread(context: Context, accountId: String, peerId: String) {
+    if (accountId.isBlank() || peerId.isBlank()) return
+    context.getSharedPreferences("zyora_unread_messages", Context.MODE_PRIVATE)
+        .edit().putInt("unread_${accountId}_${peerId}", 0).apply()
+    refreshTotalUnreadCount(context, accountId)
+}
+
 private fun refreshTotalUnreadCount(context: Context, accountId: String) {
     if (accountId.isBlank()) return
     val unreadPrefs = context.getSharedPreferences("zyora_unread_messages", Context.MODE_PRIVATE)
@@ -542,9 +557,11 @@ fun PrivateMessageInboxSync() {
                         indexDb.saveChat(chatKey, history.toString())
                         val unreadPrefs = context.getSharedPreferences("zyora_unread_messages", Context.MODE_PRIVATE)
                         val unreadKey = "unread_" + accountId + "_" + peerId
-                        unreadPrefs.edit().putInt(unreadKey, unreadPrefs.getInt(unreadKey, 0) + 1).apply()
+                        val isChatOpen = ZyoraActivePrivateChats.isOpen(accountId, peerId)
+                        if (isChatOpen) unreadPrefs.edit().putInt(unreadKey, 0).apply()
+                        else unreadPrefs.edit().putInt(unreadKey, unreadPrefs.getInt(unreadKey, 0) + 1).apply()
                         withContext(Dispatchers.Main.immediate) {
-                            ZyoraMessageBannerState.current = ZyoraIncomingMessageBanner(
+                            if (!isChatOpen) ZyoraMessageBannerState.current = ZyoraIncomingMessageBanner(
                                 messageId = messageId,
                                 senderId = peerId,
                                 senderName = payload.optString("senderName", "User").ifBlank { "User" },
@@ -602,10 +619,12 @@ fun PrivateMessageInboxSync() {
                         indexDb.saveChat(chatKey, history.toString())
                         val unreadPrefs = context.getSharedPreferences("zyora_unread_messages", Context.MODE_PRIVATE)
                         val unreadKey = "unread_" + accountId + "_" + peerId
-                        unreadPrefs.edit().putInt(unreadKey, unreadPrefs.getInt(unreadKey, 0) + 1).apply()
+                        val isChatOpen = ZyoraActivePrivateChats.isOpen(accountId, peerId)
+                        if (isChatOpen) unreadPrefs.edit().putInt(unreadKey, 0).apply()
+                        else unreadPrefs.edit().putInt(unreadKey, unreadPrefs.getInt(unreadKey, 0) + 1).apply()
                         withContext(Dispatchers.Main.immediate) {
                             refreshTotalUnreadCount(context, accountId)
-                            ZyoraMessageBannerState.current = ZyoraIncomingMessageBanner(
+                            if (!isChatOpen) ZyoraMessageBannerState.current = ZyoraIncomingMessageBanner(
                                 messageId = messageId,
                                 senderId = peerId,
                                 senderName = "Zyora System",
@@ -681,6 +700,17 @@ fun MessageScreen(onChat: (String, String, String) -> Unit, embeddedSheet: Boole
         }
         chats.clear()
         chats.addAll(rebuilt)
+    }
+    DisposableEffect(currentUserId) {
+        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key != null && key.startsWith("unread_${currentUserId}_")) {
+                val peerId = key.removePrefix("unread_${currentUserId}_")
+                val index = chats.indexOfFirst { it.uid == peerId }
+                if (index >= 0) chats[index] = chats[index].copy(unreadCount = unreadPrefs.getInt(key, 0).coerceAtLeast(0))
+            }
+        }
+        unreadPrefs.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { unreadPrefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
     // Keep the presence socket stable for the lifetime of this inbox session.
     // Keying it by the whole chat list caused room-status updates (isInRoom/roomId)
@@ -1187,13 +1217,14 @@ fun NativeChatScreen(
     val indexDb = remember { NativeIndexDatabase(context) }
     val localConversationKey = "chat_${currentAccountId}_${receiverId.ifBlank { officialIdForCache ?: name }}"
     
-    // Yaha unread count reset karne ki ninja technique lagai gayi hai (Jaise hi tum chat khologe count gayaab)
+    val activeConversationId = receiverId.ifBlank { officialIdForCache ?: name }
+    DisposableEffect(currentAccountId, activeConversationId) {
+        ZyoraActivePrivateChats.open(currentAccountId, activeConversationId)
+        clearConversationUnread(context, currentAccountId, activeConversationId)
+        onDispose { ZyoraActivePrivateChats.close(currentAccountId, activeConversationId) }
+    }
     LaunchedEffect(receiverId, currentAccountId) {
-        if (receiverId.isNotBlank() && currentAccountId.isNotBlank()) {
-            val unreadPrefs = context.getSharedPreferences("zyora_unread_messages", Context.MODE_PRIVATE)
-            unreadPrefs.edit().putInt("unread_${currentAccountId}_${receiverId}", 0).apply()
-            refreshTotalUnreadCount(context, currentAccountId)
-        }
+        clearConversationUnread(context, currentAccountId, activeConversationId)
     }
 
     val chatScope = rememberCoroutineScope()
@@ -1496,10 +1527,8 @@ fun NativeChatScreen(
                     val preview = if (isVoice) "🎤 Voice message" else value
                     saveConversationPreview(peerId, peerName, peerPhoto, preview, payload.optLong("timestamp", System.currentTimeMillis()))
                     
-                    // Since we are inside the chat, keep unread zero
-                    val unreadPrefs = context.getSharedPreferences("zyora_unread_messages", Context.MODE_PRIVATE)
-                    unreadPrefs.edit().putInt("unread_${currentAccountId}_${peerId}", 0).apply()
-                    refreshTotalUnreadCount(context, currentAccountId)
+                    // A message received in the open conversation is already read.
+                    clearConversationUnread(context, currentAccountId, peerId)
                 }
             }
         }
