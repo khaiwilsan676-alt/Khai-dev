@@ -631,6 +631,14 @@ fun HomeScreen(
                         }
                     }
                 }
+                // Monotonic per-category guard: a delayed bootstrap/snapshot ACK must
+                // never replace a newer live leaderboard event already rendered.
+                val leaderboardUpdateVersion = mutableMapOf("honour" to 0L, "charm" to 0L, "room" to 0L)
+                fun markLeaderboardUpdated(category: String) {
+                    if (category in leaderboardUpdateVersion) {
+                        leaderboardUpdateVersion[category] = (leaderboardUpdateVersion[category] ?: 0L) + 1L
+                    }
+                }
                 fun applyLeaderboardSnapshot(payload: JSONObject) {
                     val category = payload.optString("tab").lowercase()
                     if (category !in listOf("honour", "charm", "room")) return
@@ -673,9 +681,11 @@ fun HomeScreen(
                 }
                 fun requestHomeLeaderboardSnapshots(categories: List<String> = listOf("honour", "charm", "room")) {
                     categories.filter { it in listOf("honour", "charm", "room") }.forEach { category ->
+                        val requestedAtVersion = leaderboardUpdateVersion[category] ?: 0L
                         socket.emit("leaderboard_snapshot_request", JSONObject().put("tab", category).put("period", "daily"), Ack { ackArgs ->
                             val result = ackArgs.firstOrNull() as? JSONObject ?: return@Ack
-                            if (result.optBoolean("ok")) {
+                            if (result.optBoolean("ok") &&
+                                (leaderboardUpdateVersion[category] ?: 0L) == requestedAtVersion) {
                                 val snapshot = result.optJSONObject("snapshot") ?: return@Ack
                                 applyLeaderboardSnapshot(snapshot)
                             }
@@ -684,6 +694,7 @@ fun HomeScreen(
                 }
                 val leaderboardSnapshotListener = Emitter.Listener { args ->
                     val payload = args.firstOrNull() as? JSONObject ?: return@Listener
+                    markLeaderboardUpdated(payload.optString("tab").lowercase())
                     applyLeaderboardSnapshot(payload)
                 }
                 fun applyHomeAccountSnapshot(payload: JSONObject) {
@@ -737,7 +748,10 @@ fun HomeScreen(
                         })
                     }
                 }
-                fun applyHomeBootstrap(payload: JSONObject) {
+                fun applyHomeBootstrap(
+                    payload: JSONObject,
+                    leaderboardVersionsAtRequest: Map<String, Long>? = null
+                ) {
                     payload.optJSONObject("account")?.let(::applyHomeAccountSnapshot)
                     val bannerRows = payload.optJSONArray("banners") ?: JSONArray()
                     remoteBanners = buildList {
@@ -761,7 +775,15 @@ fun HomeScreen(
                     roomPresenceRevision++
                     val leaderboards = payload.optJSONArray("leaderboards") ?: JSONArray()
                     for (index in 0 until leaderboards.length()) {
-                        leaderboards.optJSONObject(index)?.let(::applyLeaderboardSnapshot)
+                        val snapshot = leaderboards.optJSONObject(index) ?: continue
+                        val category = snapshot.optString("tab").lowercase()
+                        val versionAtRequest = leaderboardVersionsAtRequest?.get(category)
+                        // Reconnect ACKs are fallback data. If a live update arrived
+                        // after the request began, preserve that newer category.
+                        if (versionAtRequest == null ||
+                            (leaderboardUpdateVersion[category] ?: 0L) == versionAtRequest) {
+                            applyLeaderboardSnapshot(snapshot)
+                        }
                     }
                 }
                 var universalHomeBootstrapReceived = false
@@ -778,12 +800,15 @@ fun HomeScreen(
                             // over the existing Socket.IO channel, once for this event.
                             val snapshot = payload.optJSONObject("snapshot") ?: payload
                             if (snapshot.has("leaderboard")) {
+                                val category = snapshot.optString("tab").lowercase()
+                                markLeaderboardUpdated(category)
                                 applyLeaderboardSnapshot(snapshot)
                             } else {
                                 // Ignore notifications without a category. Never fan
                                 // one ambiguous update out into three DP snapshot requests.
                                 val tab = snapshot.optString("tab").lowercase()
                                 if (tab in listOf("honour", "charm", "room")) {
+                                    markLeaderboardUpdated(tab)
                                     requestHomeLeaderboardSnapshots(listOf(tab))
                                 }
                             }
@@ -844,10 +869,11 @@ fun HomeScreen(
                         socket.emit("store_inventory_subscribe", JSONObject().put("userId", checkInUserId).put("token", token))
                         // The ACK is a compatibility fallback if the universal push is missed.
                         universalHomeBootstrapReceived = false
+                        val leaderboardVersionsAtRequest = leaderboardUpdateVersion.toMap()
                         socket.emit("home_bootstrap_snapshot_request", JSONObject().put("token", token), Ack { ackArgs ->
                             val payload = ackArgs.firstOrNull() as? JSONObject ?: return@Ack
                             if (payload.optBoolean("ok") && !universalHomeBootstrapReceived) {
-                                applyHomeBootstrap(payload)
+                                applyHomeBootstrap(payload, leaderboardVersionsAtRequest)
                             }
                         })
                     }
