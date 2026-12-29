@@ -270,9 +270,25 @@ export default function SellerCenterUsers({ ownerSessionToken, onOpenUser }: Sel
     setUpdating(user.id);
     setMessage('');
     try {
-      await ownerSocketRequest(ownerSessionToken, 'owner_seller_center_toggle', {
-        uid: user.uid, accountId: user.accountId, active: next,
+      const response = await fetch(apiUrl('/api/owner/seller-center'), {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${ownerSessionToken}`,
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify({
+          uid: user.uid,
+          accountId: user.accountId,
+          active: next,
+        }),
+        cache: 'no-store',
+        signal: AbortSignal.timeout(30000),
       });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || result?.success === false) {
+        throw new Error(String(result?.error || `Seller status update failed (${response.status})`));
+      }
       setUsers((current) =>
         next
           ? current.map((item) => (item.id === user.id ? { ...item, active: true } : item))
