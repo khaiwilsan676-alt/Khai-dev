@@ -525,8 +525,14 @@ fun PrivateMessageInboxSync() {
         val inboxScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
         val incoming = Emitter.Listener { args ->
             val payload = args.firstOrNull() as? JSONObject ?: return@Listener
-            val receiverIds = setOf(authUid, accountId)
-            if (payload.optString("receiverId") !in receiverIds && payload.optString("receiverAccountId") !in receiverIds) return@Listener
+            val receiverIds = setOf(authUid, accountId).filter { it.isNotBlank() }.toSet()
+            val recipientAliases = payload.optJSONArray("recipientAliases")
+            val aliasMatch = recipientAliases?.let { aliases ->
+                (0 until aliases.length()).any { index -> aliases.optString(index).trim() in receiverIds }
+            } ?: false
+            val receiverMatch = payload.optString("receiverId") in receiverIds ||
+                payload.optString("receiverAccountId") in receiverIds || aliasMatch
+            if (!receiverMatch) return@Listener
             val peerId = payload.optString("senderAccountId").ifBlank { payload.optString("senderId") }
             if (peerId.isBlank()) return@Listener
             inboxScope.launch {
@@ -643,14 +649,18 @@ fun PrivateMessageInboxSync() {
                 }.onFailure { android.util.Log.e("ZyoraInboxSync", "Could not persist level reward message", it) }
             }
         }
+        // Official notifications may arrive on either event during legacy/new server paths.
+        // Both use the same ID-deduplicated persistence handler.
         socket.on("private_message", incoming)
+        socket.on("official_broadcast_message", incoming)
         socket.on("private_message_sent", sent)
         socket.on("zyora_system_message", levelRewardMessage)
         socket.on(Socket.EVENT_CONNECT) { socket.emit("register", JSONObject().put("userId", authUid).put("accountId", accountId).put("deviceName", "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}").put("deviceId", context.getSharedPreferences("hurry_auth", android.content.Context.MODE_PRIVATE).getString("deviceId", "").orEmpty())) }
         socket.connect()
         onDispose {
             inboxScope.cancel()
-            socket.off("private_message", incoming); socket.off("private_message_sent", sent); socket.off("zyora_system_message", levelRewardMessage)
+            socket.off("private_message", incoming); socket.off("official_broadcast_message", incoming)
+            socket.off("private_message_sent", sent); socket.off("zyora_system_message", levelRewardMessage)
             SocketIOConfig.releaseSharedSocket("core-events", socket)
         }
     }
