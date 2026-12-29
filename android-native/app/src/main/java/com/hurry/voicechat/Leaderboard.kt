@@ -242,7 +242,18 @@ private fun reconcileLeaderboardData(
     incoming.rows.forEachIndexed { idx, newRow ->
         val stableKey = newRow.id.ifBlank { "empty_${newRow.rank.takeIf { it > 0 } ?: (idx + 1)}" }
         val oldRow = existingByKey[stableKey]
-        val finalRow = if (oldRow != null && oldRow == newRow) oldRow else newRow
+        val finalRow = if (oldRow == null) newRow else {
+            // A partial server row is not an avatar deletion. Keep the last
+            // confirmed image for the same identity, but always accept rank/name
+            // and other fresh fields from the new snapshot.
+            newRow.copy(
+                image = newRow.image.ifBlank { oldRow.image },
+                name = newRow.name.ifBlank { oldRow.name },
+                country = newRow.country.ifBlank { oldRow.country },
+                gender = newRow.gender.ifBlank { oldRow.gender },
+                level = newRow.level.takeIf { it > 0 } ?: oldRow.level
+            ).let { merged -> if (oldRow == merged) oldRow else merged }
+        }
         if (!anyRowChanged && (idx >= existing.rows.size || existing.rows[idx] !== finalRow)) {
             anyRowChanged = true
         }
@@ -748,9 +759,10 @@ private fun parseSocketLeaderboardSnapshot(root: JSONObject, tab: String): Zyora
         // before publishing the shared Home top-three cache.
         val profileObj = item.optJSONObject("profile") ?: item.optJSONObject("userData")
             ?: item.optJSONObject("user") ?: item.optJSONObject("owner") ?: item.optJSONObject("host")
-        val imageKeys = listOf("image", "dp", "photoURL", "photoUrl", "avatar", "avatarUrl",
-            "profileImage", "profileImageUrl", "profilePic", "profilePicture", "picture",
-            "userImage", "senderImage", "imageUrl", "photo", "photo_url")
+        val imageKeys = listOf("image", "dp", "roomImage", "roomDp", "Room dp", "cover",
+            "photoURL", "photoUrl", "avatar", "avatarUrl", "profileImage", "profileImageUrl",
+            "profilePic", "profilePicture", "picture", "userImage", "senderImage",
+            "imageUrl", "photo", "photo_url")
         val resolvedImage = (imageKeys.map { item.optString(it).trim() } +
             imageKeys.map { profileObj?.optString(it)?.trim().orEmpty() })
             .firstOrNull { value -> value.isNotBlank() && value != "null" && value != "undefined" &&
@@ -944,6 +956,10 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
     var leaderboardSocket by remember { mutableStateOf<Socket?>(null) }
     var leaderboardSocketConnected by remember { mutableStateOf(false) }
     val latestLeaderboardPeriod = rememberUpdatedState(period)
+    val latestLeaderboardTab = rememberUpdatedState(tab)
+    // A late ACK must not replace a newer live update or a later request.
+    val snapshotRequestVersions = remember { java.util.concurrent.ConcurrentHashMap<String, Long>() }
+    val snapshotLiveVersions = remember { java.util.concurrent.ConcurrentHashMap<String, Long>() }
     val leaderboardScope = rememberCoroutineScope()
     DisposableEffect(Unit) {
         val options = IO.Options().apply {
@@ -958,15 +974,26 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
         var refreshRunnable: Runnable? = null
 
         fun requestTabSnapshot(tabName: String, periodName: String) {
+            val key = "$tabName|$periodName"
+            val requestVersion = (snapshotRequestVersions[key] ?: 0L) + 1L
+            snapshotRequestVersions[key] = requestVersion
+            val liveVersionAtRequest = snapshotLiveVersions[key] ?: 0L
             val request = JSONObject().put("tab", tabName).put("period", periodName)
             socket.emit("leaderboard_snapshot_request", request, Ack { ackArgs ->
                 val envelope = ackArgs.firstOrNull() as? JSONObject ?: return@Ack
-                if (!envelope.optBoolean("ok")) return@Ack
+                if (!envelope.optBoolean("ok") ||
+                    snapshotRequestVersions[key] != requestVersion ||
+                    (snapshotLiveVersions[key] ?: 0L) != liveVersionAtRequest) return@Ack
                 val snapshot = envelope.optJSONObject("snapshot") ?: return@Ack
+                val responseTab = snapshot.optString("tab").lowercase()
+                val responsePeriod = snapshot.optString("period").lowercase()
+                if (responseTab.isNotBlank() && responseTab != tabName) return@Ack
+                if (responsePeriod.isNotBlank() && responsePeriod != periodName) return@Ack
                 val parsed = parseSocketLeaderboardSnapshot(snapshot, tabName) ?: return@Ack
                 mainHandler.post {
                     leaderboardScope.launch {
-                        val key = "$tabName|$periodName"
+                        if (snapshotRequestVersions[key] != requestVersion ||
+                            (snapshotLiveVersions[key] ?: 0L) != liveVersionAtRequest) return@launch
                         val (merged, changed) = LeaderboardSmartCache.putIfChanged(context, key, parsed)
                         if (periodName == "daily") {
                             syncHomeLeaderboardAvatarCache(context, tabName, merged.rows.map { it.rank to it.image })
@@ -988,11 +1015,38 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
         val disconnectListener = Emitter.Listener {
             mainHandler.post { leaderboardSocketConnected = false }
         }
-        val leaderboardUpdateListener = Emitter.Listener {
+        val leaderboardUpdateListener = Emitter.Listener { args ->
+            val envelope = args.firstOrNull() as? JSONObject
+            val payload = envelope?.optJSONObject("payload") ?: envelope
             mainHandler.post {
                 refreshRunnable?.let(mainHandler::removeCallbacks)
-                refreshRunnable = Runnable { requestCurrentPeriod() }
-                mainHandler.postDelayed(refreshRunnable!!, 300L)
+                refreshRunnable = Runnable {
+                    val snapshot = payload?.optJSONObject("snapshot")
+                        ?: payload?.takeIf { it.has("leaderboard") }
+                    val explicitTab = snapshot?.optString("tab")?.lowercase()
+                        ?.takeIf { it in listOf("honour", "charm", "room") }
+                        ?: payload?.optString("tab")?.lowercase()
+                            ?.takeIf { it in listOf("honour", "charm", "room") }
+                    val targetTab = explicitTab ?: if (!payload?.optString("roomId").isNullOrBlank()) "room"
+                        else latestLeaderboardTab.value
+                    val targetPeriod = latestLeaderboardPeriod.value
+                    val key = "$targetTab|$targetPeriod"
+                    snapshotLiveVersions[key] = (snapshotLiveVersions[key] ?: 0L) + 1L
+                    if (snapshot != null) {
+                        snapshotRequestVersions[key] = (snapshotRequestVersions[key] ?: 0L) + 1L
+                        val parsed = parseSocketLeaderboardSnapshot(snapshot, targetTab)
+                        if (parsed != null) leaderboardScope.launch {
+                            val (merged, changed) = LeaderboardSmartCache.putIfChanged(context, key, parsed)
+                            if (targetPeriod == "daily") {
+                                syncHomeLeaderboardAvatarCache(context, targetTab, merged.rows.map { it.rank to it.image })
+                            }
+                            if (changed) leaderboardCache = leaderboardCache + (key to merged)
+                        }
+                    } else {
+                        requestTabSnapshot(targetTab, targetPeriod)
+                    }
+                }
+                mainHandler.postDelayed(refreshRunnable!!, 180L)
             }
         }
         val dailyResetListener = Emitter.Listener {
@@ -1001,6 +1055,8 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
                 // Home Top-3 avatars. Empty snapshots and normal reconnects do not.
                 listOf("honour", "charm", "room").forEach { category ->
                     NativeLeaderboardAvatarCache.reset(context, category)
+                    val key = "$category|daily"
+                    snapshotLiveVersions[key] = (snapshotLiveVersions[key] ?: 0L) + 1L
                 }
                 listOf("honour", "charm", "room").forEach { requestTabSnapshot(it, "daily") }
                 if (latestLeaderboardPeriod.value != "daily") requestCurrentPeriod()
@@ -1030,20 +1086,23 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
     }
     LaunchedEffect(period, leaderboardSocketConnected) {
         if (leaderboardSocketConnected) {
-            // Freeze the requested period for this entire batch. Never read the
-            // Compose state again inside an asynchronous Socket.IO ACK callback:
-            // the user may have switched periods before that ACK arrives.
+            // Initial hydration fetches all three tabs once. Later live events
+            // refresh only the affected/current tab instead of reloading all lists.
             val requestedPeriod = period
             listOf("honour", "charm", "room").forEach { tabName ->
+                val key = "$tabName|$requestedPeriod"
+                val requestVersion = (snapshotRequestVersions[key] ?: 0L) + 1L
+                snapshotRequestVersions[key] = requestVersion
+                val liveVersionAtRequest = snapshotLiveVersions[key] ?: 0L
                 leaderboardSocket?.emit(
                     "leaderboard_snapshot_request",
                     JSONObject().put("tab", tabName).put("period", requestedPeriod),
                     Ack { ackArgs ->
                         val envelope = ackArgs.firstOrNull() as? JSONObject ?: return@Ack
-                        if (!envelope.optBoolean("ok")) return@Ack
+                        if (!envelope.optBoolean("ok") ||
+                            snapshotRequestVersions[key] != requestVersion ||
+                            (snapshotLiveVersions[key] ?: 0L) != liveVersionAtRequest) return@Ack
                         val snapshot = envelope.optJSONObject("snapshot") ?: return@Ack
-                        // If the server includes scope metadata, reject a response
-                        // that does not belong to the request that produced it.
                         val responseTab = snapshot.optString("tab").lowercase()
                         val responsePeriod = snapshot.optString("period").lowercase()
                         if (responseTab.isNotBlank() && responseTab != tabName) return@Ack
@@ -1051,7 +1110,8 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
                         val parsed = parseSocketLeaderboardSnapshot(snapshot, tabName) ?: return@Ack
                         Handler(Looper.getMainLooper()).post {
                             leaderboardScope.launch {
-                                val key = "$tabName|$requestedPeriod"
+                                if (snapshotRequestVersions[key] != requestVersion ||
+                                    (snapshotLiveVersions[key] ?: 0L) != liveVersionAtRequest) return@launch
                                 val (merged, changed) = LeaderboardSmartCache.putIfChanged(context, key, parsed)
                                 if (requestedPeriod == "daily") {
                                     syncHomeLeaderboardAvatarCache(context, tabName, merged.rows.map { it.rank to it.image })
