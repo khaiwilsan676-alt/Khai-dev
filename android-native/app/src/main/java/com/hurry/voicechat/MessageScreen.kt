@@ -2389,7 +2389,7 @@ fun NativeChatScreen(
                                                     blockPopupText = if (isUserBlocked) "You blocked this person" else "You are blocked"
                                                     return@clickable
                                                 }
-                                                if (!blockStateReady) return@clickable
+                                                // Server performs the authoritative Redis-cached block check.
                                                 val activeSocket = directSocket
                                                 val outgoingText = text.trim()
                                                 if (containsProhibitedChatText(outgoingText)) {
@@ -2424,11 +2424,9 @@ fun NativeChatScreen(
                                                         activeSocket.emit("private_message", outgoing)
                                                     } else {
                                                         pendingOutgoingMessages.add(outgoing)
-                                                        if (activeSocket != null) {
-                                                            if (activeSocket.connected()) {
-                                                                activeSocket.emit("register", JSONObject().put("userId", currentUserId).put("accountId", currentAccountId).put("deviceName", "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}").put("deviceId", context.getSharedPreferences("hurry_auth", android.content.Context.MODE_PRIVATE).getString("deviceId", "").orEmpty()))
-                                                            } else activeSocket.connect()
-                                                        }
+                                                        // The socket's connect handler performs registration once.
+                                                        // Avoid a second register request while registration is already in flight.
+                                                        if (activeSocket?.connected() != true) activeSocket?.connect()
                                                     }
                                                 }
                                             },
