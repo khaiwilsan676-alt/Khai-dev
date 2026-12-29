@@ -787,6 +787,7 @@ fun HomeScreen(
                     }
                 }
                 var universalHomeBootstrapReceived = false
+                var homeBootstrapLeaderboardVersions = leaderboardUpdateVersion.toMap()
                 // All migrated realtime categories arrive through one versioned event.
                 val universalEventListener = Emitter.Listener { args ->
                     val envelope = args.firstOrNull() as? JSONObject ?: return@Listener
@@ -816,7 +817,7 @@ fun HomeScreen(
                         envelope.optString("action") == "home_bootstrap_snapshot" -> {
                             val snapshot = envelope.optJSONObject("payload") ?: return@Listener
                             universalHomeBootstrapReceived = true
-                            applyHomeBootstrap(snapshot)
+                            applyHomeBootstrap(snapshot, homeBootstrapLeaderboardVersions)
                         }
                         // Room occupancy is delivered in the same universal envelope
                         // as all other app realtime updates; do not wait for a catalogue
@@ -870,6 +871,7 @@ fun HomeScreen(
                         // The ACK is a compatibility fallback if the universal push is missed.
                         universalHomeBootstrapReceived = false
                         val leaderboardVersionsAtRequest = leaderboardUpdateVersion.toMap()
+                        homeBootstrapLeaderboardVersions = leaderboardVersionsAtRequest
                         socket.emit("home_bootstrap_snapshot_request", JSONObject().put("token", token), Ack { ackArgs ->
                             val payload = ackArgs.firstOrNull() as? JSONObject ?: return@Ack
                             if (payload.optBoolean("ok") && !universalHomeBootstrapReceived) {
