@@ -530,7 +530,10 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
                 roomBlockedPopup = JSONObject(access.toString())
                 return@launch
             }
-            if (access.optInt("_httpCode") == 401) {
+            val passwordRequired = access.optInt("_httpCode") == 401 ||
+                (!access.optBoolean("allowed", false) &&
+                    access.optString("error").equals("Password incorrect", ignoreCase = true))
+            if (passwordRequired) {
                 if (roomAccessPromptRoom?.id == room.id && roomPassword.isNotEmpty()) {
                     roomAccessError = true
                 } else {
