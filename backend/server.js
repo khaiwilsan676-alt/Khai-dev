@@ -6174,7 +6174,11 @@ io.on("connection", (socket) => {
       }
       normalizedData.announcementChatVisible = announcementText.length > 0;
     }
-    io.to(`room:${roomId}`).emit("room_settings_updated", normalizedData);
+    io.to(`room:${roomId}`).emit("zyora_universal_event", {
+      schemaVersion: 1,
+      action: "room_settings_updated",
+      payload: normalizedData
+    });
 
     if (locked) {
       for (const client of io.sockets.sockets.values()) {
