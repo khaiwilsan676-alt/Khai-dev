@@ -25,7 +25,7 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
+import kotlinx.coroutines.async\nimport kotlinx.coroutines.launch
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
@@ -204,6 +204,7 @@ fun RoomDailyCupTotal(roomId: String, roomSocket: Socket? = null) {
 @Composable
 fun RoomCupSheet(roomId:String,userId:String,userName:String,userImage:String,onClose:()->Unit,initialOnline:Boolean=false,roomUsers:List<ActiveUserNative> = emptyList(),roomOwnerId:String="",roomAdminIds:List<String> = emptyList(),onOpenProfile:(ActiveUserNative)->Unit={},onCopyUserId:(String)->Unit={},roomSocket:Socket?=null) {
     val context = LocalContext.current
+    val profileRefreshScope = rememberCoroutineScope()
     var selectedOnline by remember(initialOnline) { mutableStateOf(initialOnline) }
     
     var period by remember { mutableStateOf("daily") }
@@ -287,8 +288,52 @@ fun RoomCupSheet(roomId:String,userId:String,userName:String,userImage:String,on
                     o.optLong("giftCount", o.optLong("count", o.optLong("quantity", 0L)))
                 )
             }
-            entries = (0 until array.length()).mapNotNull { index -> array.optJSONObject(index)?.let(::parseSnapshotEntry) }
+            val snapshotEntries = (0 until array.length()).mapNotNull { index -> array.optJSONObject(index)?.let(::parseSnapshotEntry) }
+            entries = snapshotEntries
             mine = payload.optJSONObject("currentUser")?.let(::parseSnapshotEntry)
+
+            // Weekly snapshots can contain an older avatar URL than the user's
+            // current Public Profile. Reconcile visible leaderboard identities from
+            // the authoritative Public Profile bundle, then replace only nonblank DPs.
+            if (period == "weekly" && snapshotEntries.isNotEmpty()) {
+                profileRefreshScope.launch {
+                    val limiter = kotlinx.coroutines.sync.Semaphore(4)
+                    val refreshed = kotlinx.coroutines.coroutineScope {
+                        snapshotEntries.take(20).map { entry ->
+                            async(Dispatchers.IO) {
+                                limiter.withPermit {
+                                    val target = TargetUser(
+                                        id = entry.id, uid = entry.id, accountId = entry.id,
+                                        displayAccountNumber = entry.id, name = entry.name,
+                                        photo = entry.image, image = entry.image
+                                    )
+                                    val profile = runCatching {
+                                        ProfilePersistence.loadPublicProfileBundle(target, forceRefresh = true)
+                                            ?.optJSONObject("user")
+                                    }.getOrNull()
+                                    val latestImage = profile?.let {
+                                        roomCupProfileField(
+                                            it, "image", "avatar", "photoURL", "photoUrl",
+                                            "photo", "profileImage", "imageUrl", "dp"
+                                        )
+                                    }.orEmpty()
+                                    entry.id to latestImage
+                                }
+                            }
+                        }.awaitAll().toMap()
+                    }
+                    entries = entries.map { entry ->
+                        val latestImage = refreshed[entry.id].orEmpty()
+                        if (latestImage.isNotBlank() && latestImage != entry.image) {
+                            entry.copy(image = latestImage)
+                        } else entry
+                    }
+                    mine = mine?.let { current ->
+                        val latestImage = refreshed[current.id].orEmpty()
+                        if (latestImage.isNotBlank() && latestImage != current.image) current.copy(image = latestImage) else current
+                    }
+                }
+            }
             // Share the exact Room Cup weekly total with Room Support.
             // This is a local read-through cache; no extra network request is made.
             if (period == "weekly") {
