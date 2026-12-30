@@ -168,7 +168,13 @@ fun SearchPage(onBack:()->Unit={},onOpenProfile:(RoomProfileUser)->Unit={},onOpe
                                 .ifBlank { u.optString("name").takeUnless { it == "null" }.orEmpty().ifBlank { "Room" } }
                             val rawRoomImage = sequenceOf("dp", "image", "roomDp", "roomImage", "avatarUrl", "profileImage")
                                 .map { u.optString(it, "").trim() }
-                                .firstOrNull { it.isNotEmpty() && it != "null" && it != "undefined" }.orEmpty()
+                                .firstOrNull {
+                                    it.isNotEmpty() && it != "null" && it != "undefined" &&
+                                        !it.substringBefore("?").lowercase().let { image ->
+                                            image.endsWith("/default-avatar.png") || image == "default-avatar.png" ||
+                                                image.endsWith("/default-room.png") || image.endsWith("/placeholder.png")
+                                        }
+                                }.orEmpty()
                             val roomImageVersion = u.optLong("imageUpdatedAt", u.optLong("updatedAt", 1L)).coerceAtLeast(1L)
                             val roomImage = when {
                                 rawRoomImage.startsWith("data:image/", true) || rawRoomImage.isBlank() ->
