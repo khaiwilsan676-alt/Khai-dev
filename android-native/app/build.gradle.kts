@@ -15,8 +15,8 @@ android {
         // Google Play automatic protection requires Android 7.0 (API 24) or newer.
         minSdk = 24
         targetSdk = 36
-        versionCode = 3161
-        versionName = "1.5.0"
+        versionCode = 3162
+        versionName = "1.5.1"
 
         // The Google Services plugin normally generates this resource from
         // google-services.json. Some Firebase downloads omit OAuth clients,
