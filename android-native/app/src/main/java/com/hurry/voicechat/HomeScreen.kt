@@ -597,6 +597,7 @@ fun HomeScreen(
     }
     var remoteBanners by remember { mutableStateOf<List<HomeBanner>>(emptyList()) }
     var followingRooms by remember { mutableStateOf<List<HurryRoom>>(emptyList()) }
+    var homeAccountSnapshotVersion by remember { mutableIntStateOf(0) }
     val checkInPrefs = remember { context.getSharedPreferences("daily_checkin_cache", Context.MODE_PRIVATE) }
     val checkInToday = remember {
         java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).apply {
@@ -897,6 +898,7 @@ fun HomeScreen(
                     requestHomeLeaderboardSnapshots(allCategories, allPeriods)
                 }
                 fun applyHomeAccountSnapshot(payload: JSONObject) {
+                    homeAccountSnapshotVersion++
                     val rows = payload.optJSONArray("follows") ?: JSONArray()
                     val normalized = JSONArray()
                     val parsed = (0 until rows.length()).mapNotNull { index ->
@@ -1115,6 +1117,36 @@ fun HomeScreen(
             }
         }
     }
+    // Warm account-scoped Home data from the durable on-device cache before the
+    // authenticated snapshot arrives. A version guard prevents this disk read from
+    // replacing a newer live account snapshot that arrived while SQLite was loading.
+    LaunchedEffect(checkInUserId) {
+        if (checkInUserId.isBlank()) return@LaunchedEffect
+        val versionAtReadStart = homeAccountSnapshotVersion
+        val cached = withContext(Dispatchers.IO) {
+            runCatching {
+                NativeIndexDatabase(context).loadProfile("home_following_rooms:$checkInUserId")
+            }.getOrNull()
+        } ?: return@LaunchedEffect
+        if (homeAccountSnapshotVersion != versionAtReadStart) return@LaunchedEffect
+        val rows = cached.optJSONArray("follows") ?: return@LaunchedEffect
+        val restored = buildList {
+            for (index in 0 until rows.length()) {
+                val item = rows.optJSONObject(index) ?: continue
+                val id = item.optString("roomId").trim()
+                if (id.isBlank()) continue
+                add(HurryRoom(
+                    id = id,
+                    name = item.optString("roomName").ifBlank { "Room" },
+                    image = item.optString("roomImage"),
+                    country = item.optString("roomCountry"),
+                    accountId = id
+                ))
+            }
+        }.distinctBy { it.id }
+        if (homeAccountSnapshotVersion == versionAtReadStart) followingRooms = restored
+    }
+
     // Room catalogue arrives over the Room Socket.IO connection. Warm the durable
     // on-device snapshot immediately; there is no Home room HTTP polling loop.
     LaunchedEffect(mine, checkInUserId) {
