@@ -832,8 +832,11 @@ private fun ChromaKeySvipVideoPlayer(
     key(videoUrl) {
     AndroidView(
         modifier = modifier.onGloballyPositioned { coordinates ->
+            // A position callback can race with AndroidView disposal during navigation.
+            // Never query LayoutCoordinates after Compose has detached this node.
+            if (!coordinates.isAttached) return@onGloballyPositioned
             val view = surfaceViewHolder.value
-            if (view != null && view.width > 0 && view.height > 0) {
+            if (view != null && view.isAttachedToWindow && view.width > 0 && view.height > 0) {
                 val viewTop = coordinates.positionInWindow().y
                 val clipTop = (stickyHeaderBottomPx - viewTop).roundToInt()
                 view.clipBounds = if (clipTop > 0) {
