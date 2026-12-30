@@ -197,11 +197,10 @@ internal object ProfilePersistence {
     }
 
     suspend fun loadLevelProfile(target: TargetUser?): JSONObject? = withContext(Dispatchers.IO) {
-        // Level/EXP is already included in the authenticated public-profile bundle.
-        // Reuse its 5-minute cache and in-flight request coalescing instead of
-        // forcing a new socket round-trip every time a level view is opened.
-        // Profile mutations invalidate this bundle through the existing cache key.
-        loadPublicProfileBundle(target)?.optJSONObject("user")
+        // Level/EXP is part of the persistent public-profile snapshot.
+        // Keep it until an explicit profile mutation/live update invalidates it;
+        // opening the level view must not trigger a timed refresh or socket request.
+        loadPublicProfileBundle(target, permanentCache = true)?.optJSONObject("user")
     }
 
     /**
@@ -211,7 +210,8 @@ internal object ProfilePersistence {
      */
     suspend fun loadPublicProfileBundle(
         target: TargetUser?,
-        forceRefresh: Boolean = false
+        forceRefresh: Boolean = false,
+        permanentCache: Boolean = false
     ): JSONObject? = withContext(Dispatchers.IO) {
         val uid = listOf(target?.uid, target?.id)
             .firstOrNull { !it.isNullOrBlank() && it != "—" }.orEmpty().trim()
@@ -222,7 +222,11 @@ internal object ProfilePersistence {
         val root = ZyoraDataCache.getJson(
             context = appContext(),
             key = "public-user-profile:bundle:$identityKey",
-            maxAgeMs = if (forceRefresh) 0L else 300_000L
+            maxAgeMs = when {
+                forceRefresh -> 0L
+                permanentCache -> Long.MAX_VALUE
+                else -> 300_000L
+            }
         ) {
             runCatching {
                 val payload = JSONObject()
