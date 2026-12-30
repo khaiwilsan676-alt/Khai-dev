@@ -724,6 +724,9 @@ private fun leaderboardAvatarUrl(image: String, raw: String): String =
             value.startsWith("data:", true) || value.startsWith("content:", true) || value.startsWith("file:", true) -> value
             value.startsWith("http://", true) || value.startsWith("https://", true) -> value
             value.startsWith("/") -> SocketIOConfig.BASE_URL.trimEnd('/') + value
+            listOf("api/", "uploads/", "storage/", "user-uploads/", "room-dp/", "user-dp/",
+                "room-images/", "profile-images/", "profile-image/", "user-images/", "images/")
+                .any { value.startsWith(it, true) } -> SocketIOConfig.BASE_URL.trimEnd('/') + "/" + value
             else -> raw + value.removePrefix("/")
         }
     }
@@ -777,13 +780,23 @@ private fun parseSocketLeaderboardSnapshot(root: JSONObject, tab: String): Zyora
         val parsedOwnerName = listOf("ownerName", "hostName", "creatorName", "userName")
             .firstNotNullOfOrNull { key -> item.optString(key).takeIf { it.isNotBlank() } }
             ?: ownerObj?.optString("name").orEmpty()
+        val rankedId = item.optString(if (isRoomTab) "roomId" else "userId")
+            .ifBlank { item.optString("id").ifBlank { item.optString("_id") } }
+        // Room leaderboard rows sometimes carry only the room identity while the
+        // DP remains stored on the room document. Resolve it through the existing
+        // room-image endpoint instead of treating an empty avatar as a user asset.
+        val finalImage = resolvedImage.ifBlank {
+            item.optString("roomImage").ifBlank { item.optString("cover") }
+        }.ifBlank {
+            if (isRoomTab && rankedId.isNotBlank()) {
+                SocketIOConfig.BASE_URL.trimEnd('/') + "/api/rooms/image?roomId=" +
+                    java.net.URLEncoder.encode(rankedId, "UTF-8")
+            } else ""
+        }
         ZyoraRank(
-            id = item.optString(if (isRoomTab) "roomId" else "userId")
-                .ifBlank { item.optString("id").ifBlank { item.optString("_id") } },
+            id = rankedId,
             name = item.optString("name", "User"),
-            image = resolvedImage.ifBlank {
-                item.optString("roomImage").ifBlank { item.optString("cover") }
-            },
+            image = finalImage,
             coins = item.optLong("coins"),
             country = item.optString("country"),
             gender = item.optString("gender").ifBlank { "Male" },
