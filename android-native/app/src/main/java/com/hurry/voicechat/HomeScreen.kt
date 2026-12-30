@@ -1606,7 +1606,7 @@ fun HomeScreen(
                                 ) {
                                     RoomListCard(
                                         firstRoom, onRoom, Modifier.weight(1f),
-                                        entryLoading = loadingRoomId != null,
+                                        entryLoading = false,
                                         rankFrameUrl = when (firstIndex) {
                                             0 -> "https://raw.githubusercontent.com/khaiwilsan676-alt/khai_dev2/main/public/IMG_20261213_214159.png"
                                             1 -> "https://raw.githubusercontent.com/khaiwilsan676-alt/khai_dev2/main/public/IMG_20261213_214219.png"
