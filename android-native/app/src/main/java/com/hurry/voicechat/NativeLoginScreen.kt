@@ -1725,10 +1725,11 @@ private fun postAuthJson(path: String, payload: JSONObject): JSONObject {
     // failures so a brief Render/Mongo pool stall or closed socket does not
     // strand Official accounts on the login screen or duplicate account records.
     for (attempt in 0 until 2) {
-        val connection = (URL("$AUTH_API_BASE$path").openConnection() as HttpURLConnection).apply {
+        // Reuse the app-wide OkHttp connection pool for Firebase auth requests.
+        // Keep-alive avoids a fresh TCP/TLS handshake on every returning-user login.
+        val connection = ZyoraHttpGateway.openConnection(URL("$AUTH_API_BASE$path")).apply {
             requestMethod = "POST"; connectTimeout = 8000; readTimeout = 12000; doOutput = true
             setRequestProperty("Content-Type", "application/json; charset=utf-8")
-            setRequestProperty("Connection", "close")
         }
         try {
             connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
@@ -1886,7 +1887,8 @@ private fun syncHurryUser(
         .put("level", existingProfile.optInt("level", existingProfile.optInt("userLevel", 0)).coerceAtLeast(0))
         .put("exp", existingProfile.optLong("exp", existingProfile.optLong("experience", existingProfile.optLong("totalExp", 0L))).coerceAtLeast(0L))
 
-    val save = (URL("$HURRY_API_BASE/api/users").openConnection() as HttpURLConnection).apply {
+    // Use the same pooled transport as auth and the rest of the native app.
+    val save = ZyoraHttpGateway.openConnection(URL("$HURRY_API_BASE/api/users")).apply {
         requestMethod = "PUT"
         connectTimeout = 10000
         readTimeout = 15000
