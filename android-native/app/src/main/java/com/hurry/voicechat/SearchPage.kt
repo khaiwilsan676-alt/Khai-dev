@@ -113,10 +113,9 @@ fun SearchPage(onBack:()->Unit={},onOpenProfile:(RoomProfileUser)->Unit={},onOpe
         val cacheKey = "$targetTab:$q"
         val cached = searchResultCache[cacheKey]
         if (cached != null && cached.first > System.currentTimeMillis()) {
-            if (requestToken == requestId) {
-                results = cached.second
-                searching = false
-                hasSearched = true
+            if ((targetTab == "Room" && requestToken == roomRequestId) || (targetTab == "User" && requestToken == userRequestId)) {
+                if (targetTab == "Room") { roomResults=cached.second; roomSearching=false; roomHasSearched=true }
+                else { userResults=cached.second; userSearching=false; userHasSearched=true }
             }
             return
         }
@@ -204,17 +203,15 @@ fun SearchPage(onBack:()->Unit={},onOpenProfile:(RoomProfileUser)->Unit={},onOpe
                 }
             }.getOrNull()
         }
-        Log.d("ZyoraSearchTiming", "tab=" + tab + " queryLength=" + q.length + " elapsedMs=" + (SystemClock.elapsedRealtime() - searchStartedAt) + " resultCount=" + (fetched?.size ?: -1))
-        if (requestToken == requestId) {
-            // A transport/server failure is not a confirmed empty search result.
+        Log.d("ZyoraSearchTiming", "tab=" + targetTab + " queryLength=" + q.length + " elapsedMs=" + (SystemClock.elapsedRealtime() - searchStartedAt) + " resultCount=" + (fetched?.size ?: -1))
+        if ((targetTab == "Room" && requestToken == roomRequestId) || (targetTab == "User" && requestToken == userRequestId)) {
+            // Cache successful empty results too, preventing redundant searches after tab switches.
             if (fetched != null) {
-                results = fetched
-                if (fetched.isNotEmpty()) {
-                    searchResultCache[cacheKey] = System.currentTimeMillis() + 30_000L to fetched
-                    if (searchResultCache.size > 30) searchResultCache.remove(searchResultCache.keys.first())
-                }
+                if (targetTab == "Room") roomResults = fetched else userResults = fetched
+                searchResultCache[cacheKey] = System.currentTimeMillis() + 60_000L to fetched
+                if (searchResultCache.size > 40) searchResultCache.remove(searchResultCache.keys.first())
             }
-            searching = false
+            if (targetTab == "Room") roomSearching = false else userSearching = false
         }
     }
 
