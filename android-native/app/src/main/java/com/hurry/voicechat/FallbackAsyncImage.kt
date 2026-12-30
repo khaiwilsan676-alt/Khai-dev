@@ -37,15 +37,24 @@ private fun normalizeZyoraAvatarSource(raw: String): String {
         )
     }
 
-    // API routes and uploaded media are dynamic server content, not repository assets.
-    if (source.startsWith("/api/", true) || source.startsWith("/uploads/", true) ||
-        source.startsWith("/storage/", true) || source.startsWith("/user-uploads/", true)
-    ) return ZYORA_ACTIVE_API + source
+    // API routes and uploaded user/room DPs are dynamic backend media, not
+    // repository assets. Treat relative and absolute storage paths identically;
+    // otherwise "room-dp/..." and "user-dp/..." are incorrectly requested from
+    // GitHub Raw and every room surface receives a broken image URL.
+    val dynamicPrefixes = listOf(
+        "api/", "uploads/", "storage/", "user-uploads/",
+        "room-dp/", "user-dp/", "room-images/", "profile-images/",
+        "profile-image/", "user-images/"
+    )
+    val relativePath = source.trimStart('/')
+    if (dynamicPrefixes.any { relativePath.startsWith(it, true) }) {
+        return "$ZYORA_ACTIVE_API/$relativePath"
+    }
 
     // Plain asset names (including a leading "public/") are immutable static files.
-    val assetPath = source.removePrefix("/").removePrefix("public/")
+    val assetPath = relativePath.removePrefix("public/")
     if (!assetPath.contains("..")) return ZYORA_RAW_PUBLIC + assetPath
-    return ZYORA_ACTIVE_API + "/" + source.trimStart('/')
+    return "$ZYORA_ACTIVE_API/$relativePath"
 }
 
 @Composable
