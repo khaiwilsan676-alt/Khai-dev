@@ -629,7 +629,7 @@ fun MedalScreen(onBack: () -> Unit) {
                                             .height(108.dp)
                                     )
                                     Text(
-                                        text = cardMedal.name,
+                                        text = if (cardMedal.tierGroup == "charm") "Event" else cardMedal.name,
                                         color = Color(0xFFE5EEFA),
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.Medium,
@@ -1013,16 +1013,18 @@ fun MedalDetailDialog(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                // Progress / Gift Text
-                Text(
-                    text = displayMedal.giftText,
-                    color = Color(0xFFB8BCC4),
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Normal,
-                    textAlign = TextAlign.Center
-                )
+                // Optional event guidance; empty progress values are not displayed.
+                if (displayMedal.giftText.isNotBlank()) {
+                    Text(
+                        text = displayMedal.giftText,
+                        color = Color(0xFFB8BCC4),
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Normal,
+                        textAlign = TextAlign.Center
+                    )
+                }
 
-                // Niche wala text (Charm / Game / Lucky ke liye)
+                // Event-based medal description
                 if (displayMedal.descriptionText.isNotBlank()) {
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
@@ -1473,10 +1475,10 @@ fun getMedalsData(): List<MedalItem> = listOf(
     MedalItem("rich_9", "Rich", "/IMG_20261123_235821.png", "/IMG_20261123_235821.png", 9, "achievement", "black", 120, 0.5f, 200, 0.5f, "rich", "Send gifts to earn"),
     MedalItem("rich_10", "Rich", "/IMG_20261123_235841.png", "/IMG_20261123_235841.png", 10, "achievement", "black", 120, 0.5f, 200, 0.5f, "rich", "Send gifts to earn"),
 
-    // Honor: Charm (3 Tier Medal Images)
-    MedalItem("charm_1", "Charm", "/IMG_20261202_200251.png", "/IMG_20261202_200251.png", 1, "achievement", "black", 120, 0.5f, 200, 0.5f, "charm", "0/30000000000", "Receive Gift & Obtained Medal"),
-    MedalItem("charm_2", "Charm", "/IMG_20261202_200342.png", "/IMG_20261202_200342.png", 2, "achievement", "black", 120, 0.5f, 200, 0.5f, "charm", "0/20000000000", "Receive Gift & Obtained Medal"),
-    MedalItem("charm_3", "Charm", "/IMG_20261202_200322.png", "/IMG_20261202_200322.png", 3, "achievement", "black", 120, 0.5f, 200, 0.5f, "charm", "0/10000000000", "Receive Gift & Obtained Medal"),
+    // Event: Lucky Star (3 Tier Medal Images)
+    MedalItem("charm_1", "Lucky Star", "/IMG_20261202_200251.png", "/IMG_20261202_200251.png", 1, "activity", "black", 120, 0.5f, 200, 0.5f, "charm", "", "Event Based"),
+    MedalItem("charm_2", "Lucky Star", "/IMG_20261202_200342.png", "/IMG_20261202_200342.png", 2, "activity", "black", 120, 0.5f, 200, 0.5f, "charm", "", "Event Based"),
+    MedalItem("charm_3", "Lucky Star", "/IMG_20261202_200322.png", "/IMG_20261202_200322.png", 3, "activity", "black", 120, 0.5f, 200, 0.5f, "charm", "", "Event Based"),
 
     // Honor: Game
     MedalItem("game_1", "Game", "/IMG_20261202_200400.png", "/IMG_20261202_200400.png", 1, "achievement", "black", 120, 0.5f, 200, 0.5f, null, "0/50000000000", "Play any games Win the coins & obtained Medal"),
