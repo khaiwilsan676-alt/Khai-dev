@@ -625,13 +625,15 @@ fun HomeScreen(
                     }
                     NativeRoomMemoryCache.rooms = NativeRoomMemoryCache.rooms?.map { room ->
                         val item = metadataById[room.id] ?: metadataById[room.accountId] ?: return@map room
-                        val rawImage = sequenceOf("roomImage", "dp", "image", "roomDp")
+                        val rawImage = sequenceOf("roomImage", "dp", "roomDp", "image", "Room dp", "imageUrl")
                             .map { item.optString(it).trim() }
                             .firstOrNull { !isPlaceholderRoomImage(it) }.orEmpty()
+                        val imageVersion = item.optLong("imageUpdatedAt", item.optLong("updatedAt", 1L)).coerceAtLeast(1L)
                         val image = if (rawImage.isBlank()) room.image else when {
                             rawImage.startsWith("data:image/", true) ->
-                                SocketIOConfig.BASE_URL + "/api/rooms/image?roomId=" + java.net.URLEncoder.encode(room.id, "UTF-8")
-                            rawImage.startsWith("/") -> SocketIOConfig.BASE_URL + rawImage
+                                SocketIOConfig.BASE_URL.trimEnd('/') + "/api/rooms/image?roomId=" +
+                                    java.net.URLEncoder.encode(room.accountId.ifBlank { room.id }, "UTF-8") + "&v=" + imageVersion
+                            rawImage.startsWith("/") -> SocketIOConfig.BASE_URL.trimEnd('/') + rawImage
                             else -> rawImage
                         }
                         room.copy(
@@ -646,12 +648,14 @@ fun HomeScreen(
                     val id = sequenceOf("roomId", "accountId", "id", "_id")
                         .map { item.optString(it).trim() }
                         .firstOrNull { it.isNotBlank() && it != "null" } ?: return null
-                    val rawImage = sequenceOf("dp", "image", "roomDp", "Room dp")
+                    val rawImage = sequenceOf("dp", "roomDp", "Room dp", "image", "roomImage", "imageUrl")
                         .map { item.optString(it).trim() }
                         .firstOrNull { !isPlaceholderRoomImage(it) }.orEmpty()
+                    val imageVersion = item.optLong("imageUpdatedAt", item.optLong("updatedAt", 1L)).coerceAtLeast(1L)
                     val image = if (rawImage.startsWith("data:image/", true)) {
-                        SocketIOConfig.BASE_URL + "/api/rooms/image?roomId=" + java.net.URLEncoder.encode(id, "UTF-8")
-                    } else if (rawImage.startsWith("/")) SocketIOConfig.BASE_URL + rawImage else rawImage
+                        SocketIOConfig.BASE_URL.trimEnd('/') + "/api/rooms/image?roomId=" +
+                            java.net.URLEncoder.encode(item.optString("accountId").ifBlank { id }, "UTF-8") + "&v=" + imageVersion
+                    } else if (rawImage.startsWith("/")) SocketIOConfig.BASE_URL.trimEnd('/') + rawImage else rawImage
                     val country = sequenceOf("country", "countryName", "countryCode", "country_code", "flag")
                         .map { item.optString(it).trim() }
                         .firstOrNull { it.isNotBlank() && it != "null" && it != "undefined" }.orEmpty()
