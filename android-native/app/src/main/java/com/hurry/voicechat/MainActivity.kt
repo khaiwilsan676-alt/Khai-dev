@@ -495,53 +495,66 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
             authPrefs.edit().remove(localKickKey).apply()
         }
 
-        // Authenticate every entry through the existing Socket.IO preflight.
-        // Kick and owner-block checks complete before RoomPage is mounted.
-        // No HTTP request or change to the successful room UI is introduced.
+        // Open ordinary unlocked rooms immediately. The HTTP access check runs off the
+        // main thread and checks kick bans, owner blocks, and the current room lock/password.
+        // The server's room_join handler remains the final admission authority.
+        val waitForAccessBeforeOpening = room.locked || roomPassword.isNotBlank()
         roomAccessCheckInProgress = true
-        roomEntryLoading = true
-        roomEntryLoadingRoomId = room.id.takeIf { fromHomeCard }
+        roomEntryLoading = false
+        roomEntryLoadingRoomId = null
+        if (!waitForAccessBeforeOpening) {
+            RecentRoomHistory.record(context, joiningAccountId, room)
+            if (roomSession?.id != room.id) roomSession = room
+            openedRoom = room
+        }
         roomCreateScope.launch {
           try {
             val accessResult = runCatching {
-                SocketIOConfig.requestAuthenticatedSnapshot(
-                    "room_access_check",
-                    JSONObject()
-                        .put("roomId", roomIdToCheck)
-                        .put("userId", joiningAccountId)
-                        .put("password", roomPassword)
-                )
-            }
-            // A password-required / wrong-password acknowledgement may be returned as
-            // an unsuccessful Socket.IO ack. Preserve its reason instead of collapsing
-            // it into a generic checkFailed popup (which hid the password card).
-            val access = accessResult.getOrNull()
-            // Room access is authorized by the authenticated Socket.IO session; no HTTP fallback.
-            // Never let a late authorization response replace the live kick acknowledgement.
-            if (roomKickNotice != null) return@launch
-            if (access == null) {
-                val failure = accessResult.exceptionOrNull()?.message.orEmpty()
-                val passwordFailure = failure.contains("password", ignoreCase = true) ||
-                    failure.contains("incorrect", ignoreCase = true)
-                if (passwordFailure) {
-                    if (roomAccessPromptRoom?.id == room.id && roomPassword.isNotEmpty()) {
-                        roomAccessError = true
-                    } else {
-                        roomAccessPromptRoom = room
-                        roomAccessPassword = ""
-                        roomAccessError = false
+                withContext(Dispatchers.IO) {
+                    val connection = ZyoraHttpGateway.openConnection(
+                        URL(SocketIOConfig.BASE_URL.trimEnd('/') + "/api/room-access")
+                    )
+                    try {
+                        connection.requestMethod = "POST"
+                        connection.doOutput = true
+                        connection.connectTimeout = 4500
+                        connection.readTimeout = 5500
+                        connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                        val payload = JSONObject()
+                            .put("roomId", roomIdToCheck)
+                            .put("userId", joiningAccountId)
+                            .put("password", roomPassword)
+                        connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+                        val code = connection.responseCode
+                        val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+                        val responseText = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                        if (responseText.isBlank()) JSONObject().put("_httpCode", code)
+                        else JSONObject(responseText).put("_httpCode", code)
+                    } finally {
+                        connection.disconnect()
                     }
-                } else {
+                }
+            }
+            // Never let a late preflight response replace a live kick acknowledgement.
+            if (roomKickNotice != null) return@launch
+            val access = accessResult.getOrNull()
+            if (access == null) {
+                // An ordinary room stays visible and the authoritative room_join check
+                // still rejects kicked/blocked users. A locked room fails closed.
+                if (waitForAccessBeforeOpening) {
+                    openedRoom = null
+                    roomSession = null
                     roomBlockedPopup = JSONObject().put("checkFailed", true)
                 }
                 return@launch
             }
             if (access.optBoolean("blockedByOwner", false)) {
+                openedRoom = null
+                roomSession = null
                 roomBlockedPopup = JSONObject().put("blockedByOwner", true)
                 return@launch
             }
             if (access.optBoolean("kicked", false)) {
-                // Persist the expiry locally so repeat taps are rejected instantly.
                 val expiresAt = access.optLong("expiresAt", 0L)
                 if (expiresAt > System.currentTimeMillis()) {
                     authPrefs.edit().putLong("room_kick_until_${roomIdToCheck}_${joiningAccountId}", expiresAt).apply()
@@ -557,6 +570,8 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
                 (!access.optBoolean("allowed", false) &&
                     access.optString("error").equals("Password incorrect", ignoreCase = true))
             if (passwordRequired) {
+                openedRoom = null
+                roomSession = null
                 if (roomAccessPromptRoom?.id == room.id && roomPassword.isNotEmpty()) {
                     roomAccessError = true
                 } else {
@@ -567,13 +582,14 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
                 return@launch
             }
             if (!access.optBoolean("allowed", false)) {
+                openedRoom = null
+                roomSession = null
                 roomBlockedPopup = JSONObject().put("checkFailed", true)
                 return@launch
             }
             roomAccessPromptRoom = null
             roomAccessPassword = ""
             roomAccessError = false
-            // Record only after the server confirms that this account may enter.
             RecentRoomHistory.record(context, joiningAccountId, room)
             if (roomSession?.id != room.id) roomSession = room
             openedRoom = room
@@ -741,7 +757,7 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
 
     HurryTheme {
         Box(Modifier.fillMaxSize().navigationBarsPadding()) {
-            if (roomEntryLoading && roomEntryLoadingRoomId == null) BlueDotsLoadingOverlay()
+            // Room entry is optimistic; no full-screen loading overlay.
             if (roomSession != null) {
                 Box(if (openedRoom != null) Modifier.fillMaxSize() else Modifier.size(1.dp).alpha(0f)) {
                     key(roomSession!!.id) {
@@ -1014,12 +1030,7 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
                         }
                         }
                     }
-                        if (roomEntryLoadingRoomId != null && tab == HurryTab.HOME && !discoverPage) {
-                            ZyoraLoadingCard(
-                                loading = roomEntryLoading,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        }
+                        // Do not cover Homepage room cards with an entry loading card.
                     }
                 }
                 if (discoverPage && tab == HurryTab.HOME && openedMePage == null) DiscoverPage()
