@@ -413,7 +413,7 @@ fun MeScreen(onOpen: (String) -> Unit = {}, onPublicProfile: (RoomProfileUser) -
 
                 Spacer(Modifier.height(18.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    Stat(fansCount.coerceAtLeast(0).toString(), "Fans", onClick = { onOpen("Fans") })
+                    Stat(fansCount.coerceAtLeast(0).toString(), "Followers", onClick = { onOpen("Followers") })
                     DividerV()
                     Stat(followingCount.coerceAtLeast(0).toString(), nativeText(languageCode, "following"), onClick = { onOpen("Following") })
                     DividerV()
