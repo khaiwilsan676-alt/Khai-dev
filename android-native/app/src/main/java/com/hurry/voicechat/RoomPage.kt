@@ -2382,9 +2382,9 @@ fun RoomPage(
             // Home may have established the shared transport before this room was
             // opened. Join exactly once for this room screen lifecycle, then request
             // its room-scoped snapshot on the same connection.
+            // connectListener already performs the room_join, one room snapshot request,
+            // and optional chat-view subscription for this screen lifecycle.
             connectListener.call()
-            roomSocket.emitRoomAction("room_snapshot_request", JSONObject().put("roomId", roomId).put("includeLuckyBag", true))
-            if (latestShowChat) roomSocket.emitRoomAction("room_chat_view", JSONObject().put("roomId", roomId).put("userId", accountId).put("active", true))
         } else {
             roomSocket.connect()
         }
