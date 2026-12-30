@@ -619,6 +619,8 @@ fun HomeScreen(
                 onDispose { }
             } else {
                 NativeRoomCatalogueSocket.socket = socket
+                // Keep an older bootstrap ACK from replacing newer live room events.
+                var catalogueMutationVersion = 0L
                 fun applyRoomPresenceSnapshot(payload: JSONObject) {
                     val rows = payload.optJSONArray("rooms") ?: JSONArray()
                     val counts = buildMap<String, Int> {
@@ -742,6 +744,7 @@ fun HomeScreen(
                     NativeRoomCatalogueSocket.mutationRevision += 1L
                     val item = payload.optJSONObject("room") ?: return@Listener
                     val incomingRoom = parseCatalogueRoom(item) ?: return@Listener
+                    catalogueMutationVersion++
                     val previousRoom = NativeRoomMemoryCache.rooms.orEmpty().firstOrNull { it.id == incomingRoom.id }
                     val room = if (isPlaceholderRoomImage(incomingRoom.image) && !previousRoom?.image.isNullOrBlank()) {
                         incomingRoom.copy(image = previousRoom!!.image)
@@ -759,6 +762,7 @@ fun HomeScreen(
                     val payload = args.firstOrNull() as? JSONObject ?: return@Listener
                     NativeRoomCatalogueSocket.mutationRevision += 1L
                     val id = payload.optString("roomId").trim()
+                    catalogueMutationVersion++
                     val aliases = payload.optJSONArray("aliases")
                     val deletedIds = buildSet {
                         if (id.isNotBlank()) add(id)
@@ -945,7 +949,8 @@ fun HomeScreen(
                 }
                 fun applyHomeBootstrap(
                     payload: JSONObject,
-                    leaderboardVersionsAtRequest: Map<String, Long>? = null
+                    leaderboardVersionsAtRequest: Map<String, Long>? = null,
+                    catalogueVersionAtRequest: Long? = null
                 ) {
                     payload.optJSONObject("account")?.let(::applyHomeAccountSnapshot)
                     val bannerRows = payload.optJSONArray("banners") ?: JSONArray()
@@ -956,7 +961,10 @@ fun HomeScreen(
                             if (image.startsWith("https://")) add(HomeBanner(image, item.optString("link").trim()))
                         }
                     }
-                    applyRoomCatalogueSnapshot(payload.optJSONArray("rooms") ?: JSONArray())
+                    // Do not let an older bootstrap ACK overwrite room events received after request start.
+                    if (catalogueVersionAtRequest == null || catalogueMutationVersion == catalogueVersionAtRequest) {
+                        applyRoomCatalogueSnapshot(payload.optJSONArray("rooms") ?: JSONArray())
+                    }
                     val presenceRows = payload.optJSONArray("presence") ?: JSONArray()
                     val liveCounts = buildMap<String, Int> {
                         for (index in 0 until presenceRows.length()) {
@@ -1067,11 +1075,12 @@ fun HomeScreen(
                         // The ACK is a compatibility fallback if the universal push is missed.
                         universalHomeBootstrapReceived = false
                         val leaderboardVersionsAtRequest = leaderboardUpdateVersion.toMap()
+                        val catalogueVersionAtRequest = catalogueMutationVersion
                         homeBootstrapLeaderboardVersions = leaderboardVersionsAtRequest
                         socket.emit("home_bootstrap_snapshot_request", JSONObject().put("token", token), Ack { ackArgs ->
                             val payload = ackArgs.firstOrNull() as? JSONObject ?: return@Ack
                             if (payload.optBoolean("ok") && !universalHomeBootstrapReceived) {
-                                applyHomeBootstrap(payload, leaderboardVersionsAtRequest)
+                                applyHomeBootstrap(payload, leaderboardVersionsAtRequest, catalogueVersionAtRequest)
                             }
                         })
                         // The single homepage bootstrap now contains all 3 categories × 3 periods.
