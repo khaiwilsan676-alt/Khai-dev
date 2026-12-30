@@ -2564,6 +2564,13 @@ fun Lucky777(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    LaunchedEffect(context) {
+        GameArtworkPreloader.preload(context, listOf(
+            LUCKY777_BACKGROUND, LUCKY777_LOGO, LUCKY777_COIN,
+            LUCKY777_WHEEL_FRAME, LUCKY777_PEACH, LUCKY777_WATERMELON,
+            LUCKY777_SEVEN, LUCKY777_CARDS_BG
+        ))
+    }
     val scope = rememberCoroutineScope()
     val dao = remember { WalletDatabase.get(context).walletDao() }
     val authPrefs = remember(context) { context.getSharedPreferences("hurry_auth", Context.MODE_PRIVATE) }
