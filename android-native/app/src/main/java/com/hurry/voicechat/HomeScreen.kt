@@ -993,9 +993,9 @@ fun HomeScreen(
                         }
                     }
                     // Do not let an older bootstrap ACK overwrite room events received after request start.
-                    if (catalogueVersionAtRequest == null || catalogueMutationVersion == catalogueVersionAtRequest) {
-                        applyRoomCatalogueSnapshot(payload.optJSONArray("rooms") ?: JSONArray())
-                    }
+                    // Room catalogue is fetched once through HTTP below; this bootstrap
+                    // remains responsible for live presence, banners and account state.
+                    // Avoid applying a second room-list snapshot from the Socket.IO ACK.
                     // A delayed bootstrap must not roll back newer live room occupancy.
                     if (presenceVersionAtRequest == null || roomPresenceRevision == presenceVersionAtRequest) {
                         val presenceRows = payload.optJSONArray("presence") ?: JSONArray()
@@ -1113,6 +1113,9 @@ fun HomeScreen(
                 val connectListener = Emitter.Listener {
                     roomScope.launch {
                         val token = SocketIOConfig.getFirebaseIdToken() ?: return@launch
+                        // One HTTP catalogue snapshot per Home connection. Existing cards stay
+                        // visible from memory/Room DB; Socket.IO universal events apply live deltas.
+                        requestHomeRoomRefresh()
                         // Store inventory is a live subscription, not a homepage data fetch.
                         socket.emit("store_inventory_subscribe", JSONObject().put("userId", checkInUserId).put("token", token))
                         // The ACK is a compatibility fallback if the universal push is missed.
