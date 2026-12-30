@@ -33,6 +33,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
 
 data class ActiveUserNative(val accountId:String,val name:String,val image:String,val country:String="",val level:Int=0,val gender:String="")
 
@@ -92,7 +93,7 @@ fun ActiveUsers(
   val limiter = kotlinx.coroutines.sync.Semaphore(4)
   kotlinx.coroutines.coroutineScope {
    unresolved.forEach { user ->
-    kotlinx.coroutines.launch(kotlinx.coroutines.Dispatchers.IO) {
+    launch(kotlinx.coroutines.Dispatchers.IO) {
      limiter.withPermit {
       val country = runCatching {
        loadRoomProfileCountry(context, user.accountId, user.name, user.image, user.country)
