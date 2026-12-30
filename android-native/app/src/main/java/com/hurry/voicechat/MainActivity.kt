@@ -503,7 +503,7 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
         roomEntryLoadingRoomId = room.id.takeIf { fromHomeCard }
         roomCreateScope.launch {
           try {
-            val access = runCatching {
+            val accessResult = runCatching {
                 SocketIOConfig.requestAuthenticatedSnapshot(
                     "room_access_check",
                     JSONObject()
@@ -511,12 +511,29 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
                         .put("userId", joiningAccountId)
                         .put("password", roomPassword)
                 )
-            }.getOrNull()
+            }
+            // A password-required / wrong-password acknowledgement may be returned as
+            // an unsuccessful Socket.IO ack. Preserve its reason instead of collapsing
+            // it into a generic checkFailed popup (which hid the password card).
+            val access = accessResult.getOrNull()
             // Room access is authorized by the authenticated Socket.IO session; no HTTP fallback.
             // Never let a late authorization response replace the live kick acknowledgement.
             if (roomKickNotice != null) return@launch
             if (access == null) {
-                roomBlockedPopup = JSONObject().put("checkFailed", true)
+                val failure = accessResult.exceptionOrNull()?.message.orEmpty()
+                val passwordFailure = failure.contains("password", ignoreCase = true) ||
+                    failure.contains("incorrect", ignoreCase = true)
+                if (passwordFailure) {
+                    if (roomAccessPromptRoom?.id == room.id && roomPassword.isNotEmpty()) {
+                        roomAccessError = true
+                    } else {
+                        roomAccessPromptRoom = room
+                        roomAccessPassword = ""
+                        roomAccessError = false
+                    }
+                } else {
+                    roomBlockedPopup = JSONObject().put("checkFailed", true)
+                }
                 return@launch
             }
             if (access.optBoolean("blockedByOwner", false)) {
