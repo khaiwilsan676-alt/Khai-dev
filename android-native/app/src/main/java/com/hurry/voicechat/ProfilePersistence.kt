@@ -197,10 +197,11 @@ internal object ProfilePersistence {
     }
 
     suspend fun loadLevelProfile(target: TargetUser?): JSONObject? = withContext(Dispatchers.IO) {
-        // Level/EXP is part of the authenticated MongoDB-backed public profile
-        // bundle. Reuse its Socket.IO snapshot instead of issuing a separate
-        // HTTP GET to /api/level/profile or retrying after an artificial delay.
-        loadPublicProfileBundle(target, forceRefresh = true)?.optJSONObject("user")
+        // Level/EXP is already included in the authenticated public-profile bundle.
+        // Reuse its 5-minute cache and in-flight request coalescing instead of
+        // forcing a new socket round-trip every time a level view is opened.
+        // Profile mutations invalidate this bundle through the existing cache key.
+        loadPublicProfileBundle(target)?.optJSONObject("user")
     }
 
     /**
