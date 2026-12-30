@@ -1444,9 +1444,17 @@ fun NativeOwnedFrameShowcase(userId: String, onDataLoaded: ((Boolean) -> Unit)? 
         if (userId.isNotBlank()) withContext(Dispatchers.IO) {
             runCatching {
                 val items = loadNativeStoreInventorySnapshot(appContext, userId) ?: error("Inventory unavailable")
+                // Public Profile may be viewing another user. Persist this one
+                // authoritative snapshot so the header overlay and Frame section
+                // render from the same current inventory without another request.
+                writeNativeStoreInventoryCache(appContext, userId, items)
                 (0 until items.length()).map { items.getJSONObject(it) }
                     .filter { it.optString("tab") == "Avatar Frame" && it.optLong("expiresAt") > System.currentTimeMillis() }
-            }.onSuccess { frames = it; onDataLoaded?.invoke(it.isNotEmpty()) }
+            }.onSuccess {
+                frames = it
+                nativeAvatarFrameRefreshVersions[userId] = (nativeAvatarFrameRefreshVersions[userId] ?: 0L) + 1L
+                onDataLoaded?.invoke(it.isNotEmpty())
+            }
         }
     }
     LaunchedEffect(frames) {
@@ -2702,7 +2710,7 @@ fun StorePage(onBack: () -> Unit = {}, initialView: String = "store", userId: St
                                         cacheVideo = true
                                     )
                                 } else {
-                                    AsyncImage(model = StoreAssetBase + source, contentDescription = null, modifier = Modifier.fillMaxSize())
+                                    AsyncImage(model = nativeStoreAssetUrl(item, source), contentDescription = null, modifier = Modifier.fillMaxSize())
                                 }
                             }
                         }
