@@ -169,9 +169,10 @@ fun SearchPage(onBack:()->Unit={},onOpenProfile:(RoomProfileUser)->Unit={},onOpe
                             val rawRoomImage = sequenceOf("dp", "image", "roomDp", "roomImage", "avatarUrl", "profileImage")
                                 .map { u.optString(it, "").trim() }
                                 .firstOrNull { it.isNotEmpty() && it != "null" && it != "undefined" }.orEmpty()
+                            val roomImageVersion = u.optLong("imageUpdatedAt", u.optLong("updatedAt", 1L)).coerceAtLeast(1L)
                             val roomImage = when {
                                 rawRoomImage.startsWith("data:image/", true) || rawRoomImage.isBlank() ->
-                                    "https://zyora-group-voice-chat.onrender.com/api/rooms/image?roomId=${URLEncoder.encode(roomId, "UTF-8")}"
+                                    "https://zyora-group-voice-chat.onrender.com/api/rooms/image?roomId=${URLEncoder.encode(roomId, "UTF-8")}&v=$roomImageVersion"
                                 rawRoomImage.startsWith("/") -> "https://zyora-group-voice-chat.onrender.com$rawRoomImage"
                                 else -> rawRoomImage
                             }
