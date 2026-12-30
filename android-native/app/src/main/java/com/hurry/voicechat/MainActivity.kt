@@ -971,8 +971,10 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
                                 "SVIP6" -> SVIP6Page(userName = authPrefs.getString("name", "User").orEmpty().ifBlank { "User" }, userAvatarUrl = authPrefs.getString("image", "").orEmpty().takeIf { it.isNotBlank() }, onBack = { openedMePage = null }, initialTabIndex = 5, onTabSelected = { index -> openedMePage = when (index) { 0 -> "SVIP"; 1 -> "SVIP2"; 2 -> "SVIP3"; 3 -> "SVIP4"; 4 -> "SVIP5"; 5 -> "SVIP6"; else -> null } })
                                 "Language Setting" -> LanguagePage(selectedLanguage = languageCode, onLanguageSelected = { code -> languageCode = code; languagePrefs.edit().putString("appLanguage", code).apply() }, onBack = { openedMePage = null })
                                 "Settings" -> SettingsPage(languageCode = languageCode, onBack = { openedMePage = null }, onLogout = {
-                                    // Fully end the previous Firebase session and clear cached auth identity.
-                                    FirebaseAuth.getInstance().signOut()
+                                    // Tear down the previous account's authenticated transport before
+                                    // Firebase emits its asynchronous signed-out state change. This
+                                    // guarantees the next login creates a fresh socket with its own token.
+                                    SocketIOConfig.resetAuthenticatedSession()
                                     authPrefs.edit()
                                         .remove("uid")
                                         .remove("name")
@@ -981,7 +983,9 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
                                         .remove("accountId")
                                         .remove("email")
                                         .remove("idToken")
+                                        .remove("deviceSessionToken")
                                         .apply()
+                                    FirebaseAuth.getInstance().signOut()
                                     openedMePage = null
                                     onLogout()
                                 })
