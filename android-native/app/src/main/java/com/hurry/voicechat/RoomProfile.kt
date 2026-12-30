@@ -316,50 +316,11 @@ fun RoomProfile(
     var followBusy by remember { mutableStateOf(false) }
     // Prevent an older profile GET from overwriting a newer Follow/Unfollow tap.
     var followStateVersion by remember(user.uid, user.id, user.accountId) { mutableIntStateOf(0) }
-    // Keep Room Profile's follow button and follower count synchronized from the
-    // canonical server event without a refresh or follow-state GET.
-    DisposableEffect(myFollowId, targetFollowId) {
-        if (myFollowId.isBlank() || targetFollowId.isBlank()) return@DisposableEffect onDispose { }
-        val socketOptions = IO.Options().apply { transports = arrayOf("websocket"); reconnection = true; reconnectionAttempts = Int.MAX_VALUE }
-        val socket = SocketIOConfig.acquireSharedSocket("core-events", socketOptions)
-        val listener = Emitter.Listener { args ->
-            val event = args.firstOrNull() as? org.json.JSONObject ?: return@Listener
-            val targetAliases = event.optJSONArray("targetAliases")
-            val matchesTarget = targetFollowId == event.optString("targetUid") ||
-                (0 until (targetAliases?.length() ?: 0)).any { targetAliases?.optString(it) == targetFollowId }
-            if (!matchesTarget) return@Listener
-            val followerAliases = event.optJSONArray("followerAliases")
-            val matchesViewer = myFollowId == event.optString("followerId") ||
-                (0 until (followerAliases?.length() ?: 0)).any { followerAliases?.optString(it) == myFollowId }
-            android.os.Handler(android.os.Looper.getMainLooper()).post {
-                if (matchesViewer) isFollowing = event.optBoolean("isFollowing", event.optString("action") == "follow")
-                if (event.has("followers")) followersCount = event.optInt("followers")
-                followStateVersion++
-                if (matchesViewer) {
-                    kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
-                        SocialFollowApi.cacheSnapshot(
-                            context, targetFollowId,
-                            SocialFollowSnapshot(
-                                followers = event.optInt("followers", followersCount.coerceAtLeast(0)),
-                                isFollowing = event.optBoolean("isFollowing", event.optString("action") == "follow")
-                            )
-                        )
-                    }
-                }
-            }
-        }
-        socket.on("follow_updated", listener)
-        socket.connect()
-        onDispose {
-            socket.off("follow_updated", listener)
-            SocketIOConfig.releaseSharedSocket("core-events", socket)
-        }
-    }
     LaunchedEffect(user.uid, user.id, user.accountId, myFollowId) {
         if (myFollowId.isNotBlank() && targetFollowId.isNotBlank()) {
             val requestVersion = followStateVersion
             val cached = withContext(Dispatchers.IO) {
-                SocialFollowApi.cachedSnapshot(context, targetFollowId)
+                SocialFollowApi.cachedSnapshot(context, myFollowId, targetFollowId)
             }
             if (requestVersion == followStateVersion && !followBusy) {
                 cached?.let {
@@ -398,7 +359,7 @@ fun RoomProfile(
                     followStateVersion++
                     coroutineScope.launch(Dispatchers.IO) {
                         SocialFollowApi.cacheSnapshot(
-                            context, targetFollowId,
+                            context, myFollowId, targetFollowId,
                             SocialFollowSnapshot(
                                 followers = event.optInt("followers", followersCount.coerceAtLeast(0)),
                                 isFollowing = event.optBoolean("isFollowing", action == "follow")
@@ -860,7 +821,7 @@ fun RoomProfile(
                                                             isFollowing = previousFollowing
                                                             followersCount = previousCount
                                                             withContext(Dispatchers.IO) {
-                                                                SocialFollowApi.cacheSnapshot(context, targetFollowId, SocialFollowSnapshot(followers = previousCount, isFollowing = previousFollowing))
+                                                                SocialFollowApi.cacheSnapshot(context, myFollowId, targetFollowId, SocialFollowSnapshot(followers = previousCount, isFollowing = previousFollowing))
                                                             }
                                                         }
                                                     } finally {
