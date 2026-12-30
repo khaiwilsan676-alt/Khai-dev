@@ -110,8 +110,35 @@ private suspend fun loadProfileVisitors(
         }.getOrNull()
         return processVisitorRows(cached?.optJSONArray("visitors") ?: JSONArray())
     }
-    cachedVisitors()
-
+    val cached = cachedVisitors()
+    runCatching {
+        val token = SocketIOConfig.getFirebaseIdToken() ?: error("Please sign in again.")
+        val encodedUser = java.net.URLEncoder.encode(userId, "UTF-8")
+        val encodedType = java.net.URLEncoder.encode(type, "UTF-8")
+        val endpoint = URL("$VISITOR_API/api/profile-visitors?userId=$encodedUser&type=$encodedType&compact=true")
+        val connection = ZyoraHttpGateway.openConnection(endpoint).apply {
+            requestMethod = "GET"
+            connectTimeout = 8000
+            readTimeout = 10000
+            useCaches = false
+            setRequestProperty("Authorization", "Bearer $token")
+            setRequestProperty("Cache-Control", "no-store")
+            setRequestProperty("Pragma", "no-cache")
+        }
+        try {
+            val code = connection.responseCode
+            if (code !in 200..299) error("Visitor API HTTP $code")
+            val response = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+            val rows = response.optJSONArray("visitors") ?: JSONArray()
+            NativeIndexDatabase(context).saveProfile(
+                "visitor_history:" + userId + ":" + type,
+                JSONObject().put("visitors", rows).put("updatedAt", System.currentTimeMillis())
+            )
+            processVisitorRows(rows)
+        } finally {
+            connection.disconnect()
+        }
+    }.getOrElse { cached }
 }
 
 private fun visitorDate(t: Long) =
