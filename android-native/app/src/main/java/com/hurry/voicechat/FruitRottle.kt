@@ -3038,6 +3038,12 @@ private fun FrRulesDialog(
 @Composable
 fun FruitRottle(onClose: () -> Unit = {}) {
     val context = LocalContext.current
+    LaunchedEffect(context) {
+        GameArtworkPreloader.preload(context, listOf(
+            FR_BG, FR_LOGO, FR_TABLE, FR_TRAY, FR_COIN,
+            FR_CROWN, FR_RANK_TOP, FR_HELP, FR_SETTINGS, FR_CLOSE
+        ))
+    }
     val scope = rememberCoroutineScope()
     val authPrefs = remember(context) { context.getSharedPreferences("hurry_auth", Context.MODE_PRIVATE) }
     val walletPrefs = remember(context) { context.getSharedPreferences("zyora_wallet_cache", Context.MODE_PRIVATE) }
