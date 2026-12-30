@@ -172,7 +172,7 @@ abstract class HurryDatabase : RoomDatabase() {
 // Process-wide fast cache: survives HomeScreen being removed during tab changes.
 private object NativeRoomMemoryCache {
     var rooms by mutableStateOf<List<HurryRoom>?>(null)
-    var liveRoomCounts by mutableStateOf>(emptyMap())
+    var liveRoomCounts by mutableStateOf<Map<String, Int>>(emptyMap())
     var lastRefreshAt: Long = 0L
     var refreshInFlight: Boolean = false
 }
