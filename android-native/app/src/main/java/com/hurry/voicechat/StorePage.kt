@@ -1903,10 +1903,8 @@ fun StorePage(onBack: () -> Unit = {}, initialView: String = "store", userId: St
         val query = searchQuery.trim()
         if (sendItem != null && query.length >= 2) {
             val found = withContext(Dispatchers.IO) { runCatching {
-                val response = SocketIOConfig.requestAuthenticatedSnapshot(
-                    "search_users",
-                    JSONObject().put("query", query)
-                )
+                HurryApi.searchUsersById(query)
+                    ?: throw IllegalStateException("Store user search HTTP request failed")
                 val array = response.optJSONArray("users") ?: JSONArray()
                 (0 until array.length()).mapNotNull { index ->
                     array.optJSONObject(index)?.takeIf {
