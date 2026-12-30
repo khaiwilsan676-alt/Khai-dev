@@ -216,6 +216,15 @@ fun RoomCupSheet(roomId:String,userId:String,userName:String,userImage:String,on
     var entries by remember { mutableStateOf(emptyList<CupEntry>()) }
     var mine by remember { mutableStateOf<CupEntry?>(null) }
     var loading by remember { mutableStateOf(true) }
+    // Every period/room request gets a bounded wait. A missed socket snapshot must
+    // never leave the sheet displaying an endless spinner.
+    var snapshotRevision by remember { mutableIntStateOf(0) }
+    LaunchedEffect(roomId, period, roomSocket) {
+        loading = true
+        val requestedRevision = snapshotRevision
+        kotlinx.coroutines.delay(8_000L)
+        if (snapshotRevision == requestedRevision) loading = false
+    }
 
     // The Room Cup bootstrap also returns the room roster when Online Users
     // is selected, so opening this sheet needs only one initial Socket.IO request.
@@ -296,6 +305,7 @@ fun RoomCupSheet(roomId:String,userId:String,userName:String,userImage:String,on
             val snapshotEntries = (0 until array.length()).mapNotNull { index -> array.optJSONObject(index)?.let(::parseSnapshotEntry) }
             entries = snapshotEntries
             mine = payload.optJSONObject("currentUser")?.let(::parseSnapshotEntry)
+            snapshotRevision++
 
             // Weekly snapshots can contain an older avatar URL than the user's
             // current Public Profile. Reconcile visible leaderboard identities from
@@ -341,7 +351,7 @@ fun RoomCupSheet(roomId:String,userId:String,userName:String,userImage:String,on
             }
             // Share the exact Room Cup weekly total with Room Support.
             // This is a local read-through cache; no extra network request is made.
-            if (period == "weekly") {
+            if (period == "weekly" && payload.has("totalRoomCoins") && !payload.isNull("totalRoomCoins")) {
                 context.getSharedPreferences("zyora_room_cup_weekly_cache", android.content.Context.MODE_PRIVATE)
                     .edit()
                     .putLong("weekly_room_coins_$roomId", payload.optLong("totalRoomCoins", 0L).coerceAtLeast(0L))
