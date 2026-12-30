@@ -71,22 +71,41 @@ fun ActiveUsers(
  val context = LocalContext.current
  var countryByUser by remember { mutableStateOf<Map<String,String>>(emptyMap()) }
  LaunchedEffect(roomUsers) {
-  // Resolve member countries concurrently with a small cap. The previous
-  // sequential remote profile lookups made this sheet wait for every user in turn.
-  val profiles = kotlinx.coroutines.coroutineScope {
-   val limiter = kotlinx.coroutines.sync.Semaphore(4)
-   roomUsers.asSequence().filter { it.accountId.isNotBlank() }.distinctBy { it.accountId }.toList().map { user ->
-    async(kotlinx.coroutines.Dispatchers.IO) {
+  val uniqueUsers = roomUsers.asSequence()
+   .filter { it.accountId.isNotBlank() }
+   .distinctBy { it.accountId }
+   .toList()
+
+  // Populate every row from the roster/on-device cache immediately. Do not make
+  // the visible member list wait for remote country lookups to finish.
+  val initialCountries = uniqueUsers.mapNotNull { user ->
+   val country = user.country.ifBlank {
+    if (user.accountId.trim() == "1001") "Singapore"
+    else ActiveUsersCountryCache.get(context, user.accountId).orEmpty()
+   }
+   country.takeIf { it.isNotBlank() }?.let { user.accountId to it }
+  }.toMap()
+  countryByUser = initialCountries
+
+  val unresolved = uniqueUsers.filter { it.accountId !in initialCountries }
+  val limiter = kotlinx.coroutines.sync.Semaphore(4)
+  kotlinx.coroutines.coroutineScope {
+   unresolved.forEach { user ->
+    kotlinx.coroutines.launch(kotlinx.coroutines.Dispatchers.IO) {
      limiter.withPermit {
-      val country = if (user.accountId.trim() == "1001") "Singapore" else ActiveUsersCountryCache.get(context,user.accountId) ?: runCatching {
+      val country = runCatching {
        loadRoomProfileCountry(context, user.accountId, user.name, user.image, user.country)
-      }.getOrDefault(user.country).also { ActiveUsersCountryCache.put(context,user.accountId,it) }
-      user.accountId to country
+      }.getOrDefault(user.country)
+      ActiveUsersCountryCache.put(context, user.accountId, country)
+      if (country.isNotBlank()) {
+       withContext(kotlinx.coroutines.Dispatchers.Main) {
+        countryByUser = countryByUser + (user.accountId to country)
+       }
+      }
      }
     }
-   }.awaitAll().toMap()
+   }
   }
-  countryByUser = profiles
  }
  Box(Modifier.fillMaxSize(),contentAlignment=Alignment.BottomCenter){
   Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha=.30f)).clickable(onClick=onClose))
