@@ -968,7 +968,6 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
 
     // Warm in-memory + disk cache so screen doesn't reload again & again
     var leaderboardCache by remember { mutableStateOf(LeaderboardSmartCache.snapshot()) }
-    var showInitialLoading by remember { mutableStateOf(false) }
     // Cold opens use the same white/cyan loading page as Room Support, but the
     // overlay is bounded so a stalled socket can never leave a 5-minute loader.
 
@@ -1187,17 +1186,7 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
     val cachedLeaderboard = leaderboardCache[leaderboardKey]
     val leaderboardRows = cachedLeaderboard?.rows.orEmpty()
     val leaderboardEndsAt = cachedLeaderboard?.endsAt ?: 0L
-    LaunchedEffect(tab, period, cachedLeaderboard) {
-        if (cachedLeaderboard != null) {
-            showInitialLoading = false
-        } else {
-            showInitialLoading = true
-            // Never block the leaderboard behind a long splash on cold/new-user opens.
-            // The HTTP bundle continues in the background and replaces this state when ready.
-            delay(2_000L)
-            showInitialLoading = false
-        }
-    }
+    // Render the leaderboard immediately; data fills in from disk cache / HTTP bundle.
     var leaderboardNow by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var ownRoom by remember { mutableStateOf<ZyoraOwnRoom?>(null) }
 
@@ -1872,13 +1861,6 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
                     )
                 }
             }
-        }
-
-        if (showInitialLoading && cachedLeaderboard == null) {
-            LeaderboardSplashLoadingPage(
-                progress = 0.92f,
-                modifier = Modifier.fillMaxSize()
-            )
         }
 
         if (showRules) {
