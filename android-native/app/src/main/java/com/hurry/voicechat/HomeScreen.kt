@@ -215,10 +215,17 @@ internal fun requestHomeRoomRefresh() {
                 val raw = sequenceOf("dp", "roomDp", "Room dp", "image", "roomImage", "imageUrl").map { item.optString(it).trim() }
                     .firstOrNull { !isPlaceholderRoomImage(it) }.orEmpty()
                 val imageVersion = item.optLong("imageUpdatedAt", item.optLong("updatedAt", 1L)).coerceAtLeast(1L)
-                val image = if (raw.startsWith("data:image/", true))
-                    SocketIOConfig.BASE_URL.trimEnd('/') + "/api/rooms/image?roomId=" +
-                        java.net.URLEncoder.encode(item.optString("accountId").ifBlank { id }, "UTF-8") + "&v=" + imageVersion
-                else if (raw.startsWith("/")) SocketIOConfig.BASE_URL.trimEnd('/') + raw else raw
+                // Catalogue snapshots can omit the custom DP for newly connected users.
+                // Resolve the authoritative stored image by room/account ID instead of showing
+                // the default avatar until an owner later edits the room.
+                val imageRoomId = item.optString("accountId").ifBlank { id }
+                val image = when {
+                    raw.startsWith("data:image/", true) || raw.isBlank() ->
+                        SocketIOConfig.BASE_URL.trimEnd('/') + "/api/rooms/image?roomId=" +
+                            java.net.URLEncoder.encode(imageRoomId, "UTF-8") + "&v=" + imageVersion
+                    raw.startsWith("/") -> SocketIOConfig.BASE_URL.trimEnd('/') + raw
+                    else -> raw
+                }
                 val country = sequenceOf("country", "countryName", "countryCode", "country_code", "flag")
                     .map { item.optString(it).trim() }.firstOrNull { it.isNotBlank() && it != "null" && it != "undefined" }.orEmpty()
                 add(HurryRoom(id, item.optString("name", item.optString("roomName", "Room")), image,
@@ -656,10 +663,16 @@ fun HomeScreen(
                         .map { item.optString(it).trim() }
                         .firstOrNull { !isPlaceholderRoomImage(it) }.orEmpty()
                     val imageVersion = item.optLong("imageUpdatedAt", item.optLong("updatedAt", 1L)).coerceAtLeast(1L)
-                    val image = if (rawImage.startsWith("data:image/", true)) {
-                        SocketIOConfig.BASE_URL.trimEnd('/') + "/api/rooms/image?roomId=" +
-                            java.net.URLEncoder.encode(item.optString("accountId").ifBlank { id }, "UTF-8") + "&v=" + imageVersion
-                    } else if (rawImage.startsWith("/")) SocketIOConfig.BASE_URL.trimEnd('/') + rawImage else rawImage
+                    // A missing DP field in a catalogue payload is not proof that the
+                    // room has no custom image. Ask the canonical room-image endpoint.
+                    val imageRoomId = item.optString("accountId").ifBlank { id }
+                    val image = when {
+                        rawImage.startsWith("data:image/", true) || rawImage.isBlank() ->
+                            SocketIOConfig.BASE_URL.trimEnd('/') + "/api/rooms/image?roomId=" +
+                                java.net.URLEncoder.encode(imageRoomId, "UTF-8") + "&v=" + imageVersion
+                        rawImage.startsWith("/") -> SocketIOConfig.BASE_URL.trimEnd('/') + rawImage
+                        else -> rawImage
+                    }
                     val country = sequenceOf("country", "countryName", "countryCode", "country_code", "flag")
                         .map { item.optString(it).trim() }
                         .firstOrNull { it.isNotBlank() && it != "null" && it != "undefined" }.orEmpty()
