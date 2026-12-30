@@ -11,13 +11,16 @@ import java.net.URL
 
 /**
  * Fire-and-forget warm for first open / new users.
- * Pulls room catalogue + daily leaderboard in parallel so Home and Leaderboard
- * are not stuck on empty caches waiting on a cold Render instance.
+ * Pulls room catalogue + daily/weekly/monthly leaderboard in parallel so Home
+ * and Leaderboard are not stuck on empty caches waiting on a cold Render instance.
  * Does not block UI. Safe to call multiple times.
  */
 object ZyoraStartupWarm {
     @Volatile private var roomsStarted = false
     @Volatile private var leaderboardStarted = false
+
+    private val PERIODS = listOf("daily", "weekly", "monthly")
+    private val TABS = listOf("honour", "charm", "room")
 
     fun warmAfterLogin(context: Context) {
         warmRooms(context)
@@ -34,36 +37,44 @@ object ZyoraStartupWarm {
         if (leaderboardStarted) return
         leaderboardStarted = true
         val app = context.applicationContext
-        Thread({
-            var connection: HttpURLConnection? = null
-            try {
-                val url = URL(
-                    SocketIOConfig.BASE_URL.trimEnd('/') +
-                        "/api/leaderboard/bundle?period=daily"
-                )
-                connection = ZyoraHttpGateway.openConnection(url) as HttpURLConnection
-                connection.requestMethod = "GET"
-                connection.connectTimeout = 4000
-                connection.readTimeout = 8000
-                connection.setRequestProperty("Accept", "application/json")
-                connection.setRequestProperty("Cache-Control", "no-cache")
-                if (connection.responseCode !in 200..299) return@Thread
-                val envelope = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
-                val snapshots = envelope.optJSONObject("snapshots") ?: return@Thread
-                val prefs = app.getSharedPreferences("zyora_leaderboard_smart_cache_v1", Context.MODE_PRIVATE)
-                val editor = prefs.edit()
-                for (tab in listOf("honour", "charm", "room")) {
-                    val snap = snapshots.optJSONObject(tab) ?: continue
-                    val disk = snapshotToDiskJson(snap, tab) ?: continue
-                    editor.putString("$tab|daily", disk)
-                }
-                editor.apply()
-            } catch (_: Throwable) {
-                // Leaderboard screen will retry on open.
-            } finally {
-                runCatching { connection?.disconnect() }
+        // Parallel: daily + weekly + monthly so every period tab is warm, not only daily.
+        for (period in PERIODS) {
+            Thread({
+                warmLeaderboardPeriod(app, period)
+            }, "zyora-warm-lb-$period").start()
+        }
+    }
+
+    private fun warmLeaderboardPeriod(app: Context, period: String) {
+        var connection: HttpURLConnection? = null
+        try {
+            val url = URL(
+                SocketIOConfig.BASE_URL.trimEnd('/') +
+                    "/api/leaderboard/bundle?period=" +
+                    java.net.URLEncoder.encode(period, "UTF-8")
+            )
+            connection = ZyoraHttpGateway.openConnection(url) as HttpURLConnection
+            connection.requestMethod = "GET"
+            connection.connectTimeout = 4000
+            connection.readTimeout = 8000
+            connection.setRequestProperty("Accept", "application/json")
+            connection.setRequestProperty("Cache-Control", "no-cache")
+            if (connection.responseCode !in 200..299) return
+            val envelope = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+            val snapshots = envelope.optJSONObject("snapshots") ?: return
+            val prefs = app.getSharedPreferences("zyora_leaderboard_smart_cache_v1", Context.MODE_PRIVATE)
+            val editor = prefs.edit()
+            for (tab in TABS) {
+                val snap = snapshots.optJSONObject(tab) ?: continue
+                val disk = snapshotToDiskJson(snap, tab) ?: continue
+                editor.putString("$tab|$period", disk)
             }
-        }, "zyora-warm-leaderboard").start()
+            editor.apply()
+        } catch (_: Throwable) {
+            // Leaderboard screen will retry on open.
+        } finally {
+            runCatching { connection?.disconnect() }
+        }
     }
 
     /** Convert server snapshot shape to LeaderboardSmartCache disk JSON (rows + endsAt). */
