@@ -1385,7 +1385,7 @@ fun PublicProfileScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Text(userName, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.Black)
+                            Text(userName, fontSize = if (userName.trim().split(Regex("\\s+")).size <= 8) 20.sp else 18.sp, fontWeight = FontWeight.Bold, color = Color.Black)
 
                             Box(
                                 modifier = Modifier
