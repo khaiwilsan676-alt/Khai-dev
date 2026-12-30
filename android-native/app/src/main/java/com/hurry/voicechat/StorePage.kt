@@ -1824,7 +1824,7 @@ fun StorePage(onBack: () -> Unit = {}, initialView: String = "store", userId: St
             storeScope.launch {
                 val token = SocketIOConfig.getFirebaseIdToken() ?: return@launch
                 socket.emit("store_inventory_subscribe",
-                    JSONObject().put("userId", storeInventoryUserId).put("token", token))
+                    JSONObject().put("userId", storeInventoryUserId).put("token", token).put("snapshot", false))
             }
         }
         val walletListener = io.socket.emitter.Emitter.Listener { args ->
@@ -1895,6 +1895,42 @@ fun StorePage(onBack: () -> Unit = {}, initialView: String = "store", userId: St
                 .maxByOrNull { it.optLong("purchasedAt", 0L) }
                 ?.optString("tab").orEmpty()
             if (nativeStoreTabs.any { it.id == newestTab }) activeTab = newestTab
+        }
+    }
+    // Load the first authoritative Store/Bag snapshot over one authenticated
+    // HTTP request. Socket.IO remains connected only for subsequent live changes.
+    LaunchedEffect(storeInventoryUserId) {
+        if (storeInventoryUserId.isBlank()) return@LaunchedEffect
+        val token = SocketIOConfig.getFirebaseIdToken() ?: return@LaunchedEffect
+        val response = HurryApi.storeInventorySnapshot(storeInventoryUserId, token) ?: return@LaunchedEffect
+        if (purchaseBusy) return@LaunchedEffect
+        val items = response.optJSONArray("items") ?: return@LaunchedEffect
+        val snapshot = JSONArray(items.toString())
+        serverInventory = snapshot
+        writeNativeStoreInventoryCache(appContext, storeInventoryUserId, snapshot)
+        val now = System.currentTimeMillis()
+        val nextOwned = mutableListOf<String>()
+        val nextEquipped = mutableListOf<String>()
+        val nextExpiries = mutableMapOf<String, Long>()
+        for (index in 0 until snapshot.length()) {
+            val item = snapshot.optJSONObject(index) ?: continue
+            val id = item.optString("itemId")
+            val expiry = item.optLong("expiresAt")
+            if (id.isBlank() || (expiry > 0L && expiry <= now) ||
+                item.optString("status", "active") == "pending") continue
+            nextOwned.add(id)
+            if (expiry > 0L) nextExpiries[id] = expiry
+            if (item.optBoolean("equipped")) nextEquipped.add(id)
+        }
+        ownedIds.clear()
+        ownedIds.addAll(nextOwned)
+        equippedIds.clear()
+        equippedIds.addAll(nextEquipped)
+        expiryById.clear()
+        expiryById.putAll(nextExpiries)
+        if (response.has("balance")) {
+            balance = response.optLong("balance", balance.toLong())
+                .coerceAtLeast(0L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
         }
     }
     LaunchedEffect(sendItem, searchQuery) {
