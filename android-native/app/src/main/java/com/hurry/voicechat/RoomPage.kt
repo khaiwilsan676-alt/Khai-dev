@@ -2415,7 +2415,9 @@ fun RoomPage(
 
     Box(
         Modifier.fillMaxSize().background(Color.Black)
-            .onGloballyPositioned { roomRootSize = it.size }
+            .onGloballyPositioned { coordinates ->
+                if (coordinates.isAttached) roomRootSize = coordinates.size
+            }
             .pointerInput(musicControllerVisible, musicControllerMinimized, musicControllerBounds) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
@@ -2913,8 +2915,10 @@ Column(Modifier.fillMaxSize()) { // REMOVED imePadding() FROM HERE TO PREVENT TO
                             model="https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/file_0000000019c4821180028eebae10dbfc.png",
                             contentDescription="Gift",
                             modifier=Modifier.size(56.dp).onGloballyPositioned { coordinates ->
-                                luckyGiftOrigin = coordinates.positionInRoot() + Offset(coordinates.size.width / 2f, coordinates.size.height / 2f)
-                            }.clickable{showGift=true}.scale(1.1f),
+                                if (coordinates.isAttached) {
+                                    luckyGiftOrigin = coordinates.positionInRoot() + Offset(coordinates.size.width / 2f, coordinates.size.height / 2f)
+                                }
+                            }.clickable{showGift=true}.scale(1.1f), 
                             contentScale=ContentScale.Fit
                         )
                         Row(Modifier.weight(1f),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp,Alignment.End)){
@@ -3294,7 +3298,9 @@ if (musicControllerVisible && miniMusicTrack != null && !musicControllerMinimize
                     .padding(bottom = 60.dp)
                     .fillMaxWidth()
                     .height(160.dp)
-                    .onGloballyPositioned { musicControllerBounds = it.boundsInRoot() }
+                    .onGloballyPositioned { coordinates ->
+                        if (coordinates.isAttached) musicControllerBounds = coordinates.boundsInRoot()
+                    }
                     // Transform the entire card layer, including its black surface and rounded clip.
                     .graphicsLayer { translationY = musicCardDragOffset.value }
                     .clip(RoundedCornerShape(12.dp))
@@ -4808,7 +4814,7 @@ private fun RoomSeatInviteDialog(
     }
 
     Column(horizontalAlignment=Alignment.CenterHorizontally,modifier=Modifier.width(seatSize).onGloballyPositioned { coordinates ->
-        if (seat.accountId.isNotBlank()) {
+        if (coordinates.isAttached && seat.accountId.isNotBlank()) {
             val origin = coordinates.positionInRoot()
             onBoundsChanged(seat.accountId, origin + Offset(coordinates.size.width / 2f, coordinates.size.height / 2f))
         }
