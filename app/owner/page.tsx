@@ -894,13 +894,17 @@ export default function StaffPanel() {
         return;
       }
       try {
-        const data: any = await socket.timeout(10000).emitWithAck('owner_user_snapshot_request', {
-          ownerToken: ownerSessionToken,
-          uid,
-          accountId,
+        const params = new URLSearchParams();
+        if (uid) params.set('uid', uid);
+        if (accountId) params.set('accountId', accountId);
+        params.set('compact', 'true');
+        const response = await fetch(apiUrl(`/api/owner/users?${params.toString()}`), {
+          headers: { Accept: 'application/json', Authorization: `Bearer ${ownerSessionToken}` },
+          cache: 'no-store',
         });
-        if (!data?.ok) return;
-        const raw = data?.user || null;
+        if (!response.ok) return;
+        const data: any = await response.json();
+        const raw = data?.user || data?.users?.[0] || null;
         if (!raw) return;
         const incoming: any = {
           id: String(raw._id || raw.id || raw.uid || uid || accountId),
