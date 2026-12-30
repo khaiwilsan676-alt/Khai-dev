@@ -1737,6 +1737,13 @@ private fun postAuthJson(path: String, payload: JSONObject): JSONObject {
             val stream = if (code in 200..299) connection.inputStream else connection.errorStream
             val response = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
             val json = runCatching { JSONObject(response) }.getOrElse { JSONObject() }
+            if (code == 503 && attempt < 1) {
+                // A 503 is a temporary account-service/database wake-up or
+                // pool stall, not a bad Google credential. Retry once without
+                // signing out or creating a replacement account.
+                Thread.sleep(300L)
+                continue
+            }
             if (code !in 200..299) {
                 throw IllegalStateException(json.optString("error").ifBlank { "Authentication failed. Please try again." })
             }
