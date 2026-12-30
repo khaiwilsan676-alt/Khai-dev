@@ -860,7 +860,6 @@ private val nativeStoreItems = listOf(
     NativeStoreItem("a6", "Love Beat", "file_00000000445482119241b60988ca201a.png", "Avatar Frame", 5, 300000, "3D"),
     NativeStoreItem("a7", "Golden Aura", "file_00000000406482119e4e67fbbe323a54.png", "Avatar Frame", 5, 199000, "3D"),
     NativeStoreItem("a8", "Happy birthday", "file_00000000c21482118a018264cecee76c.png", "Avatar Frame", 5, 500000, "3D", video = "gemini_generated_video_c02dfa3d~2.mp4"),
-    NativeStoreItem("a9", "Official Frame", "https://raw.githubusercontent.com/khaiwilsan676-alt/khai_dev2/main/public/IMG_20261230_182149.png", "Avatar Frame", 5, 0, "Permanent", video = "https://raw.githubusercontent.com/khaiwilsan676-alt/khai_dev2/main/public/VID_20261230_044121_319_bsl.mp4"),
 
     NativeStoreItem("t1", "Seafood", "IMG-20260904-WA0004.jpg", "Theme", 4, 2700000, "30D"),
     NativeStoreItem("t2", "Night Sky", "IMG-20260904-WA0005.jpg", "Theme", 5, 2400000, "30D"),
