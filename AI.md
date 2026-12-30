@@ -2432,3 +2432,9 @@ Current documentation does not certify that all historical features are build-, 
 - No screen, UI element, avatar selection rule, or feature was removed.
 - Status: **Implemented in repository** (commit `4433eac49be9418c707947a5a36418c24886698d`). Native APK workflow run #3711 is pending; runtime image-load timing and offline-cache behavior are not yet device-verified.
 - API batching: the initial source audit found existing shared profile-bundle/socket snapshot paths already consolidating some profile reads. Further API aggregation must be done page-by-page against the live `Zyora-Server` route contracts; unrelated state-changing actions and realtime Socket.IO events must not be collapsed into one request.
+
+
+## 2026-12-30 — Room catalogue stale-snapshot guard
+- `android-native/app/src/main/java/com/hurry/voicechat/HomeScreen.kt`: added a process-wide room-catalogue mutation revision. A delayed full-catalogue ACK is ignored if a newer room upsert/delete delta arrived after the request was sent, preventing stale snapshots from rolling the visible Home room list backwards.
+- Existing room card UI, room event names, room persistence, and refresh cadence are unchanged.
+- Status: **Implemented in repository**. Android build, live multi-user behavior, and device verification remain pending.
