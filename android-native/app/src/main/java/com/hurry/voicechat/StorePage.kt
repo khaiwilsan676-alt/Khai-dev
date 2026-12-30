@@ -133,6 +133,32 @@ internal suspend fun loadNativeStoreInventorySnapshot(
     return readNativeStoreInventoryCache(context, userId)
 }
 
+private fun withOfficialFrameForAccount(items: JSONArray, accountId: String): JSONArray {
+    val allowedOfficialAccounts = setOf("1000", "1001", "1002", "1003")
+    if (accountId.trim() !in allowedOfficialAccounts) return JSONArray(items.toString())
+    val snapshot = JSONArray(items.toString())
+    val alreadyOwned = (0 until snapshot.length()).any { index ->
+        snapshot.optJSONObject(index)?.optString("itemId") == "a9"
+    }
+    if (!alreadyOwned) {
+        snapshot.put(
+            JSONObject()
+                .put("itemId", "a9")
+                .put("name", "Official Frame")
+                .put("tab", "Avatar Frame")
+                .put("image", "https://raw.githubusercontent.com/khaiwilsan676-alt/khai_dev2/main/public/IMG_20261230_182149.png")
+                .put("video", "https://raw.githubusercontent.com/khaiwilsan676-alt/khai_dev2/main/public/VID_20261230_044121_319_bsl.mp4")
+                .put("duration", "Permanent")
+                .put("expiresAt", 0L)
+                .put("purchasedAt", 0L)
+                .put("equipped", false)
+                .put("status", "active")
+                .put("source", "official-account-grant")
+        )
+    }
+    return snapshot
+}
+
 private fun upsertNativeStoreCachedItem(context: android.content.Context, userId: String, item: JSONObject) {
     val id = item.optString("itemId")
     if (userId.isBlank() || id.isBlank()) return
@@ -834,6 +860,7 @@ private val nativeStoreItems = listOf(
     NativeStoreItem("a6", "Love Beat", "file_00000000445482119241b60988ca201a.png", "Avatar Frame", 5, 300000, "3D"),
     NativeStoreItem("a7", "Golden Aura", "file_00000000406482119e4e67fbbe323a54.png", "Avatar Frame", 5, 199000, "3D"),
     NativeStoreItem("a8", "Happy birthday", "file_00000000c21482118a018264cecee76c.png", "Avatar Frame", 5, 500000, "3D", video = "gemini_generated_video_c02dfa3d~2.mp4"),
+    NativeStoreItem("a9", "Official Frame", "https://raw.githubusercontent.com/khaiwilsan676-alt/khai_dev2/main/public/IMG_20261230_182149.png", "Avatar Frame", 5, 0, "Permanent", video = "https://raw.githubusercontent.com/khaiwilsan676-alt/khai_dev2/main/public/VID_20261230_044121_319_bsl.mp4"),
 
     NativeStoreItem("t1", "Seafood", "IMG-20260904-WA0004.jpg", "Theme", 4, 2700000, "30D"),
     NativeStoreItem("t2", "Night Sky", "IMG-20260904-WA0005.jpg", "Theme", 5, 2400000, "30D"),
@@ -1766,6 +1793,7 @@ fun StorePage(onBack: () -> Unit = {}, initialView: String = "store", userId: St
     val previewAvatar = remember(userId) { authPrefs.getString("image", "").orEmpty().trim().takeIf { it.isNotBlank() && it != "null" && it != "undefined" } ?: ZYORA_DEFAULT_AVATAR_URL }
     val storeUserId = remember(userId) { authPrefs.getString("uid", null)?.takeIf { it.isNotBlank() } ?: userId.ifBlank { authPrefs.getString("accountId", "").orEmpty() } }
     val storeInventoryUserId = remember(userId) { userId.ifBlank { authPrefs.getString("accountId", "").orEmpty() } }
+    val officialAccountId = remember(userId) { authPrefs.getString("accountId", "").orEmpty().ifBlank { userId }.trim() }
     var tryItem by remember { mutableStateOf<NativeStoreItem?>(null) }
     var sendItem by remember { mutableStateOf<NativeStoreItem?>(null) }
     var searchQuery by remember { mutableStateOf("") }
@@ -1794,7 +1822,7 @@ fun StorePage(onBack: () -> Unit = {}, initialView: String = "store", userId: St
             if (eventUserId.isNotBlank() && eventUserId != storeInventoryUserId &&
                 eventUserId != storeUserId) return@Listener
             val items = event.optJSONArray("items") ?: return@Listener
-            val snapshot = JSONArray(items.toString())
+            val snapshot = withOfficialFrameForAccount(items, officialAccountId)
             storeScope.launch(Dispatchers.Main.immediate) {
                 // Do not let a delayed broadcast replace an in-flight optimistic mutation.
                 if (purchaseBusy) return@launch
@@ -1874,7 +1902,7 @@ fun StorePage(onBack: () -> Unit = {}, initialView: String = "store", userId: St
     // snapshot replaces it on connect without a separate HTTP round-trip.
     LaunchedEffect(storeInventoryUserId) {
         if (storeInventoryUserId.isBlank()) return@LaunchedEffect
-        val cached = readNativeStoreInventoryCache(appContext, storeInventoryUserId)
+        val cached = withOfficialFrameForAccount(readNativeStoreInventoryCache(appContext, storeInventoryUserId), officialAccountId)
         val now = System.currentTimeMillis()
         val activeItems = JSONArray()
         val cachedOwned = mutableListOf<String>()
@@ -1913,7 +1941,7 @@ fun StorePage(onBack: () -> Unit = {}, initialView: String = "store", userId: St
         val response = HurryApi.storeInventorySnapshot(storeInventoryUserId, token) ?: return@LaunchedEffect
         if (purchaseBusy) return@LaunchedEffect
         val items = response.optJSONArray("items") ?: return@LaunchedEffect
-        val snapshot = JSONArray(items.toString())
+        val snapshot = withOfficialFrameForAccount(items, officialAccountId)
         serverInventory = snapshot
         writeNativeStoreInventoryCache(appContext, storeInventoryUserId, snapshot)
         val now = System.currentTimeMillis()
@@ -2263,7 +2291,7 @@ fun StorePage(onBack: () -> Unit = {}, initialView: String = "store", userId: St
                             // Image based stars
                             Row(horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 2.dp)) {
                                 repeat(5) { index ->
-                                    if (index < item.stars) {
+                                    if (index < item.stars || item.id == "a9") {
                                         AsyncImage(model = StoreAssetBase + "file_0000000004e881fa84e61b8616f8eaf8.png", contentDescription = "Star", modifier = Modifier.size(14.dp))
                                     } else {
                                         AsyncImage(model = StoreAssetBase + "file_0000000004e881fa84e61b8616f8eaf8.png", contentDescription = "Star", modifier = Modifier.size(14.dp).alpha(0.3f))
