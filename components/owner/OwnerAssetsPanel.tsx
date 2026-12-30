@@ -332,7 +332,7 @@ export default function OwnerAssetsPanel({ ownerSessionToken, users = [] }: { ow
   const [notice, setNotice] = useState('');
 
   const assetUrl = (asset: Asset) =>
-    /^https?:\\/\\//i.test(asset.image)
+    (asset.image.startsWith('https://') || asset.image.startsWith('http://'))
       ? asset.image
       : (asset.source === 'zyora'
         ? 'https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/'
