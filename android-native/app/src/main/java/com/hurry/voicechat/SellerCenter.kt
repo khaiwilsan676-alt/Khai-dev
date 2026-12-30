@@ -104,12 +104,36 @@ private suspend fun sellerRequest(path: String, method: String = "GET", body: JS
     }
 }
 
+private fun sellerProfileValue(json: JSONObject, vararg keys: String): String {
+    keys.forEach { key ->
+        val value = json.optString(key).trim()
+        if (value.isNotEmpty() && value != "null" && value != "undefined") return value
+    }
+    return ""
+}
+
+private fun sellerPublicProfileValue(json: JSONObject, vararg keys: String): String {
+    val nestedProfiles = listOfNotNull(
+        json.optJSONObject("profile"),
+        json.optJSONObject("publicProfile"),
+        json.optJSONObject("userData")
+    )
+    nestedProfiles.forEach { profile ->
+        sellerProfileValue(profile, *keys).takeIf { it.isNotBlank() }?.let { return it }
+    }
+    return sellerProfileValue(json, *keys)
+}
+
 private fun sellerUser(json: JSONObject): SellerUser = SellerUser(
-    uid = json.optString("uid"),
-    accountId = json.optString("accountId"),
-    name = json.optString("name", "User"),
-    avatar = json.optString("avatar"),
-    idImage = json.optString("idImage")
+    uid = sellerProfileValue(json, "uid", "id", "appLongId"),
+    accountId = sellerProfileValue(json, "accountId", "accountNumber", "displayAccountNumber", "displayUserNumber"),
+    name = sellerPublicProfileValue(json, "name", "displayName", "userName", "nickname", "fullName").ifBlank { "User" },
+    avatar = sellerPublicProfileValue(
+        json,
+        "image", "dp", "photo", "photoURL", "photoUrl", "avatar", "avatarUrl",
+        "profileImage", "profileImageUrl", "profile_image", "imageUrl", "picture"
+    ),
+    idImage = sellerProfileValue(json, "idImage", "idCardImage")
 )
 
 private fun formatTransferDate(timestamp: Long): String {
@@ -163,8 +187,13 @@ fun SellerCenter(
                 owner = SellerUser(
                     uid = profile.optString("uid", userId),
                     accountId = profile.optString("accountId", accountId),
-                    name = profile.optString("name", ownerName.ifBlank { "User" }),
-                    avatar = profile.optString("image", ownerAvatar),
+                    name = sellerPublicProfileValue(profile, "name", "displayName", "userName", "nickname", "fullName")
+                        .ifBlank { ownerName.ifBlank { "User" } },
+                    avatar = sellerPublicProfileValue(
+                        profile,
+                        "image", "dp", "photo", "photoURL", "photoUrl", "avatar", "avatarUrl",
+                        "profileImage", "profileImageUrl", "profile_image", "imageUrl", "picture"
+                    ).ifBlank { ownerAvatar },
                     idImage = profile.optString("idImage", profile.optString("idCardImage"))
                 )
                 whatsappNumber = profile.optString("whatsapp", profile.optString("whatsApp", profile.optString("whatsappNumber")))
