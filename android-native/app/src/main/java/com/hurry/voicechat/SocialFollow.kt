@@ -30,7 +30,7 @@ object SocialFollowApi {
     private fun enc(v:String)=URLEncoder.encode(v,"UTF-8")
     private suspend fun request(path:String,method:String="GET",body:JSONObject?=null):JSONObject = withContext(Dispatchers.IO) {
         val token = SocketIOConfig.getFirebaseIdToken() ?: error("Please sign in again.")
-        val c=(URL(API+path).openConnection() as HttpURLConnection).apply {
+        val c=(ZyoraHttpGateway.openConnection(URL(API+path)) as HttpURLConnection).apply {
             requestMethod=method; connectTimeout=10000; readTimeout=12000
             useCaches=false
             setRequestProperty("Authorization", "Bearer $token")
@@ -50,7 +50,7 @@ object SocialFollowApi {
     suspend fun snapshot(context:Context, userId:String, targetId:String):SocialFollowSnapshot?=withContext(Dispatchers.IO){
         if(userId.isBlank()||targetId.isBlank())return@withContext null
         runCatching {
-            val root=SocketIOConfig.requestSocialFollowCommand("follow_snapshot_request", JSONObject().put("targetUid", targetId).put("followerId", userId))
+            val root=request("/api/follows?targetUid=${enc(targetId)}&followerId=${enc(userId)}&stateOnly=true", "GET")
             val snap=SocialFollowSnapshot(root.optInt("followers"),root.optInt("followingCount"),root.optInt("friends"),root.optBoolean("isFollowing",root.optBoolean("following")))
             saveSnapshot(context,userId,targetId,snap)
             snap
@@ -68,9 +68,9 @@ object SocialFollowApi {
                 .put("followerId", userId)
                 .put("targetUid", targetId)
                 .put("action", if (follow) "follow" else "unfollow")
-            // Follow/Unfollow is a direct authenticated Socket.IO command.
-            // No HTTP mutation, retry GET, polling, or screen refresh.
-            val root = SocketIOConfig.requestSocialFollowCommand("follow_mutate", body)
+            // One authenticated HTTP POST commits the relationship and returns
+            // authoritative counts/state in the same response (no follow-up GET).
+            val root = request("/api/follows", "POST", body)
             if (!root.optBoolean("success", false)) error("Follow update was not accepted")
             val confirmed = root.optBoolean("isFollowing", root.optBoolean("following", follow))
             if (confirmed != follow) error("Server did not confirm the requested follow state")
@@ -206,20 +206,19 @@ object SocialFollowApi {
             var hasMore = true
             var pageCount = 0
             while (hasMore && pageCount < 100) {
-                var root = if (type.equals("fans", ignoreCase = true)) {
-                    SocketIOConfig.requestSocialFollowCommand("follow_list_request", JSONObject().put("targetUid", resolvedIdentity).put("limit", 100).put("offset", offset))
-                } else {
-                    SocketIOConfig.requestAuthenticatedCommand("follow_list_request", JSONObject().put("targetUid", resolvedIdentity).put("type", type).put("limit", 100).put("offset", offset))
-                }
+                var root = request(
+                    "/api/follows?targetUid=${enc(resolvedIdentity)}&followerId=${enc(userId)}&type=${enc(type)}&limit=100&offset=$offset",
+                    "GET"
+                )
                 // Legacy edges may be keyed by Firebase UID, account number, or
                 // app ID. Resolve the first identity that returns rows, then page
                 // consistently with that identity instead of silently showing empty.
                 if (type.equals("following", true) && offset == 0 &&
                     (root.optJSONArray("rows")?.length() ?: 0) == 0) {
                     for (candidate in identities.filter { it != resolvedIdentity }) {
-                        val alternate = SocketIOConfig.requestAuthenticatedCommand(
-                            "follow_list_request",
-                            JSONObject().put("targetUid", candidate).put("type", type).put("limit", 100).put("offset", 0)
+                        val alternate = request(
+                            "/api/follows?targetUid=${enc(candidate)}&followerId=${enc(userId)}&type=${enc(type)}&limit=100&offset=0",
+                            "GET"
                         )
                         if ((alternate.optJSONArray("rows")?.length() ?: 0) > 0) {
                             resolvedIdentity = candidate
