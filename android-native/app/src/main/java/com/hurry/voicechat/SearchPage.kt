@@ -122,10 +122,8 @@ fun SearchPage(onBack:()->Unit={},onOpenProfile:(RoomProfileUser)->Unit={},onOpe
                         JSONObject().put("query", q).put("limit", 50)
                     )
                 } else {
-                    SocketIOConfig.requestAuthenticatedSnapshot(
-                        "user_id_search",
-                        JSONObject().put("accountId", q)
-                    )
+                    HurryApi.searchUsersById(q)
+                        ?: throw IllegalStateException("ID search HTTP request failed")
                 }.let { response ->
                     val root = if (response.has("raw")) response.optString("raw") else response.toString()
                     val parsed = root.trim()
