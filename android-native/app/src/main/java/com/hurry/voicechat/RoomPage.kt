@@ -482,6 +482,37 @@ fun RoomPage(
     var roomName by remember{mutableStateOf(roomOwner.name.ifBlank{"Room"})}
     var roomImage by remember{mutableStateOf(roomOwner.image)}
     var announcement by remember{mutableStateOf("")}
+    // One room-details HTTP read hydrates persisted room metadata on entry.
+    // Seat/presence/chat/gifts remain Socket.IO live state and are not duplicated here.
+    LaunchedEffect(roomId) {
+        withContext(Dispatchers.IO) {
+            var connection: java.net.HttpURLConnection? = null
+            try {
+                val url = java.net.URL(
+                    SocketIOConfig.BASE_URL.trimEnd('/') + "/api/rooms?roomId=" +
+                        java.net.URLEncoder.encode(roomId, "UTF-8")
+                )
+                connection = ZyoraHttpGateway.openConnection(url)
+                connection.requestMethod = "GET"
+                connection.connectTimeout = 8000
+                connection.readTimeout = 12000
+                connection.setRequestProperty("Accept", "application/json")
+                if (connection.responseCode !in 200..299) return@withContext
+                val payload = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+                val room = payload.optJSONObject("room") ?: return@withContext
+                withContext(Dispatchers.Main) {
+                    roomName = room.optString("name").ifBlank { roomName }
+                    val image = room.optString("dp").ifBlank { room.optString("image") }
+                    if (image.isNotBlank() && image != "null") roomImage = image
+                    announcement = room.optString("announcement").ifBlank { announcement }
+                }
+            } catch (_: Throwable) {
+                // Keep the navigation-provided room metadata; socket join still proceeds.
+            } finally {
+                connection?.disconnect()
+            }
+        }
+    }
     // Chat visibility is transient; the Room Settings announcement remains persisted.
     var showRoomSettingsAnnouncementInChat by remember(roomId) { mutableStateOf(false) }
     var roomAdminIds by remember(roomId) { mutableStateOf<List<String>>(emptyList()) }
