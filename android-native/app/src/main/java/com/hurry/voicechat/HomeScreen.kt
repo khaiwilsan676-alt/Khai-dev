@@ -201,11 +201,16 @@ internal object ZyoraSharedSocket {
 
 private object NativeRoomCatalogueSocket {
     @Volatile var socket: Socket? = null
+    // A catalogue ACK is a full snapshot and may arrive after a newer live delta.
+    // Keep a process-wide revision so delayed ACKs cannot roll the UI backwards.
+    @Volatile var mutationRevision: Long = 0L
 }
 internal fun requestHomeRoomRefresh() {
+    val requestedAtRevision = NativeRoomCatalogueSocket.mutationRevision
     NativeRoomCatalogueSocket.socket?.emit("room_catalogue_snapshot_request", JSONObject(), Ack { args ->
         val payload = args.firstOrNull() as? JSONObject ?: return@Ack
         if (!payload.optBoolean("ok")) return@Ack
+        if (NativeRoomCatalogueSocket.mutationRevision != requestedAtRevision) return@Ack
         val rows = payload.optJSONArray("rooms") ?: JSONArray()
         val parsed = buildList {
             for (index in 0 until rows.length()) {
@@ -734,6 +739,7 @@ fun HomeScreen(
                 }
                 val catalogueUpsertListener = Emitter.Listener { args ->
                     val payload = args.firstOrNull() as? JSONObject ?: return@Listener
+                    NativeRoomCatalogueSocket.mutationRevision += 1L
                     val item = payload.optJSONObject("room") ?: return@Listener
                     val incomingRoom = parseCatalogueRoom(item) ?: return@Listener
                     val previousRoom = NativeRoomMemoryCache.rooms.orEmpty().firstOrNull { it.id == incomingRoom.id }
@@ -751,6 +757,7 @@ fun HomeScreen(
                 }
                 val catalogueDeleteListener = Emitter.Listener { args ->
                     val payload = args.firstOrNull() as? JSONObject ?: return@Listener
+                    NativeRoomCatalogueSocket.mutationRevision += 1L
                     val id = payload.optString("roomId").trim()
                     val aliases = payload.optJSONArray("aliases")
                     val deletedIds = buildSet {
