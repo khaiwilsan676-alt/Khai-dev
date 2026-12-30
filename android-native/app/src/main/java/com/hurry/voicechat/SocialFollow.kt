@@ -52,7 +52,7 @@ object SocialFollowApi {
         runCatching {
             val root=SocketIOConfig.requestSocialFollowCommand("follow_snapshot_request", JSONObject().put("targetUid", targetId).put("followerId", userId))
             val snap=SocialFollowSnapshot(root.optInt("followers"),root.optInt("followingCount"),root.optInt("friends"),root.optBoolean("isFollowing",root.optBoolean("following")))
-            saveSnapshot(context,targetId,snap)
+            saveSnapshot(context,userId,targetId,snap)
             snap
         }.getOrNull()
     }
@@ -75,14 +75,14 @@ object SocialFollowApi {
             val confirmed = root.optBoolean("isFollowing", root.optBoolean("following", follow))
             if (confirmed != follow) error("Server did not confirm the requested follow state")
             val confirmedFollowing = root.optBoolean("isFollowing", root.optBoolean("following", follow))
-            val previousTarget = cachedSnapshot(context, targetId)
+            val previousTarget = cachedSnapshot(context, userId, targetId)
             val targetSnapshot = SocialFollowSnapshot(
                 followers = root.optInt("followers"),
                 followingCount = previousTarget?.followingCount ?: 0,
                 friends = root.optInt("targetFriends", previousTarget?.friends ?: 0),
                 isFollowing = confirmedFollowing
             )
-            saveSnapshot(context, targetId, targetSnapshot)
+            saveSnapshot(context, userId, targetId, targetSnapshot)
             val previousViewer = cachedSnapshot(context, userId)
             cacheSnapshot(context, userId, SocialFollowSnapshot(
                 followers = previousViewer?.followers ?: 0,
@@ -279,9 +279,22 @@ object SocialFollowApi {
     fun cacheSnapshot(context:Context,targetId:String,s:SocialFollowSnapshot){
         NativeIndexDatabase(context).saveProfile("social_counts:$targetId",JSONObject().put("followers",s.followers).put("followingCount",s.followingCount).put("friends",s.friends).put("isFollowing",s.isFollowing))
     }
+    // Following status belongs to a viewer-target pair, not to the target alone.
+    fun cacheSnapshot(context:Context,viewerId:String,targetId:String,s:SocialFollowSnapshot) {
+        if (viewerId.isBlank() || targetId.isBlank()) return
+        NativeIndexDatabase(context).saveProfile("social_counts:$viewerId:$targetId",
+            JSONObject().put("followers",s.followers).put("followingCount",s.followingCount)
+                .put("friends",s.friends).put("isFollowing",s.isFollowing))
+    }
     private fun saveSnapshot(context:Context,targetId:String,s:SocialFollowSnapshot) = cacheSnapshot(context,targetId,s)
+    private fun saveSnapshot(context:Context,viewerId:String,targetId:String,s:SocialFollowSnapshot) = cacheSnapshot(context,viewerId,targetId,s)
     fun cachedSnapshot(context:Context,targetId:String):SocialFollowSnapshot?=runCatching{
         val j=NativeIndexDatabase(context).loadProfile("social_counts:$targetId")?:return null
+        SocialFollowSnapshot(j.optInt("followers"),j.optInt("followingCount"),j.optInt("friends"),j.optBoolean("isFollowing"))
+    }.getOrNull()
+    fun cachedSnapshot(context:Context,viewerId:String,targetId:String):SocialFollowSnapshot?=runCatching{
+        if (viewerId.isBlank() || targetId.isBlank()) return null
+        val j=NativeIndexDatabase(context).loadProfile("social_counts:$viewerId:$targetId")?:return null
         SocialFollowSnapshot(j.optInt("followers"),j.optInt("followingCount"),j.optInt("friends"),j.optBoolean("isFollowing"))
     }.getOrNull()
 }
