@@ -43,6 +43,30 @@ import io.socket.emitter.Emitter
 
 private data class CupEntry(val id:String,val name:String,val image:String,val coins:Long,val rank:Int,val level:Int=0,val gender:String="",val giftCount:Long=0L)
 
+private suspend fun loadRoomCupHttpSnapshot(roomId: String, period: String, userId: String = ""): JSONObject =
+    withContext(Dispatchers.IO) {
+        val encodedRoom = java.net.URLEncoder.encode(roomId.trim(), "UTF-8")
+        val encodedUser = java.net.URLEncoder.encode(userId.trim(), "UTF-8")
+        val url = "${SocketIOConfig.BASE_URL}/api/rooms/$encodedRoom/contributions?period=${if (period == "weekly") "weekly" else "daily"}" +
+            if (encodedUser.isNotBlank()) "&userId=$encodedUser" else ""
+        val connection = ZyoraHttpGateway.openConnection(url) as java.net.HttpURLConnection
+        connection.requestMethod = "GET"
+        connection.connectTimeout = 5_000
+        connection.readTimeout = 8_000
+        connection.setRequestProperty("Accept", "application/json")
+        try {
+            val status = connection.responseCode
+            val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+            val result = stream?.bufferedReader()?.use { JSONObject(it.readText()) } ?: JSONObject()
+            if (status !in 200..299) throw IllegalStateException(
+                result.optString("error").ifBlank { "Room Cup unavailable" }
+            )
+            result.put("roomId", roomId).put("period", period)
+        } finally {
+            connection.disconnect()
+        }
+    }
+
 // Online Users identity details are enriched from the same authoritative Public Profile
 // bundle used by PublicProfileScreen. The room roster remains the source for presence,
 // display name and avatar; missing gender/country fields are never treated as final.
@@ -149,6 +173,10 @@ fun RoomDailyCupTotal(roomId: String, roomSocket: Socket? = null) {
             timeZone = TimeZone.getTimeZone("Asia/Kolkata")
         }.format(Date()))
     }
+    LaunchedEffect(roomId) {
+        runCatching { loadRoomCupHttpSnapshot(roomId, "daily") }
+            .onSuccess { total = it.optLong("totalRoomCoins", total).coerceAtLeast(0L) }
+    }
     DisposableEffect(roomSocket, roomId) {
         val listener = Emitter.Listener { args ->
             val event = args.firstOrNull() as? JSONObject ?: return@Listener
@@ -166,13 +194,6 @@ fun RoomDailyCupTotal(roomId: String, roomSocket: Socket? = null) {
             val delta = payload.optLong("amount", 0L).coerceAtLeast(0L)
             if (delta > 0L) total += delta
         }
-        val requestDailySnapshot = Emitter.Listener {
-            roomSocket?.emit("room_cup_snapshot_request", JSONObject().put("roomId", roomId).put("period", "daily"))
-        }
-        val presenceListener = Emitter.Listener { args ->
-            val payload = args.firstOrNull() as? JSONObject ?: return@Listener
-            if (payload.optString("roomId") == roomId) requestDailySnapshot.call()
-        }
         val snapshotListener = Emitter.Listener { args ->
             val event = args.firstOrNull() as? JSONObject ?: return@Listener
             if (event.optInt("schemaVersion") != 1 || event.optString("action") != "room_cup_snapshot") return@Listener
@@ -186,17 +207,9 @@ fun RoomDailyCupTotal(roomId: String, roomSocket: Socket? = null) {
         }
         roomSocket?.on("zyora_universal_event", listener)
         roomSocket?.on("zyora_universal_event", snapshotListener)
-        // Room presence is the server acknowledgement that room_join completed.
-        // Request again here so the daily count is ready immediately on entry,
-        // even when the socket connected just before the room was joined.
-        roomSocket?.on("room_presence", presenceListener)
-        if (roomSocket?.connected() == true) {
-            roomSocket.emit("room_cup_snapshot_request", JSONObject().put("roomId", roomId).put("period", "daily"))
-        }
         onDispose {
             roomSocket?.off("zyora_universal_event", listener)
             roomSocket?.off("zyora_universal_event", snapshotListener)
-            roomSocket?.off("room_presence", presenceListener)
         }
     }
     Text(
@@ -364,19 +377,23 @@ fun RoomCupSheet(roomId:String,userId:String,userName:String,userImage:String,on
             }
             loading = false
         }
-        val connectListener = Emitter.Listener {
-            roomSocket?.emit("room_cup_snapshot_request",
-                JSONObject().put("roomId", roomId).put("period", period).put("userId", userId)
-                    .put("includePresence", selectedOnline))
+        // Initial Room Cup data is fetched once over HTTP; live gift deltas
+        // continue through the existing universal Socket.IO event below.
+        profileRefreshScope.launch {
+            runCatching { loadRoomCupHttpSnapshot(roomId, period, userId) }
+                .onSuccess { payload ->
+                    snapshotListener.call(JSONObject()
+                        .put("schemaVersion", 1)
+                        .put("action", "room_cup_snapshot")
+                        .put("payload", payload))
+                }
+                .onFailure { loading = false }
         }
         roomSocket?.on("zyora_universal_event", listener)
         roomSocket?.on("zyora_universal_event", snapshotListener)
-        roomSocket?.on(io.socket.client.Socket.EVENT_CONNECT, connectListener)
-        if (roomSocket?.connected() == true) connectListener.call()
         onDispose {
             roomSocket?.off("zyora_universal_event", listener)
             roomSocket?.off("zyora_universal_event", snapshotListener)
-            roomSocket?.off(io.socket.client.Socket.EVENT_CONNECT, connectListener)
         }
     }
     
