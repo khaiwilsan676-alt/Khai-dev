@@ -1133,8 +1133,8 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
         }
     }
     LaunchedEffect(period) {
-            // One batched ACK hydrates Honour, Charm and Room for this period.
-            // The server serves Redis snapshots first and aggregates MongoDB only on cache misses.
+        // Fetch the complete three-tab HTTP bundle immediately; Socket.IO is not a prerequisite.
+        // The server serves Redis snapshots first and aggregates MongoDB only on cache misses.
             val requestedPeriod = period
             val tabs = listOf("honour", "charm", "room")
             val versions = tabs.associateWith { tabName ->
