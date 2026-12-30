@@ -1533,8 +1533,11 @@ fun RoomListCard(
                 rawImage.startsWith("https://", ignoreCase = true) -> rawImage
             rawImage.startsWith("data:image/", ignoreCase = true) -> rawImage
             rawImage.startsWith("/") ||
-                listOf("api/", "uploads/", "storage/", "room-images/", "profile-images/", "images/")
-                    .any { rawImage.startsWith(it, ignoreCase = true) } ->
+                listOf(
+                    "api/", "uploads/", "storage/", "user-uploads/",
+                    "room-dp/", "user-dp/", "room-images/", "profile-images/",
+                    "profile-image/", "user-images/", "images/"
+                ).any { rawImage.startsWith(it, ignoreCase = true) } ->
                 "$activeRoomApi/${rawImage.trimStart('/')}"
             else -> RAW + rawImage.trimStart('/')
         }
