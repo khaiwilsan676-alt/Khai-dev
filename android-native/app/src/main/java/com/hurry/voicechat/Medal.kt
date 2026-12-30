@@ -236,16 +236,39 @@ fun MedalScreen(onBack: () -> Unit) {
     // Declare this state before the effect that observes it.
     var showUnequipped by remember { mutableStateOf(false) }
     val medalScope = rememberCoroutineScope()
+
+    // Same first-load strategy as Store: paint the saved inventory immediately,
+    // then replace it with one authenticated HTTP snapshot from MongoDB.
+    LaunchedEffect(medalUserId) {
+        if (medalUserId.isBlank()) return@LaunchedEffect
+        medalInventoryLoading = true
+        val cached = readNativeStoreInventoryCache(context, medalUserId)
+        if (cached.length() > 0) serverMedalInventory = JSONArray(cached.toString())
+        val token = SocketIOConfig.getFirebaseIdToken()
+        if (!token.isNullOrBlank()) {
+            val response = HurryApi.storeInventorySnapshot(medalUserId, token)
+            val items = response?.optJSONArray("items")
+            if (items != null) {
+                val snapshot = JSONArray(items.toString())
+                serverMedalInventory = snapshot
+                writeNativeStoreInventoryCache(context, medalUserId, snapshot)
+            }
+        }
+        medalInventoryLoading = false
+    }
+
+    // Keep Socket.IO only for live inventory changes after the HTTP first snapshot.
     DisposableEffect(medalUserId) {
         if (medalUserId.isBlank()) return@DisposableEffect onDispose { }
-        medalInventoryLoading = true
         val socketOptions = io.socket.client.IO.Options().apply { transports = arrayOf("websocket"); reconnection = true; reconnectionAttempts = Int.MAX_VALUE }
         val socket = SocketIOConfig.acquireSharedSocket("core-events", socketOptions)
         val snapshotListener = io.socket.emitter.Emitter.Listener { args ->
             val payload = args.firstOrNull() as? JSONObject ?: return@Listener
             val items = payload.optJSONArray("items") ?: return@Listener
             medalScope.launch {
-                serverMedalInventory = JSONArray(items.toString())
+                val snapshot = JSONArray(items.toString())
+                serverMedalInventory = snapshot
+                writeNativeStoreInventoryCache(context, medalUserId, snapshot)
                 medalInventoryLoading = false
             }
         }
@@ -253,12 +276,8 @@ fun MedalScreen(onBack: () -> Unit) {
             medalScope.launch {
                 val token = SocketIOConfig.getFirebaseIdToken()
                 if (!token.isNullOrBlank()) {
-                    socket.emit(
-                        "store_inventory_subscribe",
-                        JSONObject().put("token", token).put("userId", medalUserId)
-                    )
-                } else {
-                    medalInventoryLoading = false
+                    socket.emit("store_inventory_subscribe",
+                        JSONObject().put("token", token).put("userId", medalUserId))
                 }
             }
         }
@@ -275,7 +294,6 @@ fun MedalScreen(onBack: () -> Unit) {
             SocketIOConfig.releaseSharedSocket("core-events", socket)
         }
     }
-    // Full authenticated inventory snapshots arrive from Redis/Socket.IO; MongoDB remains canonical.
     var activeTab by remember { mutableStateOf("event") }
     var selectedMedal by remember { mutableStateOf<MedalItem?>(null) }
     var activeTier by remember { mutableIntStateOf(0) }
