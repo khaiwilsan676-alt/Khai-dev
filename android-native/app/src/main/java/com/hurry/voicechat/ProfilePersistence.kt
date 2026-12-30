@@ -229,20 +229,37 @@ internal object ProfilePersistence {
             }
         ) {
             runCatching {
-                val payload = JSONObject()
-                    .put("uid", uid)
-                    .put("accountId", accountId)
-                    .put("search", accountId.ifBlank { uid })
-                    .put("forceRefresh", forceRefresh)
-                SocketIOConfig.requestAuthenticatedSnapshot("public_profile_bundle_request", payload)
-                    .optJSONObject("bundle")
+                val encodedUid = URLEncoder.encode(uid, "UTF-8")
+                val encodedAccount = URLEncoder.encode(accountId, "UTF-8")
+                val encodedSearch = URLEncoder.encode(accountId.ifBlank { uid }, "UTF-8")
+                val endpoint = URL(
+                    "$API/api/users?publicProfileBundle=true&uid=$encodedUid&accountId=$encodedAccount&search=$encodedSearch"
+                )
+                val token = firebaseIdToken() ?: error("Please sign in again.")
+                val connection = ZyoraHttpGateway.openConnection(endpoint).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 8000
+                    readTimeout = 12000
+                    useCaches = false
+                    setRequestProperty("Authorization", "Bearer $token")
+                    setRequestProperty("Cache-Control", "no-store")
+                    setRequestProperty("Pragma", "no-cache")
+                }
+                try {
+                    val code = connection.responseCode
+                    if (code !in 200..299) error("Public profile HTTP $code")
+                    val response = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+                    response.optJSONObject("bundle") ?: response.takeIf { it.optBoolean("success") }
+                } finally {
+                    connection.disconnect()
+                }
             }.getOrNull()
         }
         root?.takeIf { it.optBoolean("success") && it.optJSONObject("user") != null }
     }
 
     suspend fun load(target: TargetUser?): JSONObject? {
-        // One authenticated Socket.IO snapshot; no duplicate forced refresh.
+        // Reuse the single authenticated HTTP public-profile bundle.
         return loadPublicProfileBundle(target)?.optJSONObject("user")
     }
 
