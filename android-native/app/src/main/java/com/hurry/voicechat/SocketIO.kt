@@ -100,13 +100,10 @@ object SocketIOConfig {
     @Volatile private var authenticatedRequestToken: String = ""
 
     // A persistent authenticated socket must never survive logout/account switch.
+    @Volatile private var authenticatedSocketGeneration: Long = 0L
+
     private val authenticatedSocketAuthListener = FirebaseAuth.AuthStateListener { auth ->
-        if (auth.currentUser == null) {
-            val stale = authenticatedRequestSocket
-            authenticatedRequestSocket = null
-            authenticatedRequestToken = ""
-            runCatching { stale?.disconnect(); stale?.close() }
-        }
+        if (auth.currentUser == null) resetAuthenticatedSession()
     }
 
     init {
@@ -119,6 +116,9 @@ object SocketIOConfig {
      * socket that is already closing or still carries the previous user's token.
      */
     fun resetAuthenticatedSession() {
+        // Invalidate in-flight connection attempts as well as the currently cached
+        // socket. A login immediately after logout must never inherit that socket.
+        authenticatedSocketGeneration += 1L
         val stale = authenticatedRequestSocket
         authenticatedRequestSocket = null
         authenticatedRequestToken = ""
@@ -127,7 +127,19 @@ object SocketIOConfig {
 
     private suspend fun sharedAuthenticatedRequestSocket(token: String): Socket =
         authenticatedRequestSocketMutex.withLock {
+            val sessionGeneration = authenticatedSocketGeneration
             var active = authenticatedRequestSocket
+            // Socket.IO Socket instances whose Manager was closed by logout are
+            // not reusable. Treat a disconnected cached instance as stale and
+            // always construct a fresh Manager/socket for the current auth token.
+            if (active != null && (!active.io().isOpen || authenticatedRequestToken != token)) {
+                if (authenticatedRequestSocket === active) {
+                    authenticatedRequestSocket = null
+                    authenticatedRequestToken = ""
+                }
+                runCatching { active.off(); active.disconnect(); active.close() }
+                active = null
+            }
             if (active == null || authenticatedRequestToken != token) {
                 runCatching { active?.disconnect(); active?.close() }
                 active = IO.socket(BASE_URL, IO.Options().apply {
@@ -142,8 +154,21 @@ object SocketIOConfig {
                 })
                 authenticatedRequestSocket = active
                 authenticatedRequestToken = token
+                // Clear the shared reference if the transport closes unexpectedly;
+                // the next caller will create a new socket instead of reusing it.
+                val createdSocket = active
+                createdSocket.on(Socket.EVENT_DISCONNECT) {
+                    if (authenticatedRequestSocket === createdSocket) {
+                        authenticatedRequestSocket = null
+                        authenticatedRequestToken = ""
+                    }
+                }
             }
             val socket = active ?: error("Server connection unavailable")
+            if (sessionGeneration != authenticatedSocketGeneration) {
+                runCatching { socket.off(); socket.disconnect(); socket.close() }
+                throw IllegalStateException("Authentication session changed. Please sign in again.")
+            }
             if (!socket.connected()) {
                 try {
                     withTimeout(12_000L) {
@@ -173,6 +198,11 @@ object SocketIOConfig {
                     runCatching { socket.disconnect(); socket.close() }
                     throw error
                 }
+            }
+            if (sessionGeneration != authenticatedSocketGeneration ||
+                authenticatedRequestSocket !== socket || authenticatedRequestToken != token) {
+                runCatching { socket.off(); socket.disconnect(); socket.close() }
+                throw IllegalStateException("Authentication session changed. Please sign in again.")
             }
             socket
         }
