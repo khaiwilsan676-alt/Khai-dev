@@ -206,47 +206,69 @@ private object NativeRoomCatalogueSocket {
     @Volatile var mutationRevision: Long = 0L
 }
 internal fun requestHomeRoomRefresh() {
+    // One batched HTTP gateway read for the homepage catalogue. Existing room
+    // cards stay visible from memory/Room DB while this single request refreshes
+    // the canonical snapshot; Socket.IO remains responsible for live deltas.
+    if (NativeRoomMemoryCache.refreshInFlight) return
+    NativeRoomMemoryCache.refreshInFlight = true
     val requestedAtRevision = NativeRoomCatalogueSocket.mutationRevision
-    NativeRoomCatalogueSocket.socket?.emit("room_catalogue_snapshot_request", JSONObject(), Ack { args ->
-        val payload = args.firstOrNull() as? JSONObject ?: return@Ack
-        if (!payload.optBoolean("ok")) return@Ack
-        if (NativeRoomCatalogueSocket.mutationRevision != requestedAtRevision) return@Ack
-        val rows = payload.optJSONArray("rooms") ?: JSONArray()
-        val parsed = buildList {
-            for (index in 0 until rows.length()) {
-                val item = rows.optJSONObject(index) ?: continue
-                val id = sequenceOf("roomId", "accountId", "id", "_id").map { item.optString(it).trim() }
-                    .firstOrNull { it.isNotBlank() && it != "null" } ?: continue
-                val raw = sequenceOf("dp", "roomDp", "Room dp", "image", "roomImage", "imageUrl").map { item.optString(it).trim() }
-                    .firstOrNull { !isPlaceholderRoomImage(it) }.orEmpty()
-                val imageVersion = item.optLong("imageUpdatedAt", item.optLong("updatedAt", 1L)).coerceAtLeast(1L)
-                // Catalogue snapshots can omit the custom DP for newly connected users.
-                // Resolve the authoritative stored image by room/account ID instead of showing
-                // the default avatar until an owner later edits the room.
-                val imageRoomId = item.optString("accountId").ifBlank { id }
-                val image = when {
-                    raw.startsWith("data:image/", true) || raw.isBlank() ->
-                        SocketIOConfig.BASE_URL.trimEnd('/') + "/api/rooms/image?roomId=" +
-                            java.net.URLEncoder.encode(imageRoomId, "UTF-8") + "&v=" + imageVersion
-                    raw.startsWith("/") -> SocketIOConfig.BASE_URL.trimEnd('/') + raw
-                    else -> raw
+    Thread({
+        var connection: java.net.HttpURLConnection? = null
+        try {
+            connection = ZyoraHttpGateway.openConnection(
+                java.net.URL(SocketIOConfig.BASE_URL.trimEnd('/') + "/api/rooms")
+            )
+            connection.requestMethod = "GET"
+            connection.connectTimeout = 8000
+            connection.readTimeout = 12000
+            connection.setRequestProperty("Accept", "application/json")
+            val code = connection.responseCode
+            if (code !in 200..299) throw java.io.IOException("Room catalogue HTTP $code")
+            val payload = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+            val rows = payload.optJSONArray("rooms") ?: payload.optJSONArray("data")?.optJSONArray("rooms") ?: JSONArray()
+            val parsed = buildList {
+                for (index in 0 until rows.length()) {
+                    val item = rows.optJSONObject(index) ?: continue
+                    val id = sequenceOf("roomId", "accountId", "id", "_id").map { item.optString(it).trim() }
+                        .firstOrNull { it.isNotBlank() && it != "null" } ?: continue
+                    val raw = sequenceOf("dp", "roomDp", "Room dp", "image", "roomImage", "imageUrl").map { item.optString(it).trim() }
+                        .firstOrNull { !isPlaceholderRoomImage(it) }.orEmpty()
+                    val imageVersion = item.optLong("imageUpdatedAt", item.optLong("updatedAt", 1L)).coerceAtLeast(1L)
+                    val imageRoomId = item.optString("accountId").ifBlank { id }
+                    val image = when {
+                        raw.startsWith("data:image/", true) || raw.isBlank() ->
+                            SocketIOConfig.BASE_URL.trimEnd('/') + "/api/rooms/image?roomId=" +
+                                java.net.URLEncoder.encode(imageRoomId, "UTF-8") + "&v=" + imageVersion
+                        raw.startsWith("/") -> SocketIOConfig.BASE_URL.trimEnd('/') + raw
+                        else -> raw
+                    }
+                    val country = sequenceOf("country", "countryName", "countryCode", "country_code", "flag")
+                        .map { item.optString(it).trim() }.firstOrNull { it.isNotBlank() && it != "null" && it != "undefined" }.orEmpty()
+                    add(HurryRoom(id, item.optString("name", item.optString("roomName", "Room")), image,
+                        item.optString("announcement", item.optString("message", "")), country,
+                        item.optBoolean("isLocked", false), item.optString("accountId", id).ifBlank { id }))
                 }
-                val country = sequenceOf("country", "countryName", "countryCode", "country_code", "flag")
-                    .map { item.optString(it).trim() }.firstOrNull { it.isNotBlank() && it != "null" && it != "undefined" }.orEmpty()
-                add(HurryRoom(id, item.optString("name", item.optString("roomName", "Room")), image,
-                    item.optString("announcement", item.optString("message", "")), country,
-                    item.optBoolean("isLocked", false), item.optString("accountId", id).ifBlank { id }))
+            }.distinctBy { it.id }
+            Handler(Looper.getMainLooper()).post {
+                if (NativeRoomCatalogueSocket.mutationRevision == requestedAtRevision) {
+                    val previousById = NativeRoomMemoryCache.rooms.orEmpty().associateBy { it.id }
+                    NativeRoomMemoryCache.rooms = parsed.map { incoming ->
+                        val previous = previousById[incoming.id]
+                        if (isPlaceholderRoomImage(incoming.image) && !previous?.image.isNullOrBlank()) {
+                            incoming.copy(image = previous!!.image)
+                        } else incoming
+                    }
+                    NativeRoomMemoryCache.lastRefreshAt = System.currentTimeMillis()
+                }
             }
-        }.distinctBy { it.id }
-        val previousById = NativeRoomMemoryCache.rooms.orEmpty().associateBy { it.id }
-        val stableParsed = parsed.map { incoming ->
-            val previous = previousById[incoming.id]
-            if (isPlaceholderRoomImage(incoming.image) && !previous?.image.isNullOrBlank()) {
-                incoming.copy(image = previous!!.image)
-            } else incoming
+        } catch (_: Throwable) {
+            // Keep the last known-good room catalogue; never blank the homepage
+            // because a one-shot refresh is temporarily unavailable.
+        } finally {
+            connection?.disconnect()
+            Handler(Looper.getMainLooper()).post { NativeRoomMemoryCache.refreshInFlight = false }
         }
-        NativeRoomMemoryCache.rooms = stableParsed
-    })
+    }, "zyora-home-catalogue").start()
 }
 
 // Exact Leaderboard.kt jaisa avatar URL resolver (same BASE_URL + RAW + placeholder filter)
