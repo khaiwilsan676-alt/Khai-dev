@@ -1067,9 +1067,8 @@ fun HomeScreen(
                                 applyHomeBootstrap(payload, leaderboardVersionsAtRequest)
                             }
                         })
-                        // Daily snapshots are already included in home_bootstrap_snapshot_request.
-                        // Request only Weekly/Monthly here to avoid duplicate daily reads and parsing.
-                        requestHomeLeaderboardSnapshots(allCategories, allPeriods.filter { it != "daily" })
+                        // The single homepage bootstrap now contains all 3 categories × 3 periods.
+                        // Do not fan out six more snapshot requests after the initial payload.
                     }
                 }
                 socket.on("zyora_universal_event", universalEventListener)
