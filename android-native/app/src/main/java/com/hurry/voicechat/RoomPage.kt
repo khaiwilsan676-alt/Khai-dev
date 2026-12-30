@@ -3185,7 +3185,7 @@ Column(Modifier.fillMaxSize()) { // REMOVED imePadding() FROM HERE TO PREVENT TO
                         AsyncImage(
                             model = image,
                             contentDescription = "Room side banner",
-                            modifier = Modifier.size(52.dp, 72.dp).clickable(
+                            modifier = Modifier.size(52.dp, 62.dp).clickable(
                                 indication = null,
                                 interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
                             ) {
