@@ -1054,8 +1054,9 @@ fun HomeScreen(
                                 applyHomeBootstrap(payload, leaderboardVersionsAtRequest)
                             }
                         })
-                        // Same Leaderboard Socket.IO snapshots for Daily, Weekly, Monthly
-                        requestHomeLeaderboardSnapshots(allCategories, allPeriods)
+                        // Daily snapshots are already included in home_bootstrap_snapshot_request.
+                        // Request only Weekly/Monthly here to avoid duplicate daily reads and parsing.
+                        requestHomeLeaderboardSnapshots(allCategories, allPeriods.filter { it != "daily" })
                     }
                 }
                 socket.on("zyora_universal_event", universalEventListener)
