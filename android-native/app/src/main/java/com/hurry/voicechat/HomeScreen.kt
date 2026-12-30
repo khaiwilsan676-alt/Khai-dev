@@ -225,7 +225,7 @@ internal fun requestHomeRoomRefresh() {
             val code = connection.responseCode
             if (code !in 200..299) throw java.io.IOException("Room catalogue HTTP $code")
             val payload = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
-            val rows = payload.optJSONArray("rooms") ?: payload.optJSONArray("data")?.optJSONArray("rooms") ?: JSONArray()
+            val rows = payload.optJSONArray("rooms") ?: payload.optJSONObject("data")?.optJSONArray("rooms") ?: JSONArray()
             val parsed = buildList {
                 for (index in 0 until rows.length()) {
                     val item = rows.optJSONObject(index) ?: continue
