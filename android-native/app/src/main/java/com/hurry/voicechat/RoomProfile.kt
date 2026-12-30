@@ -921,6 +921,19 @@ fun RoomProfile(
                                 ))
                             }
                     ) {
+                        // Special room-profile border for the four official IDs.
+                        // Keep the full PNG visible (Fit, never Crop); any artwork extending
+                        // beyond the avatar bounds is intentional and must remain visible.
+                        if (isNewOfficialAccount) {
+                            AsyncImage(
+                                model = "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev2/main/public/IMG_20261231_005538.png",
+                                contentDescription = "Official room profile border",
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier
+                                    .requiredSize(116.dp)
+                                    .align(Alignment.Center)
+                            )
+                        }
                         FallbackAsyncImage(
                             model = displayProfileImage,
                             contentDescription = displayName,
@@ -930,17 +943,19 @@ fun RoomProfile(
                                 .clip(CircleShape)
                                 .background(Color.LightGray)
                         )
-                        NativeAvatarFrameOverlay(
-                            userId = user.accountId.orEmpty().ifBlank { user.uid.orEmpty().ifBlank { user.id.orEmpty() } },
-                            modifier = Modifier.requiredSize(92.dp).align(Alignment.Center).offset(y = (-0.5).dp),
-                            officialHostSizeAdjustment = 3.dp,
-                            officialHostOffsetY = 3.dp,
-                            gemshineOffsetY = 4.dp,
-                            ninjaNeoSizeAdjustment = (-2).dp,
-                            gemshineSizeAdjustment = 5.dp,
-                            loveBeatSizeAdjustment = 5.dp,
-                            fallbackUserIds = listOf(user.uid.orEmpty(), user.id.orEmpty())
-                        )
+                        if (!isNewOfficialAccount) {
+                            NativeAvatarFrameOverlay(
+                                userId = user.accountId.orEmpty().ifBlank { user.uid.orEmpty().ifBlank { user.id.orEmpty() } },
+                                modifier = Modifier.requiredSize(92.dp).align(Alignment.Center).offset(y = (-0.5).dp),
+                                officialHostSizeAdjustment = 3.dp,
+                                officialHostOffsetY = 3.dp,
+                                gemshineOffsetY = 4.dp,
+                                ninjaNeoSizeAdjustment = (-2).dp,
+                                gemshineSizeAdjustment = 5.dp,
+                                loveBeatSizeAdjustment = 5.dp,
+                                fallbackUserIds = listOf(user.uid.orEmpty(), user.id.orEmpty())
+                            )
+                        }
                     }
 
                     // Corner Action Icons
