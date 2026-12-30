@@ -897,7 +897,9 @@ fun HomeScreen(
                     }
                     requestHomeLeaderboardSnapshots(allCategories, allPeriods)
                 }
-                fun applyHomeAccountSnapshot(payload: JSONObject) {
+                fun applyHomeAccountSnapshot(payload: JSONObject, expectedVersion: Int? = null) {
+                    // Ignore a delayed snapshot if a newer account event was already applied.
+                    if (expectedVersion != null && homeAccountSnapshotVersion != expectedVersion) return
                     homeAccountSnapshotVersion++
                     val rows = payload.optJSONArray("follows") ?: JSONArray()
                     val normalized = JSONArray()
@@ -940,21 +942,25 @@ fun HomeScreen(
                     }
                 }
                 fun requestHomeAccountSnapshot() {
+                    val requestedAtVersion = homeAccountSnapshotVersion
                     roomScope.launch {
                         val token = SocketIOConfig.getFirebaseIdToken() ?: return@launch
                         socket.emit("store_inventory_subscribe", JSONObject().put("userId", checkInUserId).put("token", token))
                         socket.emit("home_account_snapshot_request", JSONObject().put("token", token), Ack { ackArgs ->
                             val result = ackArgs.firstOrNull() as? JSONObject ?: return@Ack
-                            if (result.optBoolean("ok")) applyHomeAccountSnapshot(result)
+                            if (result.optBoolean("ok")) applyHomeAccountSnapshot(result, requestedAtVersion)
                         })
                     }
                 }
                 fun applyHomeBootstrap(
                     payload: JSONObject,
                     leaderboardVersionsAtRequest: Map<String, Long>? = null,
-                    catalogueVersionAtRequest: Long? = null
+                    catalogueVersionAtRequest: Long? = null,
+                    accountVersionAtRequest: Int? = null
                 ) {
-                    payload.optJSONObject("account")?.let(::applyHomeAccountSnapshot)
+                    payload.optJSONObject("account")?.let { account ->
+                        applyHomeAccountSnapshot(account, accountVersionAtRequest)
+                    }
                     val bannerRows = payload.optJSONArray("banners") ?: JSONArray()
                     remoteBanners = buildList {
                         for (index in 0 until bannerRows.length()) {
@@ -996,6 +1002,8 @@ fun HomeScreen(
                 }
                 var universalHomeBootstrapReceived = false
                 var homeBootstrapLeaderboardVersions = leaderboardUpdateVersion.toMap()
+                var homeBootstrapCatalogueVersion = catalogueMutationVersion
+                var homeBootstrapAccountVersion = homeAccountSnapshotVersion
                 // All migrated realtime categories arrive through one versioned event.
                 val universalEventListener = Emitter.Listener { args ->
                     val envelope = args.firstOrNull() as? JSONObject ?: return@Listener
@@ -1026,7 +1034,12 @@ fun HomeScreen(
                         envelope.optString("action") == "home_bootstrap_snapshot" -> {
                             val snapshot = envelope.optJSONObject("payload") ?: return@Listener
                             universalHomeBootstrapReceived = true
-                            applyHomeBootstrap(snapshot, homeBootstrapLeaderboardVersions)
+                            applyHomeBootstrap(
+                                snapshot,
+                                homeBootstrapLeaderboardVersions,
+                                homeBootstrapCatalogueVersion,
+                                homeBootstrapAccountVersion
+                            )
                         }
                         // Room occupancy is delivered in the same universal envelope
                         // as all other app realtime updates; do not wait for a catalogue
@@ -1078,11 +1091,19 @@ fun HomeScreen(
                         universalHomeBootstrapReceived = false
                         val leaderboardVersionsAtRequest = leaderboardUpdateVersion.toMap()
                         val catalogueVersionAtRequest = catalogueMutationVersion
+                        val accountVersionAtRequest = homeAccountSnapshotVersion
                         homeBootstrapLeaderboardVersions = leaderboardVersionsAtRequest
+                        homeBootstrapCatalogueVersion = catalogueVersionAtRequest
+                        homeBootstrapAccountVersion = accountVersionAtRequest
                         socket.emit("home_bootstrap_snapshot_request", JSONObject().put("token", token), Ack { ackArgs ->
                             val payload = ackArgs.firstOrNull() as? JSONObject ?: return@Ack
                             if (payload.optBoolean("ok") && !universalHomeBootstrapReceived) {
-                                applyHomeBootstrap(payload, leaderboardVersionsAtRequest, catalogueVersionAtRequest)
+                                applyHomeBootstrap(
+                                    payload,
+                                    leaderboardVersionsAtRequest,
+                                    catalogueVersionAtRequest,
+                                    accountVersionAtRequest
+                                )
                             }
                         })
                         // The single homepage bootstrap now contains all 3 categories × 3 periods.
