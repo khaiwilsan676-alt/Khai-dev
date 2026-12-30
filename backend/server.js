@@ -5476,6 +5476,10 @@ io.on("connection", (socket) => {
       );
       await Promise.all(walletDeltas);
 
+      // Deliver the confirmed gift to room chat before Room Cup/profile/history
+      // bookkeeping. Those MongoDB tasks must never delay the visible chat row.
+      io.to("room:" + room).emit("coin_transfer_received", transferPayload);
+
       // Persist one Room Cup row per successful transfer before announcing it.
       // The transfer ID is the document key, so reconnect/replay cannot inflate totals.
       try {
@@ -5576,10 +5580,6 @@ io.on("connection", (socket) => {
         });
       }
 
-      // Publish the confirmed transfer immediately after durable wallet deltas.
-      // Recipient profile lookups and received-gift history are non-critical UI
-      // bookkeeping; keep them off the latency-sensitive Combo acknowledgement.
-      io.to("room:" + room).emit("coin_transfer_received", transferPayload);
 
       void (async () => {
         try {
