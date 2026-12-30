@@ -144,20 +144,21 @@ fun MeScreen(onOpen: (String) -> Unit = {}, onPublicProfile: (RoomProfileUser) -
             followCountsReady = true
             return@LaunchedEffect
         }
-        val snapshots = withContext(Dispatchers.IO) {
+        // The account number is the canonical identity. A valid zero is authoritative:
+        // never take max() across UID/account aliases, which can combine stale snapshots
+        // and make Me disagree with the Followers/Following lists.
+        val authoritative = withContext(Dispatchers.IO) {
             val primary = identities.firstOrNull()?.let { SocialFollowApi.snapshot(context, it, it) }
-            if (primary != null && (primary.followers > 0 || primary.followingCount > 0)) {
-                listOf(primary)
-            } else {
-                val legacy = identities.drop(1).firstNotNullOfOrNull { identity ->
-                    SocialFollowApi.snapshot(context, identity, identity)
-                }
-                listOfNotNull(primary, legacy)
+            if (primary != null) primary else identities.drop(1).firstNotNullOfOrNull { identity ->
+                SocialFollowApi.snapshot(context, identity, identity)
             }
         }
-        if (snapshots.isNotEmpty()) {
-            fansCount = snapshots.maxOf { it.followers }.coerceAtLeast(0)
-            followingCount = snapshots.maxOf { it.followingCount }.coerceAtLeast(0)
+        if (authoritative != null) {
+            fansCount = authoritative.followers.coerceAtLeast(0)
+            followingCount = authoritative.followingCount.coerceAtLeast(0)
+            withContext(Dispatchers.IO) {
+                identities.firstOrNull()?.let { SocialFollowApi.cacheSnapshot(context, it, authoritative) }
+            }
         }
         followCountsReady = true
     }
