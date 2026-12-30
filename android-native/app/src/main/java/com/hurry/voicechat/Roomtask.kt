@@ -40,6 +40,7 @@ import java.net.URL
 import java.util.concurrent.TimeUnit
 import androidx.compose.ui.zIndex
 import coil3.compose.AsyncImage
+import coil3.imageLoader
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -259,7 +260,7 @@ fun Roomtask(roomId: String, onBack: () -> Unit = {}) {
             }.getOrDefault(emptyMap())
         )
     }
-    var claimingTask by remember { mutableIntStateOf(0) }
+    var claimingTasks by remember { mutableStateOf<Set<Int>>(emptySet()) }
     var pendingShareTask by remember { mutableIntStateOf(0) }
     val raw = "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/"
     var rules by remember { mutableStateOf(false) }
@@ -292,7 +293,7 @@ fun Roomtask(roomId: String, onBack: () -> Unit = {}) {
                     .onFailure { error ->
                         android.widget.Toast.makeText(context, error.message ?: "Share could not be recorded.", android.widget.Toast.LENGTH_SHORT).show()
                     }
-                claimingTask = 0
+                claimingTasks = claimingTasks - completedTaskId
             }
         }
     }
@@ -407,6 +408,34 @@ fun Roomtask(roomId: String, onBack: () -> Unit = {}) {
             minute = ((left / 60) % 60).toInt()
             second = (left % 60).toInt()
             delay(1000)
+        }
+    }
+
+    // Warm the shared Coil cache for the task screen artwork in parallel.
+    // These assets repeat across rows; prefetching avoids each row waiting for a
+    // cold GitHub image request when it first enters the viewport.
+    LaunchedEffect(raw) {
+        val artwork = listOf(
+            "file_00000000cb748211bf0120855b80f449.png",
+            "IMG_20261119_225146.png",
+            "IMG_20261119_225214.png",
+            "IMG_20260903_105647.png",
+            "IMG_20260903_105705.png",
+            "file_000000004fd0821198ed4e26d5008b16.png",
+            "IMG_20261109_003921.png",
+            "IMG_20261109_003805.png",
+            "IMG_20261109_003851.png",
+            "IMG_20261109_122201.png",
+            "file_00000000e56882119c217d508b6733dc.png",
+            "file_0000000066c88211aa777b1f6da8683f.png"
+        )
+        artwork.distinct().forEach { name ->
+            val request = coil3.request.ImageRequest.Builder(context)
+                .data(raw + name)
+                .memoryCacheKey(raw + name)
+                .diskCacheKey(raw + name)
+                .build()
+            context.imageLoader.enqueue(request)
         }
     }
 
@@ -656,9 +685,9 @@ fun Roomtask(roomId: String, onBack: () -> Unit = {}) {
                                             else -> "CLAIM"
                                         }
                                         Button(
-                                            enabled = !isClaimed && (canClaim || isShareTask) && claimingTask == 0,
+                                            enabled = !isClaimed && (canClaim || isShareTask) && taskId !in claimingTasks,
                                             onClick = {
-                                                if (claimingTask != 0 || taskRoomId.isBlank()) return@Button
+                                                if (taskId in claimingTasks || taskRoomId.isBlank()) return@Button
                                                 if (isShareTask && status?.complete != true) {
                                                     val packageName = if (taskId == 3) "com.whatsapp" else "com.facebook.katana"
                                                     val shareIntent = Intent(Intent.ACTION_SEND).apply {
@@ -667,7 +696,7 @@ fun Roomtask(roomId: String, onBack: () -> Unit = {}) {
                                                         setPackage(packageName)
                                                     }
                                                     runCatching {
-                                                        claimingTask = taskId
+                                                        claimingTasks = claimingTasks + taskId
                                                         pendingShareTask = taskId
                                                         shareResultLauncher.launch(shareIntent)
                                                     }.onFailure {
@@ -676,45 +705,22 @@ fun Roomtask(roomId: String, onBack: () -> Unit = {}) {
                                                         android.widget.Toast.makeText(context, if (taskId == 3) "WhatsApp is not installed." else "Facebook is not installed.", android.widget.Toast.LENGTH_SHORT).show()
                                                     }
                                                 } else if (canClaim) {
-                                                    claimingTask = taskId
                                                     val previousStatus = status ?: NativeRoomTaskStatus(true, false, 1f)
                                                     val optimisticStatus = NativeRoomTaskStatus(true, true, 1f)
+                                                    // Mark this task immediately, but let every eligible task claim
+                                                    // independently; do not serialize the buttons behind one global flag.
+                                                    claimingTasks = claimingTasks + taskId
                                                     taskStatuses = taskStatuses + (taskId to optimisticStatus)
                                                     persistNativeRoomTaskStatus(taskStatusPrefs, taskCacheKey, taskId, optimisticStatus)
-                                                    // Optimistically reflect the reward in the local wallet immediately.
-                                                    // MongoDB remains authoritative; the socket acknowledgement reconciles this value.
-                                                    val authPrefs = context.getSharedPreferences("hurry_auth", android.content.Context.MODE_PRIVATE)
-                                                    val walletUserId = authPrefs.getString("uid", null)?.takeIf { it.isNotBlank() }
-                                                        ?: authPrefs.getString("accountId", "").orEmpty()
-                                                    val walletPrefs = context.getSharedPreferences("zyora_wallet_cache", android.content.Context.MODE_PRIVATE)
-                                                    val rewardCoins = task.reward.replace(",", "").toLongOrNull() ?: 0L
-                                                    val previousCachedBalance = walletPrefs.getLong("balance_$walletUserId", -1L)
-                                                    val optimisticCachedBalance = if (previousCachedBalance >= 0L) previousCachedBalance + rewardCoins else -1L
-                                                    if (optimisticCachedBalance >= 0L) {
-                                                        walletPrefs.edit().putLong("balance_$walletUserId", optimisticCachedBalance)
-                                                            .putLong("last_sync_$walletUserId", System.currentTimeMillis()).apply()
-                                                    }
                                                     scope.launch {
-                                                        var previousDaoBalance: Long? = null
-                                                        var optimisticDaoBalance: Long? = null
-                                                        runCatching {
-                                                            withContext(Dispatchers.IO) {
-                                                                val dao = WalletDatabase.get(context).walletDao()
-                                                                val current = dao.getUserData() ?: UserDataEntity()
-                                                                previousDaoBalance = current.balance
-                                                                val base = if (previousCachedBalance >= 0L) previousCachedBalance else current.balance
-                                                                optimisticDaoBalance = base + rewardCoins
-                                                                if (optimisticCachedBalance < 0L) {
-                                                                    walletPrefs.edit().putLong("balance_$walletUserId", base + rewardCoins)
-                                                                        .putLong("last_sync_$walletUserId", System.currentTimeMillis()).apply()
-                                                                }
-                                                                dao.saveUserData(current.copy(balance = base + rewardCoins))
-                                                            }
-                                                        }
                                                         runCatching { NativeRoomTaskApi.claimRealtime(taskRoomId, taskId) }
                                                             .onSuccess { response ->
                                                                 val newBalance = response.optLong("balance", -1L)
                                                                 if (newBalance >= 0L) {
+                                                                    val authPrefs = context.getSharedPreferences("hurry_auth", android.content.Context.MODE_PRIVATE)
+                                                                    val walletUserId = authPrefs.getString("uid", null)?.takeIf { it.isNotBlank() }
+                                                                        ?: authPrefs.getString("accountId", "").orEmpty()
+                                                                    val walletPrefs = context.getSharedPreferences("zyora_wallet_cache", android.content.Context.MODE_PRIVATE)
                                                                     walletPrefs.edit().putLong("balance_$walletUserId", newBalance)
                                                                         .putLong("last_sync_$walletUserId", System.currentTimeMillis()).apply()
                                                                     withContext(Dispatchers.IO) {
@@ -723,7 +729,7 @@ fun Roomtask(roomId: String, onBack: () -> Unit = {}) {
                                                                         dao.saveUserData(current.copy(balance = newBalance))
                                                                         dao.insertTransaction(TransactionEntity(
                                                                             title = "Room Task Reward",
-                                                                            amount = response.optLong("reward", (newBalance - current.balance).coerceAtLeast(0L)),
+                                                                            amount = response.optLong("reward", 0L),
                                                                             date = java.text.SimpleDateFormat("dd MMM yyyy", java.util.Locale.getDefault()).format(java.util.Date()),
                                                                             timestamp = System.currentTimeMillis(),
                                                                             type = "coin"
@@ -738,25 +744,11 @@ fun Roomtask(roomId: String, onBack: () -> Unit = {}) {
                                                                 } else previousStatus
                                                                 taskStatuses = taskStatuses + (taskId to failureStatus)
                                                                 persistNativeRoomTaskStatus(taskStatusPrefs, taskCacheKey, taskId, failureStatus)
-                                                                // Roll back only if no newer wallet event has replaced our optimistic value.
-                                                                if (optimisticCachedBalance >= 0L &&
-                                                                    walletPrefs.getLong("balance_$walletUserId", -1L) == optimisticCachedBalance) {
-                                                                    walletPrefs.edit().putLong("balance_$walletUserId", previousCachedBalance)
-                                                                        .putLong("last_sync_$walletUserId", System.currentTimeMillis()).apply()
-                                                                }
-                                                                withContext(Dispatchers.IO) {
-                                                                    val dao = WalletDatabase.get(context).walletDao()
-                                                                    val latest = dao.getUserData()
-                                                                    if (latest != null && optimisticDaoBalance != null &&
-                                                                        latest.balance == optimisticDaoBalance) {
-                                                                        dao.saveUserData(latest.copy(balance = previousDaoBalance ?: latest.balance))
-                                                                    }
-                                                                }
                                                                 android.widget.Toast.makeText(context, error.message ?: "Unable to claim reward.", android.widget.Toast.LENGTH_SHORT).show()
                                                             }
-                                                        claimingTask = 0
+                                                        claimingTasks = claimingTasks - taskId
                                                     }
-                                                }
+                                                }                                                }
                                             },
                                             modifier = Modifier.padding(top = 6.dp).width(85.dp).height(28.dp),
                                             contentPadding = PaddingValues(0.dp),
