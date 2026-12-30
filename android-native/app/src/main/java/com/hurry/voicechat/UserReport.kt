@@ -8,13 +8,16 @@ import io.socket.client.Ack
 import java.util.UUID
 import java.net.HttpURLConnection
 import java.net.URL
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
@@ -24,15 +27,28 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+
+private val UserReportBlue = Color(0xFF2563EB)
+private val UserReportFieldBgColor = Color(0xFFF5F6F8)
+private val UserReportPlaceholderColor = Color(0xFFBDBDBD)
+private val UserReportLabelTextColor = Color(0xFF374151)
+private val UserReportOptionTextColor = Color(0xFF1F2937)
+private val UserReportRequiredRed = Color(0xFFE53935)
+private val UserReportRadioBorderColor = Color(0xFFD1D5DB)
 
 internal suspend fun updateZyoraUserBlock(context: Context, blockerId: String, blockedId: String, block: Boolean): Boolean {
     if (blockerId.isBlank() || blockedId.isBlank() || blockerId == blockedId) return false
@@ -78,233 +94,318 @@ fun UserReport(
         val context = androidx.compose.ui.platform.LocalContext.current
         val authPrefs = remember { context.getSharedPreferences("hurry_auth", Context.MODE_PRIVATE) }
         val localIndexDb = remember { NativeIndexDatabase(context) }
+        var reportIdInput by remember(targetId) { mutableStateOf(targetId) }
         var reportCategory by remember { mutableStateOf("") }
         var reportDescription by remember { mutableStateOf("") }
         var reportSubmitted by remember { mutableStateOf(false) }
-        
-        val reportReasons = listOf(
+
+        val reportTypes = listOf(
+            "Porn",
             "Harassment",
-            "Hate speech",
             "Violence",
+            "Fraud",
+            "Abusing",
+            "Gambling",
+            "Fake Official",
+            "Hate speech",
             "Other"
         )
 
-        // Submit button wala Blue (0xFF237BEE) mixing into Grey (0xFFF7F8FA)
-        val gradientBrush = Brush.verticalGradient(
-            colors = listOf(Color(0xFF1D65C9), Color(0xFFF7F8FA)),
-            startY = 0f,
-            endY = 300f 
-        )
-
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0xFFF7F8FA))
+                .background(Color.White)
         ) {
-            // Top Gradient Background
+            // Top Header - Pure White background, Left Back Icon aur Middle Report Heading
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(150.dp)
-                    .background(gradientBrush)
-            )
-
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .windowInsetsPadding(WindowInsets.statusBars)
+                    .background(Color.White)
+                    .statusBarsPadding()
+                    .padding(horizontal = 12.dp, vertical = 14.dp)
             ) {
-                // Top Bar
-                Row(
+                Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                        .align(Alignment.CenterStart)
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .clickable { onDismiss() },
+                    contentAlignment = Alignment.Center
                 ) {
-                    IconButton(onClick = onDismiss) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = "Back", tint = Color.Black)
-                    }
-                    Text(
-                        "Report",
-                        modifier = Modifier.weight(1f).padding(end = 48.dp),
-                        fontSize = 19.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color.Black,
-                        textAlign = TextAlign.Center
-                    )
+                    UserReportBackChevronIcon(color = Color.Black)
                 }
 
-                // Success Screen
-                if (reportSubmitted) {
-                    Column(
-                        modifier = Modifier.fillMaxSize().padding(28.dp),
-                        verticalArrangement = Arrangement.Center,
-                        horizontalAlignment = Alignment.CenterHorizontally
+                Text(
+                    text = "Report",
+                    style = MaterialTheme.typography.titleLarge.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 20.sp,
+                        color = Color.Black
+                    ),
+                    modifier = Modifier.align(Alignment.Center)
+                )
+            }
+
+            // Success Screen
+            if (reportSubmitted) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.White)
+                        .padding(28.dp),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(76.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFFE7F8F0)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.Default.Check,
+                            contentDescription = null,
+                            tint = Color(0xFF16A36A),
+                            modifier = Modifier.size(38.dp)
+                        )
+                    }
+                    Text(
+                        "Thanks for letting us know",
+                        fontSize = 21.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF202633),
+                        modifier = Modifier.padding(top = 20.dp)
+                    )
+                    Text(
+                        "Your report helps us keep Zyora safe for everyone.",
+                        color = Color(0xFF77808E),
+                        fontSize = 14.sp,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(top = 8.dp)
+                    )
+                    Button(
+                        onClick = onDismiss,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 28.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = UserReportBlue)
+                    ) {
+                        Text("Done", color = Color.White, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            } else {
+                // Pure White Scrollable Form Body
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .background(Color.White)
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 16.dp)
+                ) {
+                    // 1. Report ID (Grey Input Bar)
+                    UserReportRequiredSectionLabel("Report ID")
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(52.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(UserReportFieldBgColor)
+                            .padding(horizontal = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box(
-                            modifier = Modifier.size(76.dp).clip(CircleShape).background(Color(0xFFE7F8F0)),
-                            contentAlignment = Alignment.Center
+                            modifier = Modifier.weight(1f),
+                            contentAlignment = Alignment.CenterStart
                         ) {
-                            Icon(Icons.Default.Check, contentDescription = null, tint = Color(0xFF16A36A), modifier = Modifier.size(38.dp))
-                        }
-                        Text(
-                            "Thanks for letting us know",
-                            fontSize = 21.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color(0xFF202633),
-                            modifier = Modifier.padding(top = 20.dp)
-                        )
-                        Text(
-                            "Your report helps us keep Zyora safe for everyone.",
-                            color = Color(0xFF77808E),
-                            fontSize = 14.sp,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(top = 8.dp)
-                        )
-                        Button(
-                            onClick = onDismiss,
-                            modifier = Modifier.fillMaxWidth().padding(top = 28.dp),
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF237BEE))
-                        ) { Text("Done", color = Color.White, fontWeight = FontWeight.SemiBold) }
-                    }
-                } else {
-                    // Form UI
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                            .verticalScroll(rememberScrollState())
-                            .padding(horizontal = 18.dp)
-                    ) {
-                        Spacer(modifier = Modifier.height(16.dp))
-
-                        reportReasons.chunked(2).forEach { rowItems ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(bottom = 12.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                rowItems.forEach { reason ->
-                                    val isSelected = reportCategory == reason
-                                    Box(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(if (isSelected) Color(0xFFEAF2FF) else Color.White)
-                                            .border(
-                                                width = 1.dp,
-                                                color = if (isSelected) Color(0xFF237BEE) else Color.Transparent,
-                                                shape = RoundedCornerShape(8.dp)
-                                            )
-                                            .clickable { reportCategory = reason }
-                                            .padding(vertical = 14.dp, horizontal = 8.dp),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            text = reason,
-                                            color = if (isSelected) Color(0xFF237BEE) else Color(0xFF303846),
-                                            fontSize = 14.sp,
-                                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                                            textAlign = TextAlign.Center,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
-                                if (rowItems.size == 1) {
-                                    Spacer(modifier = Modifier.weight(1f))
-                                }
+                            if (reportIdInput.isEmpty()) {
+                                Text(
+                                    text = "Please input the report id",
+                                    color = UserReportPlaceholderColor,
+                                    fontSize = 15.sp
+                                )
                             }
+                            BasicTextField(
+                                value = reportIdInput,
+                                onValueChange = { reportIdInput = it },
+                                singleLine = true,
+                                textStyle = TextStyle(
+                                    color = UserReportOptionTextColor,
+                                    fontSize = 15.sp
+                                ),
+                                cursorBrush = SolidColor(UserReportBlue),
+                                modifier = Modifier.fillMaxWidth()
+                            )
                         }
 
-                        Text(
-                            text = "Description",
-                            fontSize = 14.sp,
-                            color = Color(0xFF303846),
-                            modifier = Modifier.padding(top = 12.dp, bottom = 8.dp)
-                        )
+                        Spacer(Modifier.width(8.dp))
 
-                        OutlinedTextField(
-                            value = reportDescription,
-                            onValueChange = { if (it.length <= 500) reportDescription = it },
+                        Text(
+                            text = "Check",
+                            color = UserReportBlue,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.clickable(
+                                indication = null,
+                                interactionSource = remember { MutableInteractionSource() }
+                            ) {
+                                // Report ID check action yahan connect kar sakte ho
+                            }
+                        )
+                    }
+
+                    Spacer(Modifier.height(22.dp))
+
+                    // 2. Reports Type
+                    UserReportRequiredSectionLabel("Reports Type")
+                    Spacer(Modifier.height(10.dp))
+                    reportTypes.forEach { option ->
+                        val isSelected = reportCategory == option
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(130.dp),
-                            placeholder = { Text("Please enter", color = Color(0xFF9AA3AF), fontSize = 14.sp) },
-                            shape = RoundedCornerShape(12.dp),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = Color.Transparent,
-                                unfocusedBorderColor = Color.Transparent,
-                                focusedContainerColor = Color.White,
-                                unfocusedContainerColor = Color.White
+                                .clickable(
+                                    indication = null,
+                                    interactionSource = remember { MutableInteractionSource() }
+                                ) { reportCategory = option }
+                                .padding(vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(20.dp)
+                                    .clip(CircleShape)
+                                    .border(
+                                        width = 1.5.dp,
+                                        color = if (isSelected) UserReportBlue else UserReportRadioBorderColor,
+                                        shape = CircleShape
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (isSelected) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(10.dp)
+                                            .clip(CircleShape)
+                                            .background(UserReportBlue)
+                                    )
+                                }
+                            }
+
+                            Spacer(Modifier.width(12.dp))
+
+                            Text(
+                                text = option,
+                                fontSize = 15.sp,
+                                color = UserReportOptionTextColor,
+                                fontWeight = FontWeight.Normal
                             )
-                        )
+                        }
                     }
 
-                    // Bottom Submit Button
+                    Spacer(Modifier.height(20.dp))
+
+                    // 3. Description (Grey Input Box)
+                    UserReportRequiredSectionLabel("Description")
+                    Spacer(Modifier.height(10.dp))
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 18.dp, vertical = 24.dp)
-                            .navigationBarsPadding()
+                            .height(124.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(UserReportFieldBgColor)
+                            .padding(14.dp)
                     ) {
-                        Button(
-                            onClick = {
-                                if (reportCategory.isNotBlank()) {
-                                    val timestamp = System.currentTimeMillis()
-                                    val senderId = authPrefs.getString("uid", "").orEmpty()
-                                        .ifBlank { authPrefs.getString("accountId", "").orEmpty() }
-                                    val reportId = "report_${UUID.randomUUID()}"
-                                    val payload = JSONObject()
-                                        .put("id", reportId)
-                                        .put("senderId", senderId)
-                                        .put("senderName", authPrefs.getString("name", "User").orEmpty())
-                                        .put("senderPhoto", authPrefs.getString("image", "").orEmpty())
-                                        .put("reportedId", targetId)
-                                        .put("reportedName", targetName)
-                                        .put("reportedPhoto", targetImage)
-                                        .put("reportedPostId", contextPostId)
-                                        .put("reportedPostText", contextPostText)
-                                        .put("reportedPostImages", org.json.JSONArray(contextPostImages))
-                                        .put("category", reportCategory)
-                                        .put("description", reportDescription.trim())
-                                        .put("timestamp", timestamp)
-                                    localIndexDb.saveUserReport(reportId, payload)
-                                    runCatching {
-                                        val reportSocket = IO.socket(SocketIOConfig.BASE_URL, IO.Options().apply {
-                                            forceNew = true
-                                            transports = arrayOf("websocket")
-                                        })
-                                        reportSocket.on(Socket.EVENT_CONNECT) {
-                                            reportSocket.emit("user_report", payload, Ack {
-                                                reportSocket.disconnect()
-                                                reportSocket.close()
-                                            })
-                                        }
-                                        reportSocket.connect()
-                                    }
-                                    reportSubmitted = true
-                                }
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(50.dp),
-                            enabled = reportCategory.isNotBlank(),
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = Color(0xFF237BEE),
-                                disabledContainerColor = Color(0xFF91B8EF)
-                            )
-                        ) {
+                        if (reportDescription.isEmpty()) {
                             Text(
-                                "Submit",
-                                color = Color.White,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.SemiBold
+                                text = "Describe issue in brief.",
+                                color = UserReportPlaceholderColor,
+                                fontSize = 15.sp
                             )
                         }
+                        BasicTextField(
+                            value = reportDescription,
+                            onValueChange = { if (it.length <= 500) reportDescription = it },
+                            textStyle = TextStyle(
+                                color = UserReportOptionTextColor,
+                                fontSize = 15.sp,
+                                lineHeight = 20.sp
+                            ),
+                            cursorBrush = SolidColor(UserReportBlue),
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+
+                    Spacer(Modifier.height(20.dp))
+                }
+
+                // Fixed Bottom Submit Button - Hamesha Solid Blue, kabhi dim nahi hoga
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color.White)
+                        .navigationBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 14.dp)
+                ) {
+                    Button(
+                        onClick = {
+                            if (reportCategory.isNotBlank()) {
+                                val timestamp = System.currentTimeMillis()
+                                val senderId = authPrefs.getString("uid", "").orEmpty()
+                                    .ifBlank { authPrefs.getString("accountId", "").orEmpty() }
+                                val reportId = "report_${UUID.randomUUID()}"
+                                val finalReportedId = reportIdInput.trim().ifBlank { targetId }
+                                val payload = JSONObject()
+                                    .put("id", reportId)
+                                    .put("senderId", senderId)
+                                    .put("senderName", authPrefs.getString("name", "User").orEmpty())
+                                    .put("senderPhoto", authPrefs.getString("image", "").orEmpty())
+                                    .put("reportedId", finalReportedId)
+                                    .put("reportedName", targetName)
+                                    .put("reportedPhoto", targetImage)
+                                    .put("reportedPostId", contextPostId)
+                                    .put("reportedPostText", contextPostText)
+                                    .put("reportedPostImages", org.json.JSONArray(contextPostImages))
+                                    .put("category", reportCategory)
+                                    .put("description", reportDescription.trim())
+                                    .put("timestamp", timestamp)
+                                localIndexDb.saveUserReport(reportId, payload)
+                                runCatching {
+                                    val reportSocket = IO.socket(SocketIOConfig.BASE_URL, IO.Options().apply {
+                                        forceNew = true
+                                        transports = arrayOf("websocket")
+                                    })
+                                    reportSocket.on(Socket.EVENT_CONNECT) {
+                                        reportSocket.emit("user_report", payload, Ack {
+                                            reportSocket.disconnect()
+                                            reportSocket.close()
+                                        })
+                                    }
+                                    reportSocket.connect()
+                                }
+                                reportSubmitted = true
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(52.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = UserReportBlue,
+                            contentColor = Color.White,
+                            disabledContainerColor = UserReportBlue,
+                            disabledContentColor = Color.White
+                        )
+                    ) {
+                        Text(
+                            "Submit",
+                            color = Color.White,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
                     }
                 }
             }
@@ -312,6 +413,47 @@ fun UserReport(
     }
 }
 
+@Composable
+private fun UserReportRequiredSectionLabel(title: String) {
+    Text(
+        text = buildAnnotatedString {
+            withStyle(SpanStyle(color = UserReportRequiredRed, fontWeight = FontWeight.Medium)) {
+                append("*")
+            }
+            withStyle(SpanStyle(color = UserReportLabelTextColor, fontWeight = FontWeight.Medium)) {
+                append(title)
+            }
+        },
+        fontSize = 15.sp
+    )
+}
+
+@Composable
+private fun UserReportBackChevronIcon(color: Color) {
+    Canvas(modifier = Modifier.size(22.dp)) {
+        val stroke = 2.2.dp.toPx()
+        val midY = size.height / 2f
+        val leftX = size.width * 0.30f
+        val rightX = size.width * 0.66f
+        val topY = size.height * 0.18f
+        val bottomY = size.height * 0.82f
+
+        drawLine(
+            color = color,
+            start = Offset(rightX, topY),
+            end = Offset(leftX, midY),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round
+        )
+        drawLine(
+            color = color,
+            start = Offset(leftX, midY),
+            end = Offset(rightX, bottomY),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round
+        )
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
