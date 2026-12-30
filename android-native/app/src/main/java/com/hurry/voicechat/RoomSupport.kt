@@ -368,14 +368,19 @@ fun RoomSupportContent(bgColor:Color,onShowPopup:(String)->Unit,onBack:()->Unit,
   try{
    val freshToken=roomSupportToken()
    token=freshToken
-   // Cached content is already visible. Only fetch a snapshot on a genuine cold start.
-   if (!hasLoaded) {
-    val response=roomSupportRequest("GET",freshToken)
-    val freshData=parseRoomSupport(response)
-    data=freshData
-    cachePrefs.edit().putString(cacheKey,response.toString()).apply()
-    hasLoaded=true
-   }
+   // Always refresh the authoritative weekly snapshot when this page becomes visible.
+   // Cached values stay on screen immediately, but must never suppress a fresh read:
+   // otherwise an old 0/0 snapshot remains forever after Room Cup has progressed.
+   val response=roomSupportRequest("GET",freshToken)
+   val serverData=parseRoomSupport(response)
+   val weeklyCupPrefs = context.getSharedPreferences("zyora_room_cup_weekly_cache", android.content.Context.MODE_PRIVATE)
+   val weeklyCupCoins = weeklyCupPrefs.getLong("weekly_room_coins_${serverData.roomId}", -1L)
+   val freshData = if (weeklyCupCoins >= 0L && weeklyCupCoins > serverData.roomCoins) {
+    serverData.copy(roomCoins = weeklyCupCoins)
+   } else serverData
+   data=freshData
+   cachePrefs.edit().putString(cacheKey,response.toString()).apply()
+   hasLoaded=true
    // Initial snapshot work is complete. The live subscription must not keep the
    // loading state active for the lifetime of this screen.
    loading = false
