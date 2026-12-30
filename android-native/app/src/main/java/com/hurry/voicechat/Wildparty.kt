@@ -1189,6 +1189,16 @@ private fun WpGlossyRepeatButton(
 @Composable
 fun Wildparty(onClose:()->Unit={},onMinimize:()->Unit={},modifier:Modifier=Modifier){
  val context=LocalContext.current
+ LaunchedEffect(context) {
+  GameArtworkPreloader.preload(context, listOf(
+   wpAsset("file_00000000db188211a99b006efa3949e4"),
+   wpAsset("file_000000009d808211b8ffb7c2183b4ef5"),
+   wpAsset("img_20261121_102855"),
+   wpAsset("wp_file_00000000330c8211b80be136b631b3e0"),
+   wpAsset("wp_file_00000000e56882119c217d508b6733dc"),
+   wpAsset("wp_img_20260822_011000")
+  ))
+ }
  val scope= rememberCoroutineScope()
  val dao= remember{WalletDatabase.get(context).walletDao()}
  val soundManager = remember(context) { WpSoundManager(context.applicationContext) }
