@@ -197,10 +197,9 @@ internal object ProfilePersistence {
     }
 
     suspend fun loadLevelProfile(target: TargetUser?): JSONObject? = withContext(Dispatchers.IO) {
-        // Level/EXP is part of the persistent public-profile snapshot.
-        // Keep it until an explicit profile mutation/live update invalidates it;
-        // opening the level view must not trigger a timed refresh or socket request.
-        loadPublicProfileBundle(target, permanentCache = true)?.optJSONObject("user")
+        // Match Store's first-load behavior: retain the locally cached Level UI
+        // while fetching one fresh authenticated HTTP profile snapshot on entry.
+        loadPublicProfileBundle(target, forceRefresh = true)?.optJSONObject("user")
     }
 
     /**
