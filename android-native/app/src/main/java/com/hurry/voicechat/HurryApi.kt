@@ -10,6 +10,23 @@ private val API_BASE = SocketIOConfig.BASE_URL
 data class HomeBanner(val imageUrl: String, val link: String, val imageRes: Int? = null)
 
 object HurryApi {
+    suspend fun searchUsers(queryText: String): JSONObject? = withContext(Dispatchers.IO) {
+        runCatching {
+            val token = SocketIOConfig.getFirebaseIdToken() ?: return@withContext null
+            val query = java.net.URLEncoder.encode(queryText.trim(), "UTF-8")
+            val c = ZyoraHttpGateway.openConnection("$API_BASE/api/users?search=$query") as HttpURLConnection
+            c.requestMethod = "GET"
+            c.connectTimeout = 5000
+            c.readTimeout = 7000
+            c.setRequestProperty("Accept", "application/json")
+            c.setRequestProperty("Authorization", "Bearer $token")
+            try {
+                val stream = if (c.responseCode in 200..299) c.inputStream else c.errorStream
+                stream?.bufferedReader()?.use { JSONObject(it.readText()) }
+            } finally { c.disconnect() }
+        }.getOrNull()
+    }
+
     suspend fun searchUsersById(accountId: String): JSONObject? = withContext(Dispatchers.IO) {
         runCatching {
             val token = SocketIOConfig.getFirebaseIdToken() ?: return@withContext null
