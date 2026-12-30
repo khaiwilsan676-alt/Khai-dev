@@ -129,10 +129,9 @@ object SocketIOConfig {
         authenticatedRequestSocketMutex.withLock {
             val sessionGeneration = authenticatedSocketGeneration
             var active = authenticatedRequestSocket
-            // Socket.IO Socket instances whose Manager was closed by logout are
-            // not reusable. Treat a disconnected cached instance as stale and
-            // always construct a fresh Manager/socket for the current auth token.
-            if (active != null && (!active.io().isOpen || authenticatedRequestToken != token)) {
+            // Logout/auth-state changes clear the cached reference before closing it.
+            // A token mismatch also requires a fresh Manager for the new account.
+            if (active != null && authenticatedRequestToken != token) {
                 if (authenticatedRequestSocket === active) {
                     authenticatedRequestSocket = null
                     authenticatedRequestToken = ""
@@ -154,15 +153,6 @@ object SocketIOConfig {
                 })
                 authenticatedRequestSocket = active
                 authenticatedRequestToken = token
-                // Clear the shared reference if the transport closes unexpectedly;
-                // the next caller will create a new socket instead of reusing it.
-                val createdSocket = active
-                createdSocket.on(Socket.EVENT_DISCONNECT) {
-                    if (authenticatedRequestSocket === createdSocket) {
-                        authenticatedRequestSocket = null
-                        authenticatedRequestToken = ""
-                    }
-                }
             }
             val socket = active ?: error("Server connection unavailable")
             if (sessionGeneration != authenticatedSocketGeneration) {
