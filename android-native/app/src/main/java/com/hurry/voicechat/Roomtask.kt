@@ -701,7 +701,7 @@ fun Roomtask(roomId: String, onBack: () -> Unit = {}) {
                                                         shareResultLauncher.launch(shareIntent)
                                                     }.onFailure {
                                                         pendingShareTask = 0
-                                                        claimingTask = 0
+                                                        claimingTasks = claimingTasks - taskId
                                                         android.widget.Toast.makeText(context, if (taskId == 3) "WhatsApp is not installed." else "Facebook is not installed.", android.widget.Toast.LENGTH_SHORT).show()
                                                     }
                                                 } else if (canClaim) {
