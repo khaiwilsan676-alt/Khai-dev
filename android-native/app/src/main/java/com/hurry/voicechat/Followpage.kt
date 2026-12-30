@@ -193,7 +193,8 @@ fun FollowPage(
 // -------------------------------------------------------------
 @Composable
 fun OtherSocialPages(type: String, onBack: () -> Unit, onOpenProfile: (RoomUser) -> Unit = {}) {
-    val socialPage = type in setOf("Fans", "Friends", "Following")
+    val socialPage = type in setOf("Followers", "Fans", "Following")
+    val listType = if (type.equals("Followers", true) || type.equals("Fans", true)) "fans" else "following"
 
     Column(
         Modifier
@@ -217,7 +218,7 @@ fun OtherSocialPages(type: String, onBack: () -> Unit, onOpenProfile: (RoomUser)
             )
 
             Text(
-                text = type,
+                text = if (type.equals("Fans", true)) "Followers" else type,
                 fontSize = 20.sp,
                 fontWeight = FontWeight.Normal,
                 color = Color(0xFF111827),
@@ -236,7 +237,7 @@ fun OtherSocialPages(type: String, onBack: () -> Unit, onOpenProfile: (RoomUser)
                 // Render a valid local snapshot immediately. Only show the centered
                 // loader when there is no usable cached list for this destination.
                 rows = withContext(Dispatchers.IO) {
-                    SocialFollowApi.cachedList(context, myId, type.lowercase())
+                    SocialFollowApi.cachedList(context, myId, listType)
                 }
                 loading = rows.isEmpty()
                 try {
