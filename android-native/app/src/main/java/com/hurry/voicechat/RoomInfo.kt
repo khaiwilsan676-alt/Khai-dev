@@ -87,18 +87,32 @@ fun RoomInfo(
         }
     }
     LaunchedEffect(roomData) {
-        displayedRoomData = roomData
         val roomId = roomData.roomId.trim()
-        if (roomId.isNotBlank() && (roomData.roomName.isNotBlank() || roomData.roomDp.isNotBlank() || roomData.roomAnnouncement.isNotBlank())) {
+        val previous = displayedRoomData
+        // Partial/late room snapshots must never erase a known custom DP.
+        // Keep the last non-empty value until an explicit, non-empty update arrives.
+        val merged = roomData.copy(
+            roomName = roomData.roomName.ifBlank { previous.roomName },
+            roomDp = roomData.roomDp.trim().takeIf {
+                it.isNotBlank() && it != "null" && it != "undefined"
+            } ?: previous.roomDp,
+            roomAnnouncement = roomData.roomAnnouncement.ifBlank { previous.roomAnnouncement },
+            roomId = roomData.roomId.ifBlank { previous.roomId }
+        )
+        displayedRoomData = merged
+        if (roomId.isNotBlank() && (merged.roomName.isNotBlank() || merged.roomDp.isNotBlank() || merged.roomAnnouncement.isNotBlank())) {
             withContext(kotlinx.coroutines.Dispatchers.IO) {
                 runCatching {
                     val db = NativeIndexDatabase(context)
                     val saved = db.loadProfile("room_info_data:$roomId") ?: org.json.JSONObject()
+                    val cachedDp = saved.optString("roomDp").takeIf {
+                        it.isNotBlank() && it != "null" && it != "undefined"
+                    }.orEmpty()
                     db.saveProfile(
                         "room_info_data:$roomId",
-                        saved.put("roomName", roomData.roomName)
-                            .put("roomDp", roomData.roomDp)
-                            .put("roomAnnouncement", roomData.roomAnnouncement)
+                        saved.put("roomName", merged.roomName.ifBlank { saved.optString("roomName") })
+                            .put("roomDp", merged.roomDp.ifBlank { cachedDp })
+                            .put("roomAnnouncement", merged.roomAnnouncement.ifBlank { saved.optString("roomAnnouncement") })
                             .put("roomId", roomId)
                             .put("updatedAt", System.currentTimeMillis())
                     )
