@@ -377,8 +377,37 @@ fun GiftPicker(
         val totalCostToSend = totalCost
         val totalSendCostToSend = totalSendCost
         val isLuckyToSend = isLuckyGiftTab
+        val recipientModeToSend = recipientMode
         val resolvedGiftImage = giftAssetUrl(giftToSend.image)
         val resolvedGiftVideo = giftToSend.video?.let { giftAssetUrl(it) }
+        // Freeze the complete transaction before the wallet suspend point. A later
+        // picker selection/recomposition cannot alter this gift send payload.
+        val uniqueTransferId = if (roomId.isNotEmpty() || directMode) {
+            "tx-$currentUserAccountId-${System.currentTimeMillis()}-${(0..999999).random()}"
+        } else ""
+        val transferTimestamp = System.currentTimeMillis()
+        val transferPayload: Map<String, Any?> = mapOf(
+            "roomId" to roomId,
+            "senderId" to currentUserAccountId,
+            "recipientIds" to targetsToSend,
+            "amount" to totalSendCostToSend,
+            "giftName" to giftToSend.name,
+            "giftImage" to resolvedGiftImage,
+            "giftType" to tabToSend,
+            "senderName" to currentUserName,
+            "senderImage" to currentUserImage,
+            "recipientName" to (firstRecipientToSend?.name ?: "User"),
+            "recipientImage" to (firstRecipientToSend?.image ?: "/default-avatar.png"),
+            "quantity" to multiplierToSend,
+            "multiplier" to if (isLuckyToSend) 1 else multiplierToSend,
+            "luckyGift" to isLuckyToSend,
+            "avatarAnimation" to giftToSend.avatarAnimation,
+            "luckyImage" to resolvedGiftImage,
+            "transferId" to uniqueTransferId,
+            "eventId" to uniqueTransferId,
+            "timestamp" to transferTimestamp,
+            "recipientMode" to recipientModeToSend.name.lowercase(),
+        )
 
         sending = true
         scope.launch {
@@ -394,32 +423,7 @@ fun GiftPicker(
             onRecordGiftTransaction(giftToSend.name, -totalSendCostToSend)
 
             if ((roomId.isNotEmpty() || directMode) && currentUserAccountId.isNotEmpty() && targetsToSend.isNotEmpty()) {
-                val uniqueTransferId = "tx-$currentUserAccountId-${System.currentTimeMillis()}-${(0..999999).random()}"
-
-                onSendCoinTransfer(mapOf(
-                    "roomId" to roomId,
-                    "senderId" to currentUserAccountId,
-                    "recipientIds" to targetsToSend,
-                    "amount" to totalSendCostToSend,
-                    "giftName" to giftToSend.name,
-                    "giftImage" to resolvedGiftImage,
-                    "giftType" to tabToSend,
-                    "senderName" to currentUserName,
-                    "senderImage" to currentUserImage,
-                    "recipientName" to (firstRecipientToSend?.name ?: "User"),
-                    "recipientImage" to (firstRecipientToSend?.image ?: "/default-avatar.png"),
-                    // Quantity controls the charged/sent gift count. Lucky's
-                    // notification counter is a separate value and starts at ×1.
-                    "quantity" to multiplierToSend,
-                    "multiplier" to if (isLuckyToSend) 1 else multiplierToSend,
-                    "luckyGift" to isLuckyToSend,
-                    "avatarAnimation" to giftToSend.avatarAnimation,
-                    "luckyImage" to resolvedGiftImage,
-                    "transferId" to uniqueTransferId,
-                    "eventId" to uniqueTransferId,
-                    "timestamp" to System.currentTimeMillis(),
-                    "recipientMode" to recipientMode.name.lowercase(),
-                ))
+                onSendCoinTransfer(transferPayload)
 
                 if (resolvedGiftVideo != null && !isLuckyToSend) {
                     onSendGiftVideoPlay(mapOf(
