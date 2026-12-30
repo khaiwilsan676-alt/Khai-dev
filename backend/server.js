@@ -170,6 +170,120 @@ async function cacheRealtimeEvent(stream, event, ttlSeconds = 172800, maxItems =
   }
 }
 
+// Collect each sender's Lucky combo in memory; flush once after the same 5s idle
+// window used by the native combo button. Wallet deltas remain per-transfer and durable.
+const pendingLuckyGiftComboBatches = new Map();
+const LUCKY_GIFT_COMBO_IDLE_MS = 5250;
+
+function queueLuckyGiftComboBatch(roomId, senderId, item) {
+  const key = String(roomId) + ":" + String(senderId);
+  let batch = pendingLuckyGiftComboBatches.get(key);
+  if (!batch) {
+    batch = { roomId: String(roomId), senderId: String(senderId), items: [], timer: null, retries: 0 };
+    pendingLuckyGiftComboBatches.set(key, batch);
+  }
+  batch.items.push(item);
+  if (batch.timer) clearTimeout(batch.timer);
+  batch.timer = setTimeout(() => {
+    void flushLuckyGiftComboBatch(key);
+  }, LUCKY_GIFT_COMBO_IDLE_MS);
+}
+
+async function flushLuckyGiftComboBatch(key) {
+  const batch = pendingLuckyGiftComboBatches.get(key);
+  if (!batch || batch.items.length === 0) return;
+  pendingLuckyGiftComboBatches.delete(key);
+  if (batch.timer) clearTimeout(batch.timer);
+
+  const items = batch.items;
+  const first = items[0];
+  const last = items[items.length - 1];
+  const batchId = [batch.roomId, batch.senderId, first.giftTransfer.id, last.giftTransfer.id].join(":");
+  const amount = items.reduce((sum, item) => sum + Number(item.contributionUpdate.amount || 0), 0);
+  const giftCount = items.reduce((sum, item) => sum + Number(item.contributionUpdate.giftCount || 0), 0);
+  const timestamp = Date.now();
+  const aliases = [...new Set(items.flatMap(item => item.contributionUpdate.senderAliases || []))];
+  const latest = items[items.length - 1].contributionUpdate;
+  const aggregate = {
+    roomId: batch.roomId,
+    senderId: latest.senderId,
+    senderAliases: aliases,
+    senderName: latest.senderName,
+    senderImage: latest.senderImage,
+    gender: latest.gender,
+    level: latest.level,
+    amount,
+    giftCount,
+    transferIds: items.map(item => item.giftTransfer.id),
+    transferCount: items.length,
+    timestamp
+  };
+
+  try {
+    if (!db) throw new Error("Lucky combo database unavailable");
+    await db.collection("room_gift_contributions").bulkWrite(
+      items.map(item => ({
+        updateOne: {
+          filter: { _id: "roomgift:" + item.giftTransfer.id },
+          update: { $setOnInsert: item.contributionRecord },
+          upsert: true
+        }
+      })),
+      { ordered: false }
+    );
+
+    // One Redis pipeline/round-trip for the complete combo, not one sync per tap.
+    if (!redis) throw new Error("Lucky combo Redis unavailable");
+    const giftBatchPayload = {
+      id: batchId, roomId: batch.roomId, senderId: batch.senderId,
+      comboComplete: true, transferCount: items.length,
+      transfers: items.map(item => item.giftTransfer), timestamp
+    };
+    const luckyBatchPayload = {
+      id: batchId, roomId: batch.roomId, senderId: batch.senderId,
+      comboComplete: true, transferCount: items.length,
+      results: items.map(item => item.luckyResult), timestamp
+    };
+    const pipeline = redis.pipeline();
+    for (const [stream, payload] of [
+      ["gift-transfers", giftBatchPayload],
+      ["lucky-gift-results", luckyBatchPayload]
+    ]) {
+      const safeKey = String(stream).replace(/[^a-zA-Z0-9:_-]/g, "_");
+      const serialized = JSON.stringify(payload);
+      pipeline.set(`zyora:realtime:${safeKey}:latest`, serialized, { ex: 172800 });
+      pipeline.rpush(`zyora:realtime:${safeKey}:events`, serialized);
+      pipeline.ltrim(`zyora:realtime:${safeKey}:events`, -500, -1);
+      pipeline.expire(`zyora:realtime:${safeKey}:events`, 172800);
+    }
+    await pipeline.exec();
+
+    // Publish one combined Room Cup/leaderboard delta only after Redis confirms the batch.
+    io.to("room:" + batch.roomId).emit("zyora_universal_event", {
+      schemaVersion: 1,
+      action: "room_cup_updated",
+      payload: aggregate
+    });
+    io.emit("leaderboard_updated", {
+      reason: "room_gift_combo", roomId: batch.roomId,
+      senderId: aggregate.senderId, amount, giftCount,
+      transferIds: aggregate.transferIds, timestamp
+    });
+  } catch (error) {
+    console.error("Lucky combo batch flush failed:", error.message);
+    // Keep the full sender batch intact for a bounded retry; wallet transfers are
+    // already independently durable and idempotent by transfer ID.
+    batch.retries += 1;
+    if (batch.retries <= 3) {
+      batch.items = items;
+      batch.timer = setTimeout(() => {
+        pendingLuckyGiftComboBatches.set(key, batch);
+        void flushLuckyGiftComboBatch(key);
+      }, 1000 * batch.retries);
+    }
+  }
+}
+
 function publishLuckyBagTransaction(transaction) {
   if (!transaction?.id || !transaction?.userId || !transaction?.type) return;
   const payload = { id: String(transaction.id), userId: String(transaction.userId), type: String(transaction.type), amount: Number(transaction.amount || 0), bagId: String(transaction.bagId || ""), createdAt: Number(transaction.createdAt || Date.now()) };
@@ -5477,7 +5591,7 @@ io.on("connection", (socket) => {
       await Promise.all(walletDeltas);
 
       // Persist one Room Cup row per successful transfer before announcing it.
-      // The transfer ID is the document key, so reconnect/replay cannot inflate totals.
+      // Prepare one idempotent Room Cup row and one aggregate delta per transfer.
       try {
         const senderAliases = [...new Set([
           sender, senderUser?.userId, senderUser?.accountId, senderUser?.uid, senderUser?.id,
@@ -5504,24 +5618,20 @@ io.on("connection", (socket) => {
         const canonicalImage = String(senderProfile?.image || senderProfile?.avatar || senderProfile?.photoURL ||
           senderUser?.image || senderImage || "").trim().slice(0, 2048);
         const sentGiftCount = Math.max(1, Math.floor(Number(quantity) || 1)) * Math.max(1, validRecipients.length);
-        await db.collection("room_gift_contributions").updateOne(
-          { _id: "roomgift:" + eventId },
-          { $setOnInsert: {
-              roomId: room, kind: "sent", senderId: canonicalSenderId,
-              senderAliases: [...new Set([...senderAliases, canonicalSenderId])],
-              senderName: canonicalName, senderImage: canonicalImage,
-              gender: String(senderProfile?.gender || senderProfile?.sex || senderUser?.gender || ""),
-              level: Math.max(0, Number(senderProfile?.level ?? senderProfile?.userLevel ?? senderUser?.level) || 0),
-              giftName: String(giftName || "Gift").trim().slice(0, 100),
-              giftImage: String(giftImage || "").trim().slice(0, 2048),
-              giftType: String(giftType || "").slice(0, 40),
-              count: sentGiftCount, amount: Math.floor(value),
-              recipientIds: validRecipients.map(id => String(id)),
-              diamondAmount: diamondCredit,
-              transferId: eventId, timestamp: Date.now()
-            } },
-          { upsert: true }
-        );
+        const contributionRecord = {
+          roomId: room, kind: "sent", senderId: canonicalSenderId,
+          senderAliases: [...new Set([...senderAliases, canonicalSenderId])],
+          senderName: canonicalName, senderImage: canonicalImage,
+          gender: String(senderProfile?.gender || senderProfile?.sex || senderUser?.gender || ""),
+          level: Math.max(0, Number(senderProfile?.level ?? senderProfile?.userLevel ?? senderUser?.level) || 0),
+          giftName: String(giftName || "Gift").trim().slice(0, 100),
+          giftImage: String(giftImage || "").trim().slice(0, 2048),
+          giftType: String(giftType || "").slice(0, 40),
+          count: sentGiftCount, amount: Math.floor(value),
+          recipientIds: validRecipients.map(id => String(id)),
+          diamondAmount: diamondCredit,
+          transferId: eventId, timestamp: transferPayload.timestamp
+        };
         const contributionUpdate = {
           roomId: room, transferId: eventId,
           senderId: canonicalSenderId,
@@ -5529,51 +5639,59 @@ io.on("connection", (socket) => {
           senderName: canonicalName, senderImage: canonicalImage,
           gender: String(senderProfile?.gender || senderProfile?.sex || senderUser?.gender || ""),
           level: Math.max(0, Number(senderProfile?.level ?? senderProfile?.userLevel ?? senderUser?.level) || 0),
-          amount: Math.floor(value), giftCount: sentGiftCount, timestamp: Date.now()
+          amount: Math.floor(value), giftCount: sentGiftCount, timestamp: transferPayload.timestamp
         };
-        io.to("room:" + room).emit("room_cup_updated", contributionUpdate);
-        io.to("room:" + room).emit("zyora_universal_event", {
-          schemaVersion: 1,
-          action: "room_cup_updated",
-          payload: {
-            roomId: room,
-            senderId: canonicalSenderId,
-            senderAliases: [...new Set([...senderAliases, canonicalSenderId])],
-            senderName: canonicalName,
-            senderImage: canonicalImage,
-            gender: String(senderProfile?.gender || senderProfile?.sex || senderUser?.gender || ""),
-            level: Math.max(0, Number(senderProfile?.level ?? senderProfile?.userLevel ?? senderUser?.level) || 0),
-            amount: Math.floor(value),
-            giftCount: sentGiftCount,
-            timestamp: contributionUpdate.timestamp
-          }
-        });
-        io.emit("leaderboard_updated", {
-          reason: "room_gift", roomId: room, transferId: eventId,
-          senderId: canonicalSenderId, amount: Math.floor(value), timestamp: contributionUpdate.timestamp
-        });
-      } catch (cupError) {
-        console.error("Room Cup contribution persistence failed:", cupError.message);
-      }
-
-      // Redis is a short-lived realtime cache only; MongoDB remains the source of truth.
-      void cacheRealtimeEvent("gift-transfers", {
-        id: eventId, roomId: room, senderId: sender,
-        recipientIds: validRecipients, amount: value, diamondAmount,
-        giftName: transferPayload.giftName, giftImage: transferPayload.giftImage,
-        giftType: transferPayload.giftType, luckyGift: isLucky,
-        luckyReturnMultiplier, luckyReturnAmount,
-        senderName: transferPayload.senderName, senderImage: transferPayload.senderImage,
-        recipientName: transferPayload.recipientName, recipientImage: transferPayload.recipientImage,
-        quantity: transferPayload.quantity, timestamp: transferPayload.timestamp
-      });
-      if (isLucky) {
-        void cacheRealtimeEvent("lucky-gift-results", {
+        const giftTransfer = {
           id: eventId, roomId: room, senderId: sender,
-          giftName: transferPayload.giftName, amount: value,
-          returnMultiplier: luckyReturnMultiplier, returnAmount: luckyReturnAmount,
-          timestamp: transferPayload.timestamp
-        });
+          recipientIds: validRecipients, amount: value, diamondAmount,
+          giftName: transferPayload.giftName, giftImage: transferPayload.giftImage,
+          giftType: transferPayload.giftType, luckyGift: isLucky,
+          luckyReturnMultiplier, luckyReturnAmount,
+          senderName: transferPayload.senderName, senderImage: transferPayload.senderImage,
+          recipientName: transferPayload.recipientName, recipientImage: transferPayload.recipientImage,
+          quantity: transferPayload.quantity, timestamp: transferPayload.timestamp
+        };
+        if (isLucky) {
+          // No per-tap Room Cup write, Redis sync, or Universal Event. Keep each
+          // unique transfer isolated in this sender's combo batch until it expires.
+          queueLuckyGiftComboBatch(room, walletSender || sender, {
+            contributionRecord,
+            contributionUpdate,
+            giftTransfer,
+            luckyResult: {
+              id: eventId, roomId: room, senderId: sender,
+              giftName: transferPayload.giftName, amount: value,
+              returnMultiplier: luckyReturnMultiplier, returnAmount: luckyReturnAmount,
+              timestamp: transferPayload.timestamp
+            }
+          });
+        } else {
+          await db.collection("room_gift_contributions").updateOne(
+            { _id: "roomgift:" + eventId },
+            { $setOnInsert: contributionRecord },
+            { upsert: true }
+          );
+          io.to("room:" + room).emit("room_cup_updated", contributionUpdate);
+          io.to("room:" + room).emit("zyora_universal_event", {
+            schemaVersion: 1,
+            action: "room_cup_updated",
+            payload: {
+              roomId: room, senderId: canonicalSenderId,
+              senderAliases: contributionUpdate.senderAliases,
+              senderName: canonicalName, senderImage: canonicalImage,
+              gender: contributionUpdate.gender, level: contributionUpdate.level,
+              amount: Math.floor(value), giftCount: sentGiftCount,
+              timestamp: contributionUpdate.timestamp
+            }
+          });
+          io.emit("leaderboard_updated", {
+            reason: "room_gift", roomId: room, transferId: eventId,
+            senderId: canonicalSenderId, amount: Math.floor(value), timestamp: contributionUpdate.timestamp
+          });
+          void cacheRealtimeEvent("gift-transfers", giftTransfer);
+        }
+      } catch (cupError) {
+        console.error("Room Cup contribution preparation failed:", cupError.message);
       }
 
       // Publish the confirmed transfer immediately after durable wallet deltas.
