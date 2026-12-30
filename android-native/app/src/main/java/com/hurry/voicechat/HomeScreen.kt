@@ -1727,18 +1727,32 @@ private fun KeptRoomFloatingButton(
     }
 }
 
-// Use Zyora's shared cache-aware, reactive fallback image pipeline. The old
-// custom painter had no loading placeholder and its last-good URL was scoped to
-// this composable, so switching tabs disposed it and exposed a blank avatar.
+// Keep the last successfully decoded leaderboard avatar visible while a
+// refreshed URL is loading or failing. A transient snapshot/URL change must
+// never expose the generic default over a previously working DP.
 @Composable
 private fun HomeLeaderboardAvatar(
     model: String,
     modifier: Modifier
 ) {
+    val painter = coil3.compose.rememberAsyncImagePainter(model = model)
+    val painterState by painter.state.collectAsState()
+    var lastGoodModel by remember { mutableStateOf("") }
+
+    LaunchedEffect(model, painterState) {
+        if (model.isNotBlank() && painterState is coil3.compose.AsyncImagePainter.State.Success) {
+            lastGoodModel = model
+        }
+    }
+
+    val stablePainter = if (
+        painterState is coil3.compose.AsyncImagePainter.State.Success || lastGoodModel.isBlank()
+    ) painter else coil3.compose.rememberAsyncImagePainter(model = lastGoodModel)
+
     Box(modifier = modifier) {
         DefaultUserAvatarIcon(modifier = Modifier.fillMaxSize())
-        FallbackAsyncImage(
-            model = model,
+        Image(
+            painter = stablePainter,
             contentDescription = "Daily top avatar",
             modifier = Modifier.fillMaxSize(),
             contentScale = ContentScale.Crop
