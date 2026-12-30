@@ -768,9 +768,15 @@ private fun parseSocketLeaderboardSnapshot(root: JSONObject, tab: String): Zyora
             "imageUrl", "photo", "photo_url")
         val resolvedImage = (imageKeys.map { item.optString(it).trim() } +
             imageKeys.map { profileObj?.optString(it)?.trim().orEmpty() })
-            .firstOrNull { value -> value.isNotBlank() && value != "null" && value != "undefined" &&
-                !value.equals("/default-avatar.png", true) && !value.equals("default-avatar.png", true) }
-            .orEmpty()
+            .firstOrNull { value ->
+                val normalized = value.substringBefore("?").lowercase()
+                value.isNotBlank() && value != "null" && value != "undefined" &&
+                    !normalized.endsWith("/default-avatar.png") &&
+                    !normalized.endsWith("/default-room.png") &&
+                    !normalized.endsWith("/default_room.png") &&
+                    !normalized.endsWith("/room-default.png") &&
+                    !normalized.endsWith("/placeholder.png")
+            }.orEmpty()
         val ownerObj = item.optJSONObject("owner") ?: item.optJSONObject("host")
         val parsedOwnerId = listOf("ownerId", "hostId", "creatorId", "userId", "ownerUid", "hostUid", "uid")
             .firstNotNullOfOrNull { key -> item.optString(key).takeIf { it.isNotBlank() } }
@@ -789,8 +795,9 @@ private fun parseSocketLeaderboardSnapshot(root: JSONObject, tab: String): Zyora
             item.optString("roomImage").ifBlank { item.optString("cover") }
         }.ifBlank {
             if (isRoomTab && rankedId.isNotBlank()) {
+                val imageVersion = item.optLong("imageUpdatedAt", item.optLong("updatedAt", 1L)).coerceAtLeast(1L)
                 SocketIOConfig.BASE_URL.trimEnd('/') + "/api/rooms/image?roomId=" +
-                    java.net.URLEncoder.encode(rankedId, "UTF-8")
+                    java.net.URLEncoder.encode(rankedId, "UTF-8") + "&v=" + imageVersion
             } else ""
         }
         ZyoraRank(
