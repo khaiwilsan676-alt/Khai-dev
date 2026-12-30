@@ -956,7 +956,8 @@ fun HomeScreen(
                     payload: JSONObject,
                     leaderboardVersionsAtRequest: Map<String, Long>? = null,
                     catalogueVersionAtRequest: Long? = null,
-                    accountVersionAtRequest: Int? = null
+                    accountVersionAtRequest: Int? = null,
+                    presenceVersionAtRequest: Int? = null
                 ) {
                     payload.optJSONObject("account")?.let { account ->
                         applyHomeAccountSnapshot(account, accountVersionAtRequest)
@@ -973,17 +974,20 @@ fun HomeScreen(
                     if (catalogueVersionAtRequest == null || catalogueMutationVersion == catalogueVersionAtRequest) {
                         applyRoomCatalogueSnapshot(payload.optJSONArray("rooms") ?: JSONArray())
                     }
-                    val presenceRows = payload.optJSONArray("presence") ?: JSONArray()
-                    val liveCounts = buildMap<String, Int> {
-                        for (index in 0 until presenceRows.length()) {
-                            val item = presenceRows.optJSONObject(index) ?: continue
-                            val id = item.optString("roomId").trim()
-                            val count = item.optInt("activeUserCount", 0).coerceAtLeast(0)
-                            if (id.isNotBlank() && count > 0) put(id, count)
+                    // A delayed bootstrap must not roll back newer live room occupancy.
+                    if (presenceVersionAtRequest == null || roomPresenceRevision == presenceVersionAtRequest) {
+                        val presenceRows = payload.optJSONArray("presence") ?: JSONArray()
+                        val liveCounts = buildMap<String, Int> {
+                            for (index in 0 until presenceRows.length()) {
+                                val item = presenceRows.optJSONObject(index) ?: continue
+                                val id = item.optString("roomId").trim()
+                                val count = item.optInt("activeUserCount", 0).coerceAtLeast(0)
+                                if (id.isNotBlank()) put(id, count)
+                            }
                         }
+                        NativeRoomMemoryCache.liveRoomCounts = liveCounts
+                        roomPresenceRevision++
                     }
-                    NativeRoomMemoryCache.liveRoomCounts = liveCounts
-                    roomPresenceRevision++
                     val leaderboards = payload.optJSONArray("leaderboards") ?: JSONArray()
                     for (index in 0 until leaderboards.length()) {
                         val snapshot = leaderboards.optJSONObject(index) ?: continue
@@ -1004,6 +1008,7 @@ fun HomeScreen(
                 var homeBootstrapLeaderboardVersions = leaderboardUpdateVersion.toMap()
                 var homeBootstrapCatalogueVersion = catalogueMutationVersion
                 var homeBootstrapAccountVersion = homeAccountSnapshotVersion
+                var homeBootstrapPresenceVersion = roomPresenceRevision
                 // All migrated realtime categories arrive through one versioned event.
                 val universalEventListener = Emitter.Listener { args ->
                     val envelope = args.firstOrNull() as? JSONObject ?: return@Listener
@@ -1038,7 +1043,8 @@ fun HomeScreen(
                                 snapshot,
                                 homeBootstrapLeaderboardVersions,
                                 homeBootstrapCatalogueVersion,
-                                homeBootstrapAccountVersion
+                                homeBootstrapAccountVersion,
+                                homeBootstrapPresenceVersion
                             )
                         }
                         // Room occupancy is delivered in the same universal envelope
@@ -1092,9 +1098,11 @@ fun HomeScreen(
                         val leaderboardVersionsAtRequest = leaderboardUpdateVersion.toMap()
                         val catalogueVersionAtRequest = catalogueMutationVersion
                         val accountVersionAtRequest = homeAccountSnapshotVersion
+                        val presenceVersionAtRequest = roomPresenceRevision
                         homeBootstrapLeaderboardVersions = leaderboardVersionsAtRequest
                         homeBootstrapCatalogueVersion = catalogueVersionAtRequest
                         homeBootstrapAccountVersion = accountVersionAtRequest
+                        homeBootstrapPresenceVersion = presenceVersionAtRequest
                         socket.emit("home_bootstrap_snapshot_request", JSONObject().put("token", token), Ack { ackArgs ->
                             val payload = ackArgs.firstOrNull() as? JSONObject ?: return@Ack
                             if (payload.optBoolean("ok") && !universalHomeBootstrapReceived) {
@@ -1102,7 +1110,8 @@ fun HomeScreen(
                                     payload,
                                     leaderboardVersionsAtRequest,
                                     catalogueVersionAtRequest,
-                                    accountVersionAtRequest
+                                    accountVersionAtRequest,
+                                    presenceVersionAtRequest
                                 )
                             }
                         })
