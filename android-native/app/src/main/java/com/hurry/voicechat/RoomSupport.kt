@@ -167,21 +167,35 @@ private suspend fun roomSupportToken():String {
    ?.takeIf{it.isNotBlank()}?:throw IllegalStateException("Authentication token unavailable")
  }
 }
-private suspend fun roomSupportRequest(method:String,token:String,body:JSONObject?=null):JSONObject {
-  val event = if (method == "GET") "room_support_snapshot_request" else "room_support_partner_add"
-  val payload = JSONObject().put("token", token)
-  if (body != null) {
-    val accountId = body.optString("accountId", body.optString("userId", ""))
-    payload.put("accountId", accountId)
+private suspend fun roomSupportRequest(method:String,token:String,body:JSONObject?=null):JSONObject = withContext(Dispatchers.IO) {
+  if (method == "GET") {
+    val connection = ZyoraHttpGateway.openConnection("${SocketIOConfig.BASE_URL}/api/room-support/snapshot") as HttpURLConnection
+    connection.requestMethod = "GET"
+    connection.connectTimeout = 5_000
+    connection.readTimeout = 8_000
+    connection.setRequestProperty("Accept", "application/json")
+    connection.setRequestProperty("Authorization", "Bearer $token")
+    try {
+      val status = connection.responseCode
+      val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+      val response = stream?.bufferedReader()?.use { JSONObject(it.readText()) } ?: JSONObject()
+      if (status !in 200..299 || !response.optBoolean("success", response.optBoolean("ok", false))) {
+        throw IllegalStateException(response.optString("error").ifBlank { "Room Support request failed" })
+      }
+      response
+    } finally { connection.disconnect() }
+  } else {
+    val payload = JSONObject().put("token", token)
+    if (body != null) {
+      val accountId = body.optString("accountId", body.optString("userId", ""))
+      payload.put("accountId", accountId)
+    }
+    val response = SocketIOConfig.requestAuthenticatedCommand("room_support_partner_add", payload)
+    if (!response.optBoolean("success", response.optBoolean("ok", false))) {
+      throw IllegalStateException(response.optString("error").ifBlank { "Room Support request failed" })
+    }
+    response
   }
-  val snapshot = if (method == "GET")
-    SocketIOConfig.requestAuthenticatedSnapshot(event, payload)
-  else
-    SocketIOConfig.requestAuthenticatedCommand(event, payload)
-  if (!snapshot.optBoolean("success", snapshot.optBoolean("ok", false))) {
-    throw IllegalStateException(snapshot.optString("error").ifBlank { "Room Support request failed" })
-  }
-  return snapshot
 }
 
 
