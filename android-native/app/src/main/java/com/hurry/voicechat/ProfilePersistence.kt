@@ -233,7 +233,7 @@ internal object ProfilePersistence {
                 val encodedAccount = URLEncoder.encode(accountId, "UTF-8")
                 val encodedSearch = URLEncoder.encode(accountId.ifBlank { uid }, "UTF-8")
                 val endpoint = URL(
-                    "$API/api/users?publicProfileBundle=true&uid=$encodedUid&accountId=$encodedAccount&search=$encodedSearch"
+                    "$API/api/users?publicProfileBundle=true&uid=$encodedUid&accountId=$encodedAccount&search=$encodedSearch&cacheBust=${if (forceRefresh) "1" else "0"}"
                 )
                 val token = firebaseIdToken() ?: error("Please sign in again.")
                 val connection = ZyoraHttpGateway.openConnection(endpoint).apply {
