@@ -1,5 +1,7 @@
 package com.hurry.voicechat
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -13,7 +15,10 @@ import androidx.compose.foundation.basicMarquee
 
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -165,7 +170,7 @@ abstract class HurryDatabase : RoomDatabase() {
 // Process-wide fast cache: survives HomeScreen being removed during tab changes.
 private object NativeRoomMemoryCache {
     var rooms by mutableStateOf<List<HurryRoom>?>(null)
-    var liveRoomCounts by mutableStateOf<Map<String, Int>>(emptyMap())
+    var liveRoomCounts by mutableStateOf>(emptyMap())
     var lastRefreshAt: Long = 0L
     var refreshInFlight: Boolean = false
 }
@@ -228,35 +233,132 @@ internal fun requestHomeRoomRefresh() {
     })
 }
 
-// Process-wide avatar cache keeps daily leaderboard cards warm across tab navigation.
+// Exact Leaderboard.kt jaisa avatar URL resolver (same BASE_URL + RAW + placeholder filter)
+private fun resolveHomeLeaderboardAvatarUrl(image: String): String =
+    image.trim().let { original ->
+        val value = original.replace(
+            Regex("^https?://(?:zyora-group-voice-chat|zyora-server(?:-[a-z0-9]+)?)\\.onrender\\.com", RegexOption.IGNORE_CASE),
+            SocketIOConfig.BASE_URL.trimEnd('/')
+        )
+        when {
+            value.isBlank() || value.equals("null", true) || value.equals("undefined", true) ||
+                value.equals("/default-avatar.png", true) || value.equals("default-avatar.png", true) -> ""
+            value.startsWith("data:", true) || value.startsWith("content:", true) || value.startsWith("file:", true) -> value
+            value.startsWith("http://", true) || value.startsWith("https://", true) -> value
+            value.startsWith("/") -> SocketIOConfig.BASE_URL.trimEnd('/') + value
+            listOf(
+                "api/", "uploads/", "storage/", "user-uploads/", "room-dp/", "user-dp/",
+                "room-images/", "profile-images/", "profile-image/", "user-images/", "images/"
+            ).any { value.startsWith(it, true) } -> SocketIOConfig.BASE_URL.trimEnd('/') + "/" + value
+            else -> RAW + value.removePrefix("/")
+        }
+    }
+
+// Process-wide avatar cache synced directly with Leaderboard (daily, weekly, monthly).
 internal object NativeLeaderboardAvatarCache {
     private const val PREFS = "zyora_home_leaderboard_avatars_v1"
+    internal const val LEADERBOARD_SMART_PREFS = "zyora_leaderboard_smart_cache_v1"
+    private val validCategories = listOf("honour", "charm", "room")
+    private val validPeriods = listOf("daily", "weekly", "monthly")
+    private val mainHandler = Handler(Looper.getMainLooper())
+
     val avatars = mutableStateMapOf<String, List<String>>()
+    val periodAvatars = mutableStateMapOf<String, List<String>>()
     var lastRefreshAt: Long = 0L
     var refreshInFlight: Boolean = false
+
+    private fun runOnMain(block: () -> Unit) {
+        if (Looper.myLooper() == Looper.getMainLooper()) block()
+        else mainHandler.post(block)
+    }
+
+    fun cacheKey(category: String, period: String): String =
+        "${category.lowercase()}|${period.lowercase()}"
+
+    fun get(category: String, period: String): List<String> {
+        val cat = category.lowercase()
+        val per = period.lowercase()
+        return periodAvatars[cacheKey(cat, per)]
+            ?: if (per == "daily") avatars[cat].orEmpty() else emptyList()
+    }
 
     fun hydrate(context: Context) {
         runCatching {
             val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            listOf("honour", "charm", "room").forEach { category ->
-                // Fill only missing categories; a partial in-memory refresh must not
-                // prevent the other saved leaderboards from being restored.
-                if (avatars[category]?.size == 3) return@forEach
-                val raw = prefs.getString(category, null) ?: return@forEach
-                val saved = JSONArray(raw)
-                val values = (0 until saved.length()).map { saved.optString(it).trim() }
-                if (values.size == 3 && values.any { it.isNotBlank() }) avatars[category] = values
+            validCategories.forEach { category ->
+                validPeriods.forEach { period ->
+                    val key = cacheKey(category, period)
+                    if (periodAvatars[key]?.size != 3) {
+                        val raw = prefs.getString(key, null)
+                            ?: if (period == "daily") prefs.getString(category, null) else null
+                        if (raw != null) {
+                            val saved = JSONArray(raw)
+                            val values = (0 until saved.length()).map { saved.optString(it).trim() }
+                            if (values.size == 3) {
+                                runOnMain {
+                                    periodAvatars[key] = values
+                                    if (period == "daily") avatars[category] = values
+                                }
+                            }
+                        }
+                    }
+                }
             }
             if (lastRefreshAt <= 0L) lastRefreshAt = prefs.getLong("last_refresh_at", 0L)
         }
+        hydrateFromLeaderboardSmartCache(context)
     }
 
-    fun save(context: Context, category: String, values: List<String>) {
-        if (category !in listOf("honour", "charm", "room") || values.size != 3) return
+    fun hydrateFromLeaderboardSmartCache(context: Context) {
+        validCategories.forEach { category ->
+            validPeriods.forEach { period ->
+                syncFromLeaderboardSmartCacheKey(context, cacheKey(category, period))
+            }
+        }
+    }
+
+    fun syncFromLeaderboardSmartCacheKey(context: Context, key: String) {
+        val parts = key.split("|")
+        if (parts.size != 2) return
+        val category = parts[0].lowercase()
+        val period = parts[1].lowercase()
+        if (category !in validCategories || period !in validPeriods) return
+        runCatching {
+            val smartPrefs = context.applicationContext.getSharedPreferences(LEADERBOARD_SMART_PREFS, Context.MODE_PRIVATE)
+            val rawJson = smartPrefs.getString(key, null) ?: return@runCatching
+            val root = JSONObject(rawJson)
+            val rows = root.optJSONArray("rows") ?: JSONArray()
+            val isRoomTab = category == "room"
+            val rankedImages = (0 until rows.length()).mapNotNull { index ->
+                val item = rows.optJSONObject(index) ?: return@mapNotNull null
+                val rank = item.optInt("rank", 0).takeIf { it > 0 } ?: (index + 1)
+                if (rank !in 1..3) return@mapNotNull null
+                val id = item.optString("id").trim()
+                val rawImg = item.optString("image").trim()
+                val finalImg = rawImg.ifBlank {
+                    if (isRoomTab && id.isNotBlank()) {
+                        SocketIOConfig.BASE_URL.trimEnd('/') + "/api/rooms/image?roomId=" +
+                            java.net.URLEncoder.encode(id, "UTF-8")
+                    } else ""
+                }
+                rank to finalImg
+            }
+            syncHomeLeaderboardAvatarCache(context, category, rankedImages, period)
+        }
+    }
+
+    fun save(context: Context, category: String, values: List<String>, period: String = "daily") {
+        val cat = category.lowercase()
+        val per = period.lowercase()
+        if (cat !in validCategories || per !in validPeriods || values.size != 3) return
+        val key = cacheKey(cat, per)
         runCatching {
             context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .edit()
-                .putString(category, JSONArray(values).toString())
+                .putString(key, JSONArray(values).toString())
+                .apply {
+                    if (per == "daily") putString(cat, JSONArray(values).toString())
+                }
                 .putLong("last_refresh_at", lastRefreshAt)
                 .apply()
         }
@@ -269,52 +371,63 @@ internal object NativeLeaderboardAvatarCache {
         }
     }
 
-    // A real leaderboard reset is the only event allowed to clear saved top-three
-    // avatars. Empty snapshots and ordinary app launches must preserve the cache.
-    fun reset(context: Context, category: String) {
-        if (category !in listOf("honour", "charm", "room")) return
-        avatars[category] = listOf("", "", "")
+    fun reset(context: Context, category: String, period: String = "daily") {
+        val cat = category.lowercase()
+        val per = period.lowercase()
+        if (cat !in validCategories || per !in validPeriods) return
+        val key = cacheKey(cat, per)
+        val emptySlots = listOf("", "", "")
+        runOnMain {
+            periodAvatars[key] = emptySlots
+            if (per == "daily") avatars[cat] = emptySlots
+        }
         runCatching {
             context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                .edit().remove(category).apply()
+                .edit()
+                .remove(key)
+                .apply {
+                    if (per == "daily") remove(cat)
+                }
+                .apply()
         }
+    }
+
+    internal fun applyOrdered(context: Context, category: String, period: String, ordered: List<String>) {
+        val cat = category.lowercase()
+        val per = period.lowercase()
+        val key = cacheKey(cat, per)
+        runOnMain {
+            if (periodAvatars[key] != ordered) {
+                periodAvatars[key] = ordered
+            }
+            if (per == "daily" && avatars[cat] != ordered) {
+                avatars[cat] = ordered
+            }
+        }
+        save(context, cat, ordered, per)
     }
 }
 
 /**
  * Shared top-three avatar snapshot for Home cards and the full Leaderboard.
- * The full screen can receive richer profile data, so publish its resolved URLs
- * into the same observable/persisted cache used by Home.
+ * Jo Leaderboard me hoga (DP aaye, change ho, ya hat jaye) exact wahi Home cards me reflect hoga.
  */
 internal fun syncHomeLeaderboardAvatarCache(
     context: Context,
     category: String,
-    rankedImages: List<Pair<Int, String>>
+    rankedImages: List<Pair<Int, String>>,
+    period: String = "daily"
 ) {
-    if (category !in listOf("honour", "charm", "room")) return
+    val cat = category.lowercase()
+    val per = period.lowercase()
+    if (cat !in listOf("honour", "charm", "room")) return
+    if (per !in listOf("daily", "weekly", "monthly")) return
     val ranked = rankedImages.filter { it.first in 1..3 }.associate { it.first to it.second.trim() }
     val slotRanks = listOf(2, 1, 3)
-    val previous = NativeLeaderboardAvatarCache.avatars[category].orEmpty()
-    val ordered = slotRanks.mapIndexed { index, rank ->
-        val raw = ranked[rank].orEmpty()
-        val resolved = when {
-            raw.isBlank() || raw.equals("null", true) || raw.equals("undefined", true) ||
-                raw.equals("/default-avatar.png", true) || raw.equals("default-avatar.png", true) -> ""
-            raw.startsWith("data:image/", true) || raw.startsWith("content:", true) || raw.startsWith("file:", true) -> raw
-            raw.startsWith("http://", true) || raw.startsWith("https://", true) -> raw.replace(
-                Regex("^https?://(?:zyora-group-voice-chat|zyora-server(?:-[a-z0-9]+)?)\\.onrender\\.com", RegexOption.IGNORE_CASE),
-                SocketIOConfig.BASE_URL.trimEnd('/')
-            )
-            raw.startsWith("/") -> SocketIOConfig.BASE_URL.trimEnd('/') + raw
-            else -> RAW + raw.trimStart('/')
-        }
-        // A partial/placeholder response is not a profile-photo deletion.
-        resolved.ifBlank { previous.getOrNull(index).orEmpty() }
+    val ordered = slotRanks.map { rank ->
+        resolveHomeLeaderboardAvatarUrl(ranked[rank].orEmpty())
     }
-    if (NativeLeaderboardAvatarCache.avatars[category] != ordered) {
-        NativeLeaderboardAvatarCache.avatars[category] = ordered
-        NativeLeaderboardAvatarCache.save(context, category, ordered)
-    }
+    NativeLeaderboardAvatarCache.applyOrdered(context, cat, per, ordered)
 }
 
 // Prevent repeated Daily Check-in GETs when Home is recreated during tab navigation.
@@ -426,11 +539,27 @@ fun HomeScreen(
 ) {
     val mine = mineSelected
     val context = LocalContext.current
-    // Restore the last confirmed Top-3 images before the first Home frame is drawn.
-    // This prevents empty/default avatar flashes while Compose is entering Home.
+    // Restore the last confirmed Top-3 images directly from Leaderboard cache before first frame.
     val leaderboardAvatarCacheHydrated = remember(context) {
         NativeLeaderboardAvatarCache.hydrate(context)
         true
+    }
+    // Live-listen to LeaderboardSmartCache disk updates so any change inside Leaderboard
+    // (Daily, Weekly, Monthly — DP add, change, ya remove) mirrors instantly in Home cards.
+    DisposableEffect(context) {
+        val smartPrefs = context.applicationContext.getSharedPreferences(
+            NativeLeaderboardAvatarCache.LEADERBOARD_SMART_PREFS,
+            Context.MODE_PRIVATE
+        )
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, changedKey ->
+            if (!changedKey.isNullOrBlank()) {
+                NativeLeaderboardAvatarCache.syncFromLeaderboardSmartCacheKey(context, changedKey)
+            }
+        }
+        smartPrefs.registerOnSharedPreferenceChangeListener(listener)
+        onDispose {
+            smartPrefs.unregisterOnSharedPreferenceChangeListener(listener)
+        }
     }
     val dao = remember {
         runCatching { HurryDatabase.get(context).roomDao() }.getOrNull()
@@ -631,71 +760,109 @@ fun HomeScreen(
                         }
                     }
                 }
-                // Monotonic per-category guard: a delayed bootstrap/snapshot ACK must
-                // never replace a newer live leaderboard event already rendered.
-                val leaderboardUpdateVersion = mutableMapOf("honour" to 0L, "charm" to 0L, "room" to 0L)
-                fun markLeaderboardUpdated(category: String) {
-                    if (category in leaderboardUpdateVersion) {
-                        leaderboardUpdateVersion[category] = (leaderboardUpdateVersion[category] ?: 0L) + 1L
-                    }
-                }
-                fun applyLeaderboardSnapshot(payload: JSONObject) {
-                    val category = payload.optString("tab").lowercase()
-                    if (category !in listOf("honour", "charm", "room")) return
-                    val rows = payload.optJSONArray("leaderboard") ?: return
-                    // Empty or incomplete snapshots are not deletion events. Keep the
-                    // last known-good avatars visible until a real leaderboard update
-                    // supplies replacement profile images.
-                    if (rows.length() == 0) return
-                    val ranked = (0 until minOf(3, rows.length())).map { index ->
-                        val row = rows.optJSONObject(index) ?: JSONObject()
-                        val nestedProfile = row.optJSONObject("profile") ?: row.optJSONObject("userData") ?: row.optJSONObject("user")
-                        val raw = sequenceOf("image", "dp", "photoURL", "photoUrl", "avatar", "avatarUrl", "profileImage", "profileImageUrl", "profilePic", "profilePicture", "picture", "userImage", "senderImage", "imageUrl", "photo", "photo_url", "roomImage", "cover",
-                            nestedProfile?.optString("image", "").orEmpty(), nestedProfile?.optString("dp", "").orEmpty(),
-                            nestedProfile?.optString("photoURL", "").orEmpty(), nestedProfile?.optString("photoUrl", "").orEmpty(),
-                            nestedProfile?.optString("avatar", "").orEmpty(), nestedProfile?.optString("avatarUrl", "").orEmpty(),
-                            nestedProfile?.optString("profileImage", "").orEmpty(), nestedProfile?.optString("profileImageUrl", "").orEmpty(),
-                            nestedProfile?.optString("picture", "").orEmpty(), nestedProfile?.optString("imageUrl", "").orEmpty())
-                            .map { it.trim() }
-                            .firstOrNull { it.isNotBlank() && it != "null" && it != "undefined" &&
-                                !it.equals("/default-avatar.png", true) && !it.equals("default-avatar.png", true) }.orEmpty()
-                        when {
-                            raw.isBlank() -> ""
-                            raw.startsWith("data:image/", true) -> raw
-                            raw.startsWith("http://", true) || raw.startsWith("https://", true) ->
-                                raw.replace(Regex("^https?://(?:zyora-group-voice-chat|zyora-server(?:-[a-z0-9]+)?)\\.onrender\\.com", RegexOption.IGNORE_CASE), "https://zyora-group-voice-chat.onrender.com")
-                            raw.startsWith("/") || listOf("api/", "uploads/", "storage/", "profile-images/", "images/").any { raw.startsWith(it, true) } ->
-                                "https://zyora-group-voice-chat.onrender.com/" + raw.trimStart('/')
-                            else -> RAW + raw.trimStart('/')
+                val allCategories = listOf("honour", "charm", "room")
+                val allPeriods = listOf("daily", "weekly", "monthly")
+                val leaderboardUpdateVersion = java.util.concurrent.ConcurrentHashMap<String, Long>().apply {
+                    allCategories.forEach { cat ->
+                        allPeriods.forEach { per ->
+                            put(NativeLeaderboardAvatarCache.cacheKey(cat, per), 0L)
                         }
                     }
-                    syncHomeLeaderboardAvatarCache(context, category, ranked.mapIndexed { index, url -> (index + 1) to url })
-                    if (listOf("honour", "charm", "room").all { key ->
-                            NativeLeaderboardAvatarCache.avatars[key]?.size == 3 &&
-                                NativeLeaderboardAvatarCache.avatars[key].orEmpty().all(String::isNotBlank)
+                }
+                fun markLeaderboardUpdated(category: String, period: String) {
+                    val key = NativeLeaderboardAvatarCache.cacheKey(category, period)
+                    leaderboardUpdateVersion[key] = (leaderboardUpdateVersion[key] ?: 0L) + 1L
+                }
+                // Exact Leaderboard.kt parseSocketLeaderboardSnapshot jaisa logic
+                fun applyLeaderboardSnapshot(payload: JSONObject, fallbackPeriod: String = "daily") {
+                    val category = payload.optString("tab").lowercase()
+                    if (category !in allCategories) return
+                    val period = payload.optString("period").lowercase()
+                        .takeIf { it in allPeriods } ?: fallbackPeriod
+                    val rows = payload.optJSONArray("leaderboard") ?: return
+                    val isRoomTab = category == "room"
+                    val imageKeys = listOf(
+                        "image", "dp", "roomImage", "roomDp", "Room dp", "cover",
+                        "photoURL", "photoUrl", "avatar", "avatarUrl", "profileImage", "profileImageUrl",
+                        "profilePic", "profilePicture", "picture", "userImage", "senderImage",
+                        "imageUrl", "photo", "photo_url"
+                    )
+                    val rankedImages = (0 until minOf(rows.length(), 50)).mapNotNull { index ->
+                        val item = rows.optJSONObject(index) ?: return@mapNotNull null
+                        val rank = item.optInt("rank", 0).takeIf { it > 0 } ?: (index + 1)
+                        if (rank !in 1..3) return@mapNotNull null
+                        val profileObj = item.optJSONObject("profile") ?: item.optJSONObject("userData")
+                            ?: item.optJSONObject("user") ?: item.optJSONObject("owner") ?: item.optJSONObject("host")
+                        val resolvedImage = (imageKeys.map { item.optString(it).trim() } +
+                            imageKeys.map { profileObj?.optString(it)?.trim().orEmpty() })
+                            .firstOrNull { value ->
+                                value.isNotBlank() && !value.equals("null", true) && !value.equals("undefined", true) &&
+                                    !value.equals("/default-avatar.png", true) && !value.equals("default-avatar.png", true)
+                            }.orEmpty()
+                        val rankedId = item.optString(if (isRoomTab) "roomId" else "userId")
+                            .ifBlank { item.optString("id").ifBlank { item.optString("_id") } }
+                        val finalImage = resolvedImage.ifBlank {
+                            item.optString("roomImage").ifBlank { item.optString("cover") }
+                        }.ifBlank {
+                            if (isRoomTab && rankedId.isNotBlank()) {
+                                SocketIOConfig.BASE_URL.trimEnd('/') + "/api/rooms/image?roomId=" +
+                                    java.net.URLEncoder.encode(rankedId, "UTF-8")
+                            } else ""
+                        }
+                        rank to finalImage
+                    }
+                    syncHomeLeaderboardAvatarCache(context, category, rankedImages, period)
+                    if (allCategories.all { key ->
+                            NativeLeaderboardAvatarCache.get(key, "daily").size == 3
                         }) {
                         NativeLeaderboardAvatarCache.lastRefreshAt = System.currentTimeMillis()
                         NativeLeaderboardAvatarCache.saveRefreshTime(context)
                         leaderboardAvatarsReady = true
                     }
                 }
-                fun requestHomeLeaderboardSnapshots(categories: List<String> = listOf("honour", "charm", "room")) {
-                    categories.filter { it in listOf("honour", "charm", "room") }.forEach { category ->
-                        val requestedAtVersion = leaderboardUpdateVersion[category] ?: 0L
-                        socket.emit("leaderboard_snapshot_request", JSONObject().put("tab", category).put("period", "daily"), Ack { ackArgs ->
-                            val result = ackArgs.firstOrNull() as? JSONObject ?: return@Ack
-                            if (result.optBoolean("ok") &&
-                                (leaderboardUpdateVersion[category] ?: 0L) == requestedAtVersion) {
-                                val snapshot = result.optJSONObject("snapshot") ?: return@Ack
-                                applyLeaderboardSnapshot(snapshot)
-                            }
-                        })
+                fun requestHomeLeaderboardSnapshots(
+                    categories: List<String> = allCategories,
+                    periods: List<String> = allPeriods
+                ) {
+                    categories.filter { it in allCategories }.forEach { category ->
+                        periods.filter { it in allPeriods }.forEach { period ->
+                            val key = NativeLeaderboardAvatarCache.cacheKey(category, period)
+                            val requestedAtVersion = leaderboardUpdateVersion[key] ?: 0L
+                            socket.emit(
+                                "leaderboard_snapshot_request",
+                                JSONObject().put("tab", category).put("period", period),
+                                Ack { ackArgs ->
+                                    val result = ackArgs.firstOrNull() as? JSONObject ?: return@Ack
+                                    if (result.optBoolean("ok") &&
+                                        (leaderboardUpdateVersion[key] ?: 0L) == requestedAtVersion) {
+                                        val snapshot = result.optJSONObject("snapshot") ?: return@Ack
+                                        val responseTab = snapshot.optString("tab").lowercase()
+                                        val responsePeriod = snapshot.optString("period").lowercase()
+                                        if (responseTab.isNotBlank() && responseTab != category) return@Ack
+                                        if (responsePeriod.isNotBlank() && responsePeriod != period) return@Ack
+                                        applyLeaderboardSnapshot(snapshot, period)
+                                    }
+                                }
+                            )
+                        }
                     }
                 }
                 val leaderboardSnapshotListener = Emitter.Listener { args ->
                     val payload = args.firstOrNull() as? JSONObject ?: return@Listener
-                    markLeaderboardUpdated(payload.optString("tab").lowercase())
-                    applyLeaderboardSnapshot(payload)
+                    val category = payload.optString("tab").lowercase()
+                    val period = payload.optString("period").lowercase()
+                        .takeIf { it in allPeriods } ?: "daily"
+                    if (category in allCategories) {
+                        markLeaderboardUpdated(category, period)
+                        applyLeaderboardSnapshot(payload, period)
+                    }
+                }
+                val leaderboardDailyResetListener = Emitter.Listener {
+                    allCategories.forEach { category ->
+                        NativeLeaderboardAvatarCache.reset(context, category, "daily")
+                        markLeaderboardUpdated(category, "daily")
+                    }
+                    requestHomeLeaderboardSnapshots(allCategories, allPeriods)
                 }
                 fun applyHomeAccountSnapshot(payload: JSONObject) {
                     val rows = payload.optJSONArray("follows") ?: JSONArray()
@@ -777,12 +944,15 @@ fun HomeScreen(
                     for (index in 0 until leaderboards.length()) {
                         val snapshot = leaderboards.optJSONObject(index) ?: continue
                         val category = snapshot.optString("tab").lowercase()
-                        val versionAtRequest = leaderboardVersionsAtRequest?.get(category)
+                        val period = snapshot.optString("period").lowercase()
+                            .takeIf { it in allPeriods } ?: "daily"
+                        val key = NativeLeaderboardAvatarCache.cacheKey(category, period)
+                        val versionAtRequest = leaderboardVersionsAtRequest?.get(key)
                         // Reconnect ACKs are fallback data. If a live update arrived
                         // after the request began, preserve that newer category.
                         if (versionAtRequest == null ||
-                            (leaderboardUpdateVersion[category] ?: 0L) == versionAtRequest) {
-                            applyLeaderboardSnapshot(snapshot)
+                            (leaderboardUpdateVersion[key] ?: 0L) == versionAtRequest) {
+                            applyLeaderboardSnapshot(snapshot, period)
                         }
                     }
                 }
@@ -796,22 +966,23 @@ fun HomeScreen(
                         envelope.optString("category") == "leaderboard" &&
                             envelope.optString("action") == "leaderboard_updated" -> {
                             val payload = envelope.optJSONObject("payload") ?: return@Listener
-                            // If the universal event already carries a leaderboard snapshot,
-                            // apply it directly. Otherwise request only the affected daily tab(s)
-                            // over the existing Socket.IO channel, once for this event.
                             val snapshot = payload.optJSONObject("snapshot") ?: payload
-                            if (snapshot.has("leaderboard")) {
-                                val category = snapshot.optString("tab").lowercase()
-                                markLeaderboardUpdated(category)
-                                applyLeaderboardSnapshot(snapshot)
-                            } else {
-                                // Ignore notifications without a category. Never fan
-                                // one ambiguous update out into three DP snapshot requests.
-                                val tab = snapshot.optString("tab").lowercase()
-                                if (tab in listOf("honour", "charm", "room")) {
-                                    markLeaderboardUpdated(tab)
-                                    requestHomeLeaderboardSnapshots(listOf(tab))
-                                }
+                            val explicitTab = snapshot.optString("tab").lowercase()
+                                .takeIf { it in allCategories }
+                                ?: payload.optString("tab").lowercase().takeIf { it in allCategories }
+                            val explicitPeriod = snapshot.optString("period").lowercase()
+                                .takeIf { it in allPeriods }
+                                ?: payload.optString("period").lowercase().takeIf { it in allPeriods }
+                            if (snapshot.has("leaderboard") && explicitTab != null) {
+                                val targetPeriod = explicitPeriod ?: "daily"
+                                markLeaderboardUpdated(explicitTab, targetPeriod)
+                                applyLeaderboardSnapshot(snapshot, targetPeriod)
+                                val otherPeriods = allPeriods.filterNot { it == targetPeriod }
+                                requestHomeLeaderboardSnapshots(listOf(explicitTab), otherPeriods)
+                            } else if (explicitTab != null) {
+                                val targetPeriods = explicitPeriod?.let { listOf(it) } ?: allPeriods
+                                targetPeriods.forEach { markLeaderboardUpdated(explicitTab, it) }
+                                requestHomeLeaderboardSnapshots(listOf(explicitTab), targetPeriods)
                             }
                         }
                         envelope.optString("action") == "home_bootstrap_snapshot" -> {
@@ -861,9 +1032,6 @@ fun HomeScreen(
                         .putLong("sync_at:$checkInUserId", System.currentTimeMillis()).apply()
                 }
                 val connectListener = Emitter.Listener {
-                    // The authenticated Home bootstrap already carries all three
-                    // daily leaderboard snapshots. Do not issue a duplicate set of
-                    // three requests on every connect/reconnect.
                     roomScope.launch {
                         val token = SocketIOConfig.getFirebaseIdToken() ?: return@launch
                         // Store inventory is a live subscription, not a homepage data fetch.
@@ -878,6 +1046,8 @@ fun HomeScreen(
                                 applyHomeBootstrap(payload, leaderboardVersionsAtRequest)
                             }
                         })
+                        // Same Leaderboard Socket.IO snapshots for Daily, Weekly, Monthly
+                        requestHomeLeaderboardSnapshots(allCategories, allPeriods)
                     }
                 }
                 socket.on("zyora_universal_event", universalEventListener)
@@ -888,6 +1058,7 @@ fun HomeScreen(
                 socket.on("home_following_changed", homeFollowingChangedListener)
                 socket.on("daily_checkin_updated", dailyCheckinUpdatedListener)
                 socket.on("leaderboard_snapshot_updated", leaderboardSnapshotListener)
+                socket.on("leaderboard_daily_reset", leaderboardDailyResetListener)
                 // Catalogue upserts/deletes are consumed only from zyora_universal_event.
                 socket.on(Socket.EVENT_CONNECT, connectListener)
                 if (socket.connected()) connectListener.call() else socket.connect()
@@ -900,6 +1071,7 @@ fun HomeScreen(
                     socket.off("home_following_changed", homeFollowingChangedListener)
                     socket.off("daily_checkin_updated", dailyCheckinUpdatedListener)
                     socket.off("leaderboard_snapshot_updated", leaderboardSnapshotListener)
+                    socket.off("leaderboard_daily_reset", leaderboardDailyResetListener)
                     socket.off(Socket.EVENT_CONNECT, connectListener)
                     // Keep the shared transport alive for RoomPage and other app features.
                 }
@@ -975,18 +1147,43 @@ fun HomeScreen(
             }
         }
     }
-    // Homepage leaderboard avatars are hydrated from disk immediately.
-    // Live updates and first/reconnect snapshots arrive only through Socket.IO.
+    // Homepage leaderboard avatars are synced directly from LeaderboardSmartCache + Socket.IO.
     LaunchedEffect(selectedTab, leaderboardAvatarCacheHydrated) {
         if (selectedTab != HurryTab.HOME || !leaderboardAvatarCacheHydrated) return@LaunchedEffect
+        NativeLeaderboardAvatarCache.hydrateFromLeaderboardSmartCache(context)
         val categories = listOf("honour", "charm", "room")
         if (categories.all { category ->
-                NativeLeaderboardAvatarCache.avatars[category]?.size == 3 &&
-                    NativeLeaderboardAvatarCache.avatars[category].orEmpty().all { it.isNotBlank() }
+                NativeLeaderboardAvatarCache.get(category, "daily").size == 3
             }) leaderboardAvatarsReady = true
     }
-    // Shared cache snapshot is read in HomeScreen scope for the three leaderboard cards.
-    val dailyTopThreeAvatars = NativeLeaderboardAvatarCache.avatars
+
+    // Har 5 second me Category Cards ka avatar frame + User DP zoom-out hoke
+    // Daily -> Weekly -> Monthly -> Daily cycle me switch hoga.
+    val leaderboardCardPeriods = remember { listOf("daily", "weekly", "monthly") }
+    var activeCardPeriodIndex by remember { mutableIntStateOf(0) }
+    val activeCardPeriod = leaderboardCardPeriods[activeCardPeriodIndex]
+    val cardAvatarScale = remember { Animatable(1f) }
+    LaunchedEffect(selectedTab) {
+        if (selectedTab != HurryTab.HOME) return@LaunchedEffect
+        cardAvatarScale.snapTo(1f)
+        while (kotlinx.coroutines.currentCoroutineContext().isActive) {
+            kotlinx.coroutines.delay(4_400L)
+            cardAvatarScale.animateTo(
+                targetValue = 0f,
+                animationSpec = tween(durationMillis = 300, easing = FastOutSlowInEasing)
+            )
+            activeCardPeriodIndex = (activeCardPeriodIndex + 1) % leaderboardCardPeriods.size
+            cardAvatarScale.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 300, easing = FastOutSlowInEasing)
+            )
+        }
+    }
+
+    val currentHonourAvatars = NativeLeaderboardAvatarCache.get("honour", activeCardPeriod)
+    val currentCharmAvatars = NativeLeaderboardAvatarCache.get("charm", activeCardPeriod)
+    val currentRoomAvatars = NativeLeaderboardAvatarCache.get("room", activeCardPeriod)
+
     val listState = rememberLazyListState()
     val countrySticky by remember { derivedStateOf { listState.firstVisibleItemIndex >= 3 } }
 
@@ -1226,9 +1423,9 @@ fun HomeScreen(
                                     .graphicsLayer { translationY = -4.dp.toPx() },
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                HurryCategoryCard("Honour", HONOUR_BG, dailyTopThreeAvatars["honour"].orEmpty(), Modifier.weight(1f)) { onLeaderboard("honour") }
-                                HurryCategoryCard("Charm", CHARM_BG, dailyTopThreeAvatars["charm"].orEmpty(), Modifier.weight(1f)) { onLeaderboard("charm") }
-                                HurryCategoryCard("Room", ROOM_BG, dailyTopThreeAvatars["room"].orEmpty(), Modifier.weight(1f)) { onLeaderboard("room") }
+                                HurryCategoryCard("Honour", HONOUR_BG, currentHonourAvatars, Modifier.weight(1f), cardAvatarScale.value) { onLeaderboard("honour") }
+                                HurryCategoryCard("Charm", CHARM_BG, currentCharmAvatars, Modifier.weight(1f), cardAvatarScale.value) { onLeaderboard("charm") }
+                                HurryCategoryCard("Room", ROOM_BG, currentRoomAvatars, Modifier.weight(1f), cardAvatarScale.value) { onLeaderboard("room") }
                             }
                         }
 
@@ -1727,33 +1924,24 @@ private fun KeptRoomFloatingButton(
     }
 }
 
-// Keep the last successfully decoded leaderboard avatar visible while a
-// refreshed URL is loading or failing. A transient snapshot/URL change must
-// never expose the generic default over a previously working DP.
+// Exact LeaderboardRealAvatar jaisa behavior: koi stale/purani DP nahi chipkegi agar DP hat jaye.
 @Composable
 private fun HomeLeaderboardAvatar(
     model: String,
     modifier: Modifier
 ) {
-    val painter = coil3.compose.rememberAsyncImagePainter(model = model)
-    val painterState by painter.state.collectAsState()
-    var lastGoodModel by remember { mutableStateOf("") }
-
-    LaunchedEffect(model, painterState) {
-        if (model.isNotBlank() && painterState is coil3.compose.AsyncImagePainter.State.Success) {
-            lastGoodModel = model
-        }
+    val source = model.trim()
+    val valid = source.isNotBlank() && !source.equals("null", true) && !source.equals("undefined", true)
+    if (!valid) {
+        DefaultUserAvatarIcon(modifier = modifier)
+        return
     }
-
-    val stablePainter = if (
-        painterState is coil3.compose.AsyncImagePainter.State.Success || lastGoodModel.isBlank()
-    ) painter else coil3.compose.rememberAsyncImagePainter(model = lastGoodModel)
-
+    val painter = coil3.compose.rememberAsyncImagePainter(model = source)
     Box(modifier = modifier) {
         DefaultUserAvatarIcon(modifier = Modifier.fillMaxSize())
         Image(
-            painter = stablePainter,
-            contentDescription = "Daily top avatar",
+            painter = painter,
+            contentDescription = "Leaderboard top avatar",
             modifier = Modifier.fillMaxSize(),
             contentScale = ContentScale.Crop
         )
@@ -1766,12 +1954,24 @@ private fun HurryCategoryCard(
     bg: Int,
     topThreeAvatars: List<String>,
     modifier: Modifier = Modifier,
+    avatarFrameScale: Float = 1f,
     onClick: () -> Unit = {}
 ) {
     Box(modifier.height(92.dp).clip(RoundedCornerShape(16.dp)).clickable { onClick() }) {
         Image(painter = painterResource(id = bg), contentDescription = label, modifier = Modifier.fillMaxSize().offset(y = 1.dp).graphicsLayer { val s = if (label.equals("Honour", true)) 1.08f else 1.02f; scaleX = s; scaleY = s }, contentScale = ContentScale.Fit)
         Text(text = label.uppercase(), modifier = Modifier.fillMaxWidth().padding(top = 16.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center, fontSize = 11.sp, fontWeight = FontWeight.Black, color = Color.White)
-        Box(modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(start = 3.dp, end = 3.dp, bottom = 2.dp)) {
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .padding(start = 3.dp, end = 3.dp, bottom = 2.dp)
+                .graphicsLayer {
+                    val clamped = avatarFrameScale.coerceIn(0f, 1f)
+                    scaleX = clamped
+                    scaleY = clamped
+                    alpha = clamped
+                }
+        ) {
             Row(Modifier.matchParentSize().offset(x = (-2).dp, y = 0.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                 (0..2).forEach { index ->
                     val avatar = topThreeAvatars.getOrNull(index).orEmpty()
