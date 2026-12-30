@@ -1144,32 +1144,45 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
                 snapshotRequestVersions[key] = requestVersion
                 key to (requestVersion to (snapshotLiveVersions[key] ?: 0L))
             }
-            leaderboardSocket?.emit(
-                "leaderboard_snapshots_request",
-                JSONObject().put("period", requestedPeriod),
-                Ack { ackArgs ->
-                    val envelope = ackArgs.firstOrNull() as? JSONObject ?: return@Ack
-                    if (!envelope.optBoolean("ok")) return@Ack
-                    val snapshots = envelope.optJSONObject("snapshots") ?: return@Ack
-                    Handler(Looper.getMainLooper()).post {
-                        leaderboardScope.launch {
-                            for (tabName in tabs) {
-                                val (key, pair) = versions[tabName] ?: continue
-                                val (requestVersion, liveVersion) = pair
-                                if (snapshotRequestVersions[key] != requestVersion ||
-                                    (snapshotLiveVersions[key] ?: 0L) != liveVersion) continue
-                                val snapshot = snapshots.optJSONObject(tabName) ?: continue
-                                val parsed = parseSocketLeaderboardSnapshot(snapshot, tabName) ?: continue
-                                val (merged, changed) = LeaderboardSmartCache.putIfChanged(context, key, parsed)
-                                if (requestedPeriod == "daily") {
-                                    syncHomeLeaderboardAvatarCache(context, tabName, merged.rows.map { it.rank to it.image })
-                                }
-                                if (changed) leaderboardCache = leaderboardCache + (key to merged)
+            // One HTTP gateway request returns all three tabs. Cached rows remain
+            // visible immediately; Socket.IO continues to deliver live deltas.
+            leaderboardScope.launch(Dispatchers.IO) {
+                var connection: java.net.HttpURLConnection? = null
+                try {
+                    val url = java.net.URL(
+                        SocketIOConfig.BASE_URL.trimEnd('/') +
+                            "/api/leaderboard/bundle?period=" +
+                            java.net.URLEncoder.encode(requestedPeriod, "UTF-8")
+                    )
+                    connection = ZyoraHttpGateway.openConnection(url)
+                    connection.requestMethod = "GET"
+                    connection.connectTimeout = 8000
+                    connection.readTimeout = 12000
+                    connection.setRequestProperty("Accept", "application/json")
+                    if (connection.responseCode !in 200..299) throw java.io.IOException("Leaderboard HTTP ${connection.responseCode}")
+                    val envelope = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+                    val snapshots = envelope.optJSONObject("snapshots") ?: return@launch
+                    withContext(Dispatchers.Main) {
+                        for (tabName in tabs) {
+                            val (key, pair) = versions[tabName] ?: continue
+                            val (requestVersion, liveVersion) = pair
+                            if (snapshotRequestVersions[key] != requestVersion ||
+                                (snapshotLiveVersions[key] ?: 0L) != liveVersion) continue
+                            val snapshot = snapshots.optJSONObject(tabName) ?: continue
+                            val parsed = parseSocketLeaderboardSnapshot(snapshot, tabName) ?: continue
+                            val (merged, changed) = LeaderboardSmartCache.putIfChanged(context, key, parsed)
+                            if (requestedPeriod == "daily") {
+                                syncHomeLeaderboardAvatarCache(context, tabName, merged.rows.map { it.rank to it.image })
                             }
+                            if (changed) leaderboardCache = leaderboardCache + (key to merged)
                         }
                     }
+                } catch (_: Throwable) {
+                    // Keep the last known-good cache; Socket.IO live updates remain active.
+                } finally {
+                    connection?.disconnect()
                 }
-            )
+            }
         }
     }
     val leaderboardKey = "$tab|$period"
