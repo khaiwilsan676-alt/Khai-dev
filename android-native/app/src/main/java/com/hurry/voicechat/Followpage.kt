@@ -242,7 +242,7 @@ fun OtherSocialPages(type: String, onBack: () -> Unit, onOpenProfile: (RoomUser)
                 loading = rows.isEmpty()
                 try {
                     rows = SocialFollowApi.list(
-                        context, myId, type.lowercase(), forceRefresh = false,
+                        context, myId, listType, forceRefresh = false,
                         onRows = { pageRows ->
                             if (pageRows.isNotEmpty()) {
                                 rows = pageRows
@@ -250,7 +250,7 @@ fun OtherSocialPages(type: String, onBack: () -> Unit, onOpenProfile: (RoomUser)
                             }
                         }
                     )
-                    listError = withContext(Dispatchers.IO) { SocialFollowApi.listFailed(context, myId, type.lowercase()) }
+                    listError = withContext(Dispatchers.IO) { SocialFollowApi.listFailed(context, myId, listType) }
                 } finally {
                     loading = false
                 }
@@ -270,7 +270,7 @@ fun OtherSocialPages(type: String, onBack: () -> Unit, onOpenProfile: (RoomUser)
                         (event.optJSONArray("followerAliases")?.let { aliases ->
                             (0 until aliases.length()).any { aliases.optString(it) == myId }
                         } ?: false)
-                    val affected = when (type.lowercase()) {
+                    val affected = when (listType) {
                         "fans" -> targetMatches
                         "following" -> followerMatches
                         "friends" -> targetMatches || followerMatches
@@ -281,7 +281,7 @@ fun OtherSocialPages(type: String, onBack: () -> Unit, onOpenProfile: (RoomUser)
                         // Apply it to the local snapshot directly; never follow a live
                         // Socket.IO event with another HTTP list request.
                         val immediate = withContext(Dispatchers.IO) {
-                            SocialFollowApi.applyFollowEvent(context, myId, type.lowercase(), event)
+                            SocialFollowApi.applyFollowEvent(context, myId, listType, event)
                         }
                         if (immediate != null) {
                             rows = immediate
@@ -308,7 +308,7 @@ fun OtherSocialPages(type: String, onBack: () -> Unit, onOpenProfile: (RoomUser)
                         modifier = Modifier.clickable {
                             followScope.launch {
                                 loading = true
-                                rows = SocialFollowApi.list(context, myId, type.lowercase(), forceRefresh = true)
+                                rows = SocialFollowApi.list(context, myId, listType, forceRefresh = true)
                                 listError = withContext(Dispatchers.IO) { SocialFollowApi.listFailed(context, myId, type.lowercase()) }
                                 loading = false
                             }
