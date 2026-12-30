@@ -207,7 +207,7 @@ object SocialFollowApi {
             var pageCount = 0
             while (hasMore && pageCount < 100) {
                 var root = request(
-                    "/api/follows?targetUid=${enc(resolvedIdentity)}&followerId=${enc(userId)}&type=${enc(type)}&limit=100&offset=$offset",
+                    "/api/follows?targetUid=${enc(resolvedIdentity)}&type=${enc(type)}&limit=100&offset=$offset",
                     "GET"
                 )
                 // Legacy edges may be keyed by Firebase UID, account number, or
@@ -217,7 +217,7 @@ object SocialFollowApi {
                     (root.optJSONArray("rows")?.length() ?: 0) == 0) {
                     for (candidate in identities.filter { it != resolvedIdentity }) {
                         val alternate = request(
-                            "/api/follows?targetUid=${enc(candidate)}&followerId=${enc(userId)}&type=${enc(type)}&limit=100&offset=0",
+                            "/api/follows?targetUid=${enc(candidate)}&type=${enc(type)}&limit=100&offset=0",
                             "GET"
                         )
                         if ((alternate.optJSONArray("rows")?.length() ?: 0) > 0) {
