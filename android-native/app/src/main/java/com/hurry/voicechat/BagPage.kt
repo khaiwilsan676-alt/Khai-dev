@@ -41,7 +41,7 @@ private fun bagAssetUrl(raw: String): String {
     if (value.startsWith("file:", true) || value.startsWith("content:", true)) return value
     val uri = runCatching { Uri.parse(value) }.getOrNull()
     val host = uri?.host.orEmpty().lowercase()
-    if (host == "raw.githubusercontent.com" && uri?.path.orEmpty().contains("/Khai-dev/main/public/")) return value
+    if (host == "raw.githubusercontent.com" && uri?.path.orEmpty().contains("/main/public/")) return value
     val path = if (uri?.scheme == "http" || uri?.scheme == "https") uri.lastPathSegment.orEmpty() else value.substringAfterLast('/')
     val filename = Uri.decode(path).trim()
     if (filename.isBlank() || filename.contains('?') || filename.contains('#')) return ""
