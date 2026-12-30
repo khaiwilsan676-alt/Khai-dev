@@ -16,7 +16,7 @@ android {
         minSdk = 24
         targetSdk = 36
         versionCode = 3162
-        versionName = "1.5.1"
+        versionName = "1.5.0"
 
         // The Google Services plugin normally generates this resource from
         // google-services.json. Some Firebase downloads omit OAuth clients,
