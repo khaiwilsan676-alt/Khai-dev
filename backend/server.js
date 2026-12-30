@@ -1118,10 +1118,13 @@ app.get("/api/rooms/image", async (req, res) => {
     if (!room && db) room = await db.collection("rooms").findOne(roomFilter);
     if (!room) return res.status(404).end();
 
-    const value = String(
-      room.dp || room.image || room.roomDp || room["Room dp"] ||
-      room.roomImage || room.imageUrl || room.avatarUrl || ""
-    ).trim();
+    const value = [
+      room.dp, room.image, room.roomDp, room["Room dp"],
+      room.roomImage, room.imageUrl, room.avatarUrl
+    ].map((item) => String(item || "").trim()).find((item) =>
+      item && item !== "null" && item !== "undefined" &&
+      !/^(?:\/)?(?:default-avatar|default-room|default_room|room-default|placeholder)\.png(?:\?.*)?$/i.test(item)
+    ) || "";
     if (!value || value === "null" || value === "undefined") {
       res.setHeader("Cache-Control", "no-store");
       return res.redirect(302, "/default-avatar.png");
@@ -1239,7 +1242,13 @@ app.get("/api/rooms", async (req, res) => {
       }
       const safeRoom = { ...room };
       if (String(req.query.ownerId || "") !== String(room.accountId || room.id || room.roomId || roomId)) delete safeRoom.roomPassword;
-      const roomImage = String(safeRoom.dp || safeRoom.image || safeRoom.roomDp || safeRoom["Room dp"] || '').trim();
+      const roomImage = [
+        safeRoom.dp, safeRoom.image, safeRoom.roomDp, safeRoom["Room dp"],
+        safeRoom.roomImage, safeRoom.imageUrl, safeRoom.avatarUrl
+      ].map((item) => String(item || '').trim()).find((item) =>
+        item && item !== 'null' && item !== 'undefined' &&
+        !/^(?:\/)?(?:default-avatar|default-room|default_room|room-default|placeholder)\.png(?:\?.*)?$/i.test(item)
+      ) || '';
       if (roomImage.startsWith('data:image/')) {
         const base = `${req.protocol}://${req.get('host')}`;
         const id = encodeURIComponent(String(safeRoom.accountId || safeRoom.id || roomId));
