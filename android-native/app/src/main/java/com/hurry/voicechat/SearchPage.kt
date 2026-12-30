@@ -115,7 +115,7 @@ fun SearchPage(onBack:()->Unit={},onOpenProfile:(RoomProfileUser)->Unit={},onOpe
         if (cached != null) {
             if ((targetTab == "Room" && requestToken == roomRequestId) || (targetTab == "User" && requestToken == userRequestId)) {
                 if (targetTab == "Room") { roomResults=cached; roomSearching=false; roomHasSearched=true }
-                else { userResults=cached.second; userSearching=false; userHasSearched=true }
+                else { userResults=cached; userSearching=false; userHasSearched=true }
             }
             return
         }
@@ -238,8 +238,8 @@ fun SearchPage(onBack:()->Unit={},onOpenProfile:(RoomProfileUser)->Unit={},onOpe
         val key = "$targetTab:$q"
         val cached = searchResultCache[key]
         if (cached != null) {
-            if (targetTab == "Room") { roomResults=cached.second; roomHasSearched=true; roomSearching=false }
-            else { userResults=cached.second; userHasSearched=true; userSearching=false }
+            if (targetTab == "Room") { roomResults=cached; roomHasSearched=true; roomSearching=false }
+            else { userResults=cached; userHasSearched=true; userSearching=false }
             return@LaunchedEffect
         }
         delay(20L)
