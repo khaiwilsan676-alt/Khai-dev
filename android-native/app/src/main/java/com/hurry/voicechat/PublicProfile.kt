@@ -716,7 +716,7 @@ fun PublicProfileScreen(
                         followStateVersion++
                         kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
                             SocialFollowApi.cacheSnapshot(
-                                context, targetFollowIdentity,
+                                context, myFollowIdentity, targetFollowIdentity,
                                 SocialFollowSnapshot(
                                     followers = event.optInt("followers", followersCount.coerceAtLeast(0)),
                                     isFollowing = committedFollowing
@@ -882,7 +882,7 @@ fun PublicProfileScreen(
             val requestVersion = followStateVersion
             val isOwnProfile = myFollowIdentity == targetFollowIdentity
             val cachedFollow = withContext(Dispatchers.IO) {
-                SocialFollowApi.cachedSnapshot(context, targetFollowIdentity)
+                SocialFollowApi.cachedSnapshot(context, myFollowIdentity, targetFollowIdentity)
             }
             if (requestVersion == followStateVersion && !followBusy) {
                 cachedFollow?.let {
@@ -1907,7 +1907,7 @@ fun PublicProfileScreen(
                             coroutineScope.launch {
                                 try {
                                     val cached = withContext(Dispatchers.IO) {
-                                        SocialFollowApi.cachedSnapshot(context, targetFollowIdentity)
+                                        SocialFollowApi.cachedSnapshot(context, myFollowIdentity, targetFollowIdentity)
                                     }
                                     // Keep the optimistic button update in memory only.
                                     // Persist snapshots only after the server confirms/reconciles MongoDB.
@@ -1926,7 +1926,7 @@ fun PublicProfileScreen(
                                         followersCount = previousCount
                                         withContext(Dispatchers.IO) {
                                             SocialFollowApi.cacheSnapshot(
-                                                context, targetFollowIdentity,
+                                                context, myFollowIdentity, targetFollowIdentity,
                                                 cached ?: SocialFollowSnapshot(followers = previousCount, isFollowing = previousFollowing)
                                             )
                                         }
