@@ -153,6 +153,12 @@ object SocketIOConfig {
                 })
                 authenticatedRequestSocket = active
                 authenticatedRequestToken = token
+                // New users: warm room catalogue + daily leaderboard immediately so
+                // Home/Leaderboard are not stuck on empty caches / Loading.
+                runCatching {
+                    val ctx = runCatching { ZyoraApplication.appContext }.getOrNull()
+                    if (ctx != null) ZyoraStartupWarm.warmAfterLogin(ctx)
+                }
             }
             val socket = active ?: error("Server connection unavailable")
             if (sessionGeneration != authenticatedSocketGeneration) {
@@ -275,6 +281,12 @@ object SocketIOConfig {
 
     suspend fun createAuthenticatedSocket(): Socket? {
         val token = getFirebaseIdToken() ?: return null
+        // Warm room catalogue + daily leaderboard as soon as auth transport is up
+        // so new users are not stuck on empty caches / Loading screens.
+        runCatching {
+            val ctx = runCatching { ZyoraApplication.appContext }.getOrNull()
+            if (ctx != null) ZyoraStartupWarm.warmAfterLogin(ctx)
+        }
         return runCatching {
             IO.socket(BASE_URL, IO.Options().apply {
                 forceNew = true
