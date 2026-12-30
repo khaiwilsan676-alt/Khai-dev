@@ -46,7 +46,7 @@ private data class CupEntry(val id:String,val name:String,val image:String,val c
 // Online Users identity details are enriched from the same authoritative Public Profile
 // bundle used by PublicProfileScreen. The room roster remains the source for presence,
 // display name and avatar; missing gender/country fields are never treated as final.
-private data class RoomCupPublicIdentity(val gender:String="", val country:String="")
+private data class RoomCupPublicIdentity(val gender:String="", val country:String="", val image:String="")
 
 private object RoomCupPublicIdentityCache {
     private const val PREFS = "room_cup_public_identity_v1"
@@ -58,8 +58,8 @@ private object RoomCupPublicIdentityCache {
         val raw = prefs.getString(id, null) ?: return null
         val json = runCatching { JSONObject(raw) }.getOrNull() ?: return null
         if (System.currentTimeMillis() - json.optLong("savedAt", 0L) > TTL_MS) return null
-        return RoomCupPublicIdentity(json.optString("gender"), json.optString("country"))
-            .takeIf { it.gender.isNotBlank() || it.country.isNotBlank() }
+        return RoomCupPublicIdentity(json.optString("gender"), json.optString("country"), json.optString("image"))
+            .takeIf { it.gender.isNotBlank() || it.country.isNotBlank() || it.image.isNotBlank() }
     }
 
     fun put(context: android.content.Context, id: String, identity: RoomCupPublicIdentity) {
@@ -70,6 +70,7 @@ private object RoomCupPublicIdentityCache {
             .putString(id, JSONObject()
                 .put("gender", identity.gender)
                 .put("country", identity.country)
+                .put("image", identity.image)
                 .put("savedAt", System.currentTimeMillis()).toString())
             .apply()
     }
@@ -97,7 +98,8 @@ private suspend fun loadRoomCupPublicIdentity(
     val cached = RoomCupPublicIdentityCache.get(context, id)
     val rosterFallback = RoomCupPublicIdentity(
         gender = user.gender.trim(),
-        country = user.country.trim()
+        country = user.country.trim(),
+        image = user.image.trim()
     )
     if (cached != null && cached.gender.isNotBlank() && cached.country.isNotBlank()) {
         return@withContext cached
@@ -111,12 +113,14 @@ private suspend fun loadRoomCupPublicIdentity(
     val fromProfile = profile?.let {
         RoomCupPublicIdentity(
             gender = roomCupProfileField(it, "gender", "sex"),
-            country = roomCupProfileField(it, "country", "countryName", "countryCode", "country_code", "flag", "nationality", "location")
+            country = roomCupProfileField(it, "country", "countryName", "countryCode", "country_code", "flag", "nationality", "location"),
+            image = roomCupProfileField(it, "image", "dp", "photo", "photoURL", "photoUrl", "avatar", "avatarUrl", "profileImage", "profileImageUrl", "profile_image", "imageUrl", "picture")
         )
     } ?: RoomCupPublicIdentity()
     val resolved = RoomCupPublicIdentity(
         gender = fromProfile.gender.ifBlank { cached?.gender ?: rosterFallback.gender },
-        country = fromProfile.country.ifBlank { cached?.country ?: rosterFallback.country }
+        country = fromProfile.country.ifBlank { cached?.country ?: rosterFallback.country },
+        image = fromProfile.image.ifBlank { cached?.image ?: rosterFallback.image }
     )
     RoomCupPublicIdentityCache.put(context, id, resolved)
     resolved
@@ -461,7 +465,8 @@ fun RoomCupSheet(roomId:String,userId:String,userName:String,userImage:String,on
                     val identity = publicIdentityByUser[incoming.accountId]
                     incoming.copy(
                         image = incoming.image.ifBlank {
-                            if (incoming.accountId == userId) userImage else incoming.image
+                            identity?.image?.takeIf { it.isNotBlank() }
+                                ?: if (incoming.accountId == userId) userImage else incoming.image
                         },
                         gender = identity?.gender?.ifBlank { incoming.gender } ?: incoming.gender,
                         country = identity?.country?.ifBlank { incoming.country } ?: incoming.country
