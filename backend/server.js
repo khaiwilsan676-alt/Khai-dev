@@ -1104,19 +1104,39 @@ function emitUserRoomStatus(userId, accountId = "") {
 
 app.get("/api/rooms/image", async (req, res) => {
   try {
-    if (!db) return res.status(503).end();
     const roomId = String(req.query.roomId || '').trim();
     if (!roomId) return res.status(400).end();
-    const room = await db.collection("rooms").findOne({
-      $or: [{ accountId: roomId }, { id: roomId }, { roomId: roomId }]
-    });
+
+    // Room settings are durably written to the media MongoDB first and mirrored
+    // to the document store. Resolve the image from that same canonical store so
+    // fresh installs/new users never receive a default because the mirror lags.
+    const roomFilter = { $or: [
+      { accountId: roomId }, { id: roomId }, { roomId }, { "Room Admin": roomId }
+    ] };
+    const mediaRoomDb = await connectMediaMongo();
+    let room = mediaRoomDb ? await mediaRoomDb.collection("rooms").findOne(roomFilter) : null;
+    if (!room && db) room = await db.collection("rooms").findOne(roomFilter);
     if (!room) return res.status(404).end();
-    const value = String(room.dp || room.image || room.roomDp || room["Room dp"] || '').trim();
-    if (!value.startsWith('data:image/')) return res.redirect(value || '/default-avatar.png');
+
+    const value = String(
+      room.dp || room.image || room.roomDp || room["Room dp"] ||
+      room.roomImage || room.imageUrl || room.avatarUrl || ""
+    ).trim();
+    if (!value || value === "null" || value === "undefined") {
+      res.setHeader("Cache-Control", "no-store");
+      return res.redirect(302, "/default-avatar.png");
+    }
+    if (!value.startsWith('data:image/')) {
+      res.setHeader("Cache-Control", "no-store");
+      return res.redirect(302, value);
+    }
     const match = value.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.*)$/s);
     if (!match) return res.status(415).end();
     res.setHeader('Content-Type', match[1]);
-    res.setHeader('Cache-Control', 'public, max-age=604800, stale-while-revalidate=604800, immutable');
+    // The v query parameter changes when the room DP is updated. Avoid immutable
+    // caching so a new user/device cannot be stuck with an earlier default image.
+    res.setHeader('Cache-Control', 'public, max-age=300, stale-while-revalidate=86400');
+    res.setHeader('Vary', 'Accept-Encoding');
     return res.send(Buffer.from(match[2], 'base64'));
   } catch (error) {
     console.error("GET /api/rooms/image error:", error);
@@ -1393,7 +1413,8 @@ app.put("/api/rooms", async (req, res) => {
       admin: incomingAdmins || [],
       isLocked: hasLockState ? Boolean(data.isLocked) : Boolean(existingRoom.isLocked),
       roomPassword: hasPassword ? (data.roomPassword || null) : (existingRoom.roomPassword || null),
-      updatedAt: Date.now()
+      updatedAt: Date.now(),
+      imageUpdatedAt: incomingDp ? Date.now() : Number(existingRoom.imageUpdatedAt || existingRoom.updatedAt || Date.now())
     };
 
     // Persist owner-dashboard room edits directly to MongoDB first.
