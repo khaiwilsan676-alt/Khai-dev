@@ -252,8 +252,13 @@ fun RoomProfile(
     var displayBio by remember(user.uid, user.id, user.accountId, user.bio) { mutableStateOf(user.bio) }
     var displayCountry by remember(user.uid, user.id, user.accountId, user.country) { mutableStateOf(sequenceOf(user.country, user.countryCode, user.flag).map { it?.trim().orEmpty() }.firstOrNull { it.isNotBlank() && it != "null" }.orEmpty()) }
 
-    val isCoreOfficialAccount = user.accountId == "100002" || user.accountId == "100003" || user.id == "100002" || user.id == "100003"
-    val isNewOfficialAccount = user.accountId in setOf("1000", "1001", "1002", "1003") || user.id in setOf("1000", "1001", "1002", "1003")
+    // Room payloads may provide uid instead of accountId; normalize all identity fields.
+    val roomProfileAccountNumber = sequenceOf(user.accountId, user.id, user.uid)
+        .map { it?.trim().orEmpty() }
+        .firstOrNull { it.isNotBlank() && it != "null" && it != "undefined" }
+        .orEmpty()
+    val isCoreOfficialAccount = roomProfileAccountNumber in setOf("100002", "100003")
+    val isNewOfficialAccount = roomProfileAccountNumber in setOf("1000", "1001", "1002", "1003")
     val isRedOfficialAccount = user.accountId == "500001" || user.id == "500001"
     val is500002OfficialAccount = user.accountId in setOf("500002", "500003", "500004", "500005", "500005") || user.id in setOf("500002", "500003", "500004", "500005", "500005")
     var adminTag by remember(user.adminTag, loadedProfile, isCoreOfficialAccount) { mutableStateOf(isCoreOfficialAccount || user.adminTag == true || loadedProfile?.optBoolean("adminTag", false) == true) }
@@ -921,19 +926,6 @@ fun RoomProfile(
                                 ))
                             }
                     ) {
-                        // Special room-profile border for the four official IDs.
-                        // Keep the full PNG visible (Fit, never Crop); any artwork extending
-                        // beyond the avatar bounds is intentional and must remain visible.
-                        if (isNewOfficialAccount) {
-                            AsyncImage(
-                                model = "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev2/main/public/IMG_20261231_005538.png",
-                                contentDescription = "Official room profile border",
-                                contentScale = ContentScale.Fit,
-                                modifier = Modifier
-                                    .requiredSize(116.dp)
-                                    .align(Alignment.Center)
-                            )
-                        }
                         FallbackAsyncImage(
                             model = displayProfileImage,
                             contentDescription = displayName,
@@ -943,17 +935,28 @@ fun RoomProfile(
                                 .clip(CircleShape)
                                 .background(Color.LightGray)
                         )
-                        if (!isNewOfficialAccount) {
-                            NativeAvatarFrameOverlay(
-                                userId = user.accountId.orEmpty().ifBlank { user.uid.orEmpty().ifBlank { user.id.orEmpty() } },
-                                modifier = Modifier.requiredSize(92.dp).align(Alignment.Center).offset(y = (-0.5).dp),
-                                officialHostSizeAdjustment = 3.dp,
-                                officialHostOffsetY = 3.dp,
-                                gemshineOffsetY = 4.dp,
-                                ninjaNeoSizeAdjustment = (-2).dp,
-                                gemshineSizeAdjustment = 5.dp,
-                                loveBeatSizeAdjustment = 5.dp,
-                                fallbackUserIds = listOf(user.uid.orEmpty(), user.id.orEmpty())
+                        // Preserve the existing animated/native official frame.
+                        NativeAvatarFrameOverlay(
+                            userId = roomProfileAccountNumber,
+                            modifier = Modifier.requiredSize(92.dp).align(Alignment.Center).offset(y = (-0.5).dp),
+                            officialHostSizeAdjustment = 3.dp,
+                            officialHostOffsetY = 3.dp,
+                            gemshineOffsetY = 4.dp,
+                            ninjaNeoSizeAdjustment = (-2).dp,
+                            gemshineSizeAdjustment = 5.dp,
+                            loveBeatSizeAdjustment = 5.dp,
+                            fallbackUserIds = listOf(user.uid.orEmpty(), user.id.orEmpty())
+                        )
+                        // PNG is drawn last: avatar remains visible through its transparent
+                        // center, while the full border artwork stays uncropped.
+                        if (isNewOfficialAccount) {
+                            AsyncImage(
+                                model = "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev2/main/public/IMG_20261231_005538.png",
+                                contentDescription = "Official room profile border",
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier
+                                    .requiredSize(116.dp)
+                                    .align(Alignment.Center)
                             )
                         }
                     }
