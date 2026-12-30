@@ -1615,6 +1615,13 @@ private fun DragonBattleMainOverlay(
     onMinimize: () -> Unit = {}
 ) {
     val context = LocalContext.current
+    LaunchedEffect(context) {
+        GameArtworkPreloader.preload(context, listOf(
+            DRAGON_BATTLE_BG, DRAGON_BATTLE_LOGO, CARD_IMAGE, TIMER_BG_IMAGE,
+            DRAGON_A_IMAGE, DRAGON_B_IMAGE, DRAGON_C_IMAGE,
+            DRAGON_COIN_IMAGE, DRAGON_BOTTOM_LEFT_IMAGE
+        ))
+    }
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val soundManager = remember(context) { DragonBetSoundManager(context.applicationContext) }
