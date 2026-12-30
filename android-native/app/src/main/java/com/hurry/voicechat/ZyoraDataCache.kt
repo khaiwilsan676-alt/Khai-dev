@@ -106,10 +106,19 @@ internal object ZyoraDataCache {
                     withContext(Dispatchers.IO) {
                         databaseMutex.withLock {
                             runCatching {
-                                val stored = JSONObject()
-                                    .put("_zyoraCacheSavedAt", savedAt)
-                                    .put("_zyoraCachePayload", fresh)
-                                database(context).saveProfileIfChanged(dbKey, stored)
+                                // Re-check under the SQLite write lock. A mutation may
+                                // invalidate this key after the in-memory generation check
+                                // above but before this disk write gets the lock.
+                                // Never let that older GET overwrite the newer persisted state.
+                                val stillCurrent = generations[key]?.get() == generation &&
+                                    key !in invalidatedKeys &&
+                                    invalidatedPrefixes.none { key.startsWith(it) }
+                                if (stillCurrent) {
+                                    val stored = JSONObject()
+                                        .put("_zyoraCacheSavedAt", savedAt)
+                                        .put("_zyoraCachePayload", fresh)
+                                    database(context).saveProfileIfChanged(dbKey, stored)
+                                }
                             }
                         }
                     }
