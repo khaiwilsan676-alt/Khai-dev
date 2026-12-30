@@ -102,9 +102,11 @@ private val CARD_FRAME = R.drawable.home_card_frame
 // replacement for a room's already-confirmed custom image.
 private fun isPlaceholderRoomImage(value: String): Boolean {
     val image = value.trim().substringBefore("?").lowercase()
-    return image.isBlank() || image == "null" || image == "undefined" ||
-        image == "/default-avatar.png" || image == "default-avatar.png" ||
+    if (image.isBlank() || image == "null" || image == "undefined") return true
+    return image == "/default-avatar.png" || image == "default-avatar.png" ||
         image.endsWith("/default-avatar.png") ||
+        image.endsWith("/default-room.png") || image.endsWith("/default_room.png") ||
+        image.endsWith("/room-default.png") || image.endsWith("/placeholder.png") ||
         image.endsWith("/file_00000000d0408211a5b096ee1cc2d12a.png")
 }
 
@@ -210,11 +212,13 @@ internal fun requestHomeRoomRefresh() {
                 val item = rows.optJSONObject(index) ?: continue
                 val id = sequenceOf("roomId", "accountId", "id", "_id").map { item.optString(it).trim() }
                     .firstOrNull { it.isNotBlank() && it != "null" } ?: continue
-                val raw = sequenceOf("dp", "image", "roomDp", "Room dp").map { item.optString(it).trim() }
+                val raw = sequenceOf("dp", "roomDp", "Room dp", "image", "roomImage", "imageUrl").map { item.optString(it).trim() }
                     .firstOrNull { !isPlaceholderRoomImage(it) }.orEmpty()
+                val imageVersion = item.optLong("imageUpdatedAt", item.optLong("updatedAt", 1L)).coerceAtLeast(1L)
                 val image = if (raw.startsWith("data:image/", true))
-                    SocketIOConfig.BASE_URL + "/api/rooms/image?roomId=" + java.net.URLEncoder.encode(id, "UTF-8")
-                else if (raw.startsWith("/")) SocketIOConfig.BASE_URL + raw else raw
+                    SocketIOConfig.BASE_URL.trimEnd('/') + "/api/rooms/image?roomId=" +
+                        java.net.URLEncoder.encode(item.optString("accountId").ifBlank { id }, "UTF-8") + "&v=" + imageVersion
+                else if (raw.startsWith("/")) SocketIOConfig.BASE_URL.trimEnd('/') + raw else raw
                 val country = sequenceOf("country", "countryName", "countryCode", "country_code", "flag")
                     .map { item.optString(it).trim() }.firstOrNull { it.isNotBlank() && it != "null" && it != "undefined" }.orEmpty()
                 add(HurryRoom(id, item.optString("name", item.optString("roomName", "Room")), image,
