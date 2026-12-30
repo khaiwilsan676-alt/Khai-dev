@@ -911,14 +911,13 @@ fun PublicProfileScreen(
             }
             Pair(profileRequest.await(), familyRequest.await())
         }
-        val remote = bundle?.optJSONObject("user") ?: withContext(Dispatchers.IO) {
-            runCatching { ProfilePersistence.load(profileRequestTarget) }.getOrNull()
-        }
-        // Keep the dedicated Level endpoint as a resilience fallback only when
-        // the combined bundle cannot be loaded.
-        val levelSnapshot = if (bundle != null) remote else withContext(Dispatchers.IO) {
-            runCatching { ProfilePersistence.loadLevelProfile(profileRequestTarget) }.getOrNull()
-        }
+        // The combined bundle is the single source for this screen. The old
+        // fallback called ProfilePersistence.load() and then loadLevelProfile(),
+        // which both requested the same bundle again (the latter forced a network
+        // refresh). A cold profile could therefore wait through multiple socket
+        // timeouts before rendering. Keep this pass to exactly one bundle request.
+        val remote = bundle?.optJSONObject("user")
+        val levelSnapshot = remote
         // Profile, level and family snapshots are fetched concurrently in a child scope.
         // Awaiting the three results above keeps their lifecycle bound to this effect.
         // Restore membership from MongoDB even if the public profile family fields were deleted.
