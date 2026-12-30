@@ -3159,11 +3159,23 @@ Column(Modifier.fillMaxSize()) { // REMOVED imePadding() FROM HERE TO PREVENT TO
                     contentScale = ContentScale.Fit
                 )
             }
+            if (lucky777Minimized) {
+                AsyncImage(
+                    model = "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/IMG_20261127_231318.png",
+                    contentDescription = "Resume Lucky 777",
+                    modifier = Modifier.padding(bottom = 2.dp).size(48.dp).clickable {
+                        lucky777Minimized = false
+                        showLucky777 = true
+                    },
+                    contentScale = ContentScale.Fit
+                )
+            }
+
             // Lucky 777 shortcut stays directly before the room banner while minimized.
-            Column(horizontalAlignment=Alignment.CenterHorizontally, modifier = Modifier.offset(y = 6.dp)) {
+            Column(horizontalAlignment=Alignment.CenterHorizontally, modifier = Modifier.offset(y = 9.dp)) {
                 androidx.compose.foundation.lazy.LazyRow(
                     state = sideBannerListState,
-                    modifier = Modifier.size(52.dp, 72.dp).clip(RoundedCornerShape(8.dp)),
+                    modifier = Modifier.size(52.dp, 62.dp).clip(RoundedCornerShape(8.dp)),
                     flingBehavior = androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior(
                         lazyListState = sideBannerListState
                     )
@@ -3192,17 +3204,6 @@ Column(Modifier.fillMaxSize()) { // REMOVED imePadding() FROM HERE TO PREVENT TO
                         Box(Modifier.size(if (isActive) 6.dp else 4.dp).clip(CircleShape).background(if (isActive) Color.White else Color.White.copy(alpha=.4f)))
                     }
                 }
-            }
-            if (lucky777Minimized) {
-                AsyncImage(
-                    model = "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/IMG_20261127_231318.png",
-                    contentDescription = "Resume Lucky 777",
-                    modifier = Modifier.padding(bottom = 2.dp).size(48.dp).clickable {
-                        lucky777Minimized = false
-                        showLucky777 = true
-                    },
-                    contentScale = ContentScale.Fit
-                )
             }
             // Task Image reverted back to bottom right above games
             if (accountId == roomOwnerAccountId) {
