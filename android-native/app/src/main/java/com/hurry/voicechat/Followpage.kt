@@ -309,7 +309,7 @@ fun OtherSocialPages(type: String, onBack: () -> Unit, onOpenProfile: (RoomUser)
                             followScope.launch {
                                 loading = true
                                 rows = SocialFollowApi.list(context, myId, listType, forceRefresh = true)
-                                listError = withContext(Dispatchers.IO) { SocialFollowApi.listFailed(context, myId, type.lowercase()) }
+                                listError = withContext(Dispatchers.IO) { SocialFollowApi.listFailed(context, myId, listType) }
                                 loading = false
                             }
                         }
