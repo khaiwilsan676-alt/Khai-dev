@@ -794,7 +794,7 @@ private fun nativeStoreAssetUrl(item: NativeStoreItem, path: String): String {
     if (value.startsWith("file:", true) || value.startsWith("content:", true)) return value
     val uri = runCatching { Uri.parse(value) }.getOrNull()
     val host = uri?.host.orEmpty().lowercase()
-    if (host == "raw.githubusercontent.com" && uri?.path.orEmpty().contains("/Khai-dev/main/public/")) return value
+    if (host == "raw.githubusercontent.com" && uri?.path.orEmpty().contains("/main/public/")) return value
     val assetPath = if (uri?.scheme == "http" || uri?.scheme == "https") uri.lastPathSegment.orEmpty() else value.trimStart('/')
     val filename = Uri.decode(assetPath).trim()
     if (filename.isBlank() || filename.contains('?') || filename.contains('#')) return ""
@@ -2245,7 +2245,7 @@ fun StorePage(onBack: () -> Unit = {}, initialView: String = "store", userId: St
                                         )
                                     } else {
                                         val mediaModifier = Modifier.fillMaxWidth().height(if (isVehicle || isFrame || isBubble) 120.dp else 80.dp)
-                                        AsyncImage(model = StoreAssetBase + item.image, contentDescription = item.name, modifier = mediaModifier)
+                                        AsyncImage(model = nativeStoreAssetUrl(item, item.image), contentDescription = item.name, modifier = mediaModifier)
                                     }
                                 }
                             } else {
@@ -2693,7 +2693,7 @@ fun StorePage(onBack: () -> Unit = {}, initialView: String = "store", userId: St
                                 val source = item.video ?: item.image
                                 if (source.endsWith(".mp4", true)) {
                                     StoreVideoPreview(
-                                        StoreAssetBase + source,
+                                        nativeStoreAssetUrl(item, source),
                                         Modifier.fillMaxSize(),
                                         pause = false,
                                         removeGreenScreen = true,
