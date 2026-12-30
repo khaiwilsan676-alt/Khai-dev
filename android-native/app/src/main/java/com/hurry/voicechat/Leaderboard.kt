@@ -1026,7 +1026,35 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
 
         fun requestCurrentPeriod() {
             val requestedPeriod = latestLeaderboardPeriod.value
-            listOf("honour", "charm", "room").forEach { requestTabSnapshot(it, requestedPeriod) }
+            val tabs = listOf("honour", "charm", "room")
+            val versions = tabs.associateWith { tabName ->
+                val key = "$tabName|$requestedPeriod"
+                val next = (snapshotRequestVersions[key] ?: 0L) + 1L
+                snapshotRequestVersions[key] = next
+                key to (next to (snapshotLiveVersions[key] ?: 0L))
+            }
+            socket.emit("leaderboard_snapshots_request", JSONObject().put("period", requestedPeriod), Ack { ackArgs ->
+                val envelope = ackArgs.firstOrNull() as? JSONObject ?: return@Ack
+                if (!envelope.optBoolean("ok")) return@Ack
+                val snapshots = envelope.optJSONObject("snapshots") ?: return@Ack
+                mainHandler.post {
+                    leaderboardScope.launch {
+                        for (tabName in tabs) {
+                            val (key, versionPair) = versions[tabName] ?: continue
+                            val (requestVersion, liveVersion) = versionPair
+                            if (snapshotRequestVersions[key] != requestVersion ||
+                                (snapshotLiveVersions[key] ?: 0L) != liveVersion) continue
+                            val snapshot = snapshots.optJSONObject(tabName) ?: continue
+                            val parsed = parseSocketLeaderboardSnapshot(snapshot, tabName) ?: continue
+                            val (merged, changed) = LeaderboardSmartCache.putIfChanged(context, key, parsed)
+                            if (requestedPeriod == "daily") {
+                                syncHomeLeaderboardAvatarCache(context, tabName, merged.rows.map { it.rank to it.image })
+                            }
+                            if (changed) leaderboardCache = leaderboardCache + (key to merged)
+                        }
+                    }
+                }
+            })
         }
 
         val connectListener = Emitter.Listener {
@@ -1106,32 +1134,32 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
     }
     LaunchedEffect(period, leaderboardSocketConnected) {
         if (leaderboardSocketConnected) {
-            // Initial hydration fetches all three tabs once. Later live events
-            // refresh only the affected/current tab instead of reloading all lists.
+            // One batched ACK hydrates Honour, Charm and Room for this period.
+            // The server serves Redis snapshots first and aggregates MongoDB only on cache misses.
             val requestedPeriod = period
-            listOf("honour", "charm", "room").forEach { tabName ->
+            val tabs = listOf("honour", "charm", "room")
+            val versions = tabs.associateWith { tabName ->
                 val key = "$tabName|$requestedPeriod"
                 val requestVersion = (snapshotRequestVersions[key] ?: 0L) + 1L
                 snapshotRequestVersions[key] = requestVersion
-                val liveVersionAtRequest = snapshotLiveVersions[key] ?: 0L
-                leaderboardSocket?.emit(
-                    "leaderboard_snapshot_request",
-                    JSONObject().put("tab", tabName).put("period", requestedPeriod),
-                    Ack { ackArgs ->
-                        val envelope = ackArgs.firstOrNull() as? JSONObject ?: return@Ack
-                        if (!envelope.optBoolean("ok") ||
-                            snapshotRequestVersions[key] != requestVersion ||
-                            (snapshotLiveVersions[key] ?: 0L) != liveVersionAtRequest) return@Ack
-                        val snapshot = envelope.optJSONObject("snapshot") ?: return@Ack
-                        val responseTab = snapshot.optString("tab").lowercase()
-                        val responsePeriod = snapshot.optString("period").lowercase()
-                        if (responseTab.isNotBlank() && responseTab != tabName) return@Ack
-                        if (responsePeriod.isNotBlank() && responsePeriod != requestedPeriod) return@Ack
-                        val parsed = parseSocketLeaderboardSnapshot(snapshot, tabName) ?: return@Ack
-                        Handler(Looper.getMainLooper()).post {
-                            leaderboardScope.launch {
+                key to (requestVersion to (snapshotLiveVersions[key] ?: 0L))
+            }
+            leaderboardSocket?.emit(
+                "leaderboard_snapshots_request",
+                JSONObject().put("period", requestedPeriod),
+                Ack { ackArgs ->
+                    val envelope = ackArgs.firstOrNull() as? JSONObject ?: return@Ack
+                    if (!envelope.optBoolean("ok")) return@Ack
+                    val snapshots = envelope.optJSONObject("snapshots") ?: return@Ack
+                    Handler(Looper.getMainLooper()).post {
+                        leaderboardScope.launch {
+                            for (tabName in tabs) {
+                                val (key, pair) = versions[tabName] ?: continue
+                                val (requestVersion, liveVersion) = pair
                                 if (snapshotRequestVersions[key] != requestVersion ||
-                                    (snapshotLiveVersions[key] ?: 0L) != liveVersionAtRequest) return@launch
+                                    (snapshotLiveVersions[key] ?: 0L) != liveVersion) continue
+                                val snapshot = snapshots.optJSONObject(tabName) ?: continue
+                                val parsed = parseSocketLeaderboardSnapshot(snapshot, tabName) ?: continue
                                 val (merged, changed) = LeaderboardSmartCache.putIfChanged(context, key, parsed)
                                 if (requestedPeriod == "daily") {
                                     syncHomeLeaderboardAvatarCache(context, tabName, merged.rows.map { it.rank to it.image })
@@ -1140,8 +1168,8 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
                             }
                         }
                     }
-                )
-            }
+                }
+            )
         }
     }
     val leaderboardKey = "$tab|$period"
