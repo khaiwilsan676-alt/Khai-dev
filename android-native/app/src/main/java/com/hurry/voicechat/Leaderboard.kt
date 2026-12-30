@@ -1132,8 +1132,7 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
             leaderboardSocketConnected = false
         }
     }
-    LaunchedEffect(period, leaderboardSocketConnected) {
-        if (leaderboardSocketConnected) {
+    LaunchedEffect(period) {
             // One batched ACK hydrates Honour, Charm and Room for this period.
             // The server serves Redis snapshots first and aggregates MongoDB only on cache misses.
             val requestedPeriod = period
@@ -1183,7 +1182,6 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
                     connection?.disconnect()
                 }
             }
-        }
     }
     val leaderboardKey = "$tab|$period"
     val cachedLeaderboard = leaderboardCache[leaderboardKey]
