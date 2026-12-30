@@ -951,7 +951,7 @@ fun RoomProfile(
                         // center, while the full border artwork stays uncropped.
                         if (isNewOfficialAccount) {
                             AsyncImage(
-                                model = "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev2/main/public/IMG_20261231_005538.png",
+                                model = "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai_dev2/main/public/IMG_20261231_005538.png",
                                 contentDescription = "Official room profile border",
                                 contentScale = ContentScale.Fit,
                                 modifier = Modifier
