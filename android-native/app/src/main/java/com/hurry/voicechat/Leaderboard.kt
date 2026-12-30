@@ -1192,7 +1192,9 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
             showInitialLoading = false
         } else {
             showInitialLoading = true
-            delay(6_500L)
+            // Never block the leaderboard behind a long splash on cold/new-user opens.
+            // The HTTP bundle continues in the background and replaces this state when ready.
+            delay(2_000L)
             showInitialLoading = false
         }
     }
