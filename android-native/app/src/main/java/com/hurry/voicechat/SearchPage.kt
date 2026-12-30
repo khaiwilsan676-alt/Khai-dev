@@ -79,10 +79,17 @@ fun SearchPage(onBack:()->Unit={},onOpenProfile:(RoomProfileUser)->Unit={},onOpe
     val context = LocalContext.current
     var query by remember { mutableStateOf("") }
     var tab by remember { mutableStateOf("User") }
-    var results by remember { mutableStateOf<List<SearchUserNative>>(emptyList()) }
-    var searching by remember { mutableStateOf(false) }
-    var hasSearched by remember { mutableStateOf(false) }
-    var requestId by remember { mutableIntStateOf(0) }
+    var userResults by remember { mutableStateOf<List<SearchUserNative>>(emptyList()) }
+    var roomResults by remember { mutableStateOf<List<SearchUserNative>>(emptyList()) }
+    var userSearching by remember { mutableStateOf(false) }
+    var roomSearching by remember { mutableStateOf(false) }
+    var userHasSearched by remember { mutableStateOf(false) }
+    var roomHasSearched by remember { mutableStateOf(false) }
+    var userRequestId by remember { mutableIntStateOf(0) }
+    var roomRequestId by remember { mutableIntStateOf(0) }
+    val results = if (tab == "Room") roomResults else userResults
+    val searching = if (tab == "Room") roomSearching else userSearching
+    val hasSearched = if (tab == "Room") roomHasSearched else userHasSearched
     val searchResultCache = remember { mutableMapOf<String, Pair<Long, List<SearchUserNative>>>() }
 
     // History state - Dummy IDs hata diye, ab ye list khali se start hogi
@@ -95,11 +102,15 @@ fun SearchPage(onBack:()->Unit={},onOpenProfile:(RoomProfileUser)->Unit={},onOpe
         searchHistory.add(0, clean)
     }
 
-    suspend fun performSearch(qInput:String, requestToken:Int) {
+    suspend fun performSearch(qInput:String, requestToken:Int, targetTab:String) {
         val q=qInput.trim()
-        if(q.length < 4 || q.length > 12) { results=emptyList(); hasSearched=false; searching=false; return }
+        if(q.length < 4 || q.length > 12) {
+            if (targetTab == "Room") { roomResults=emptyList(); roomHasSearched=false; roomSearching=false }
+            else { userResults=emptyList(); userHasSearched=false; userSearching=false }
+            return
+        }
 
-        val cacheKey = "$tab:$q"
+        val cacheKey = "$targetTab:$q"
         val cached = searchResultCache[cacheKey]
         if (cached != null && cached.first > System.currentTimeMillis()) {
             if (requestToken == requestId) {
@@ -110,11 +121,12 @@ fun SearchPage(onBack:()->Unit={},onOpenProfile:(RoomProfileUser)->Unit={},onOpe
             return
         }
         if (cached != null) searchResultCache.remove(cacheKey)
-        if (requestToken == requestId) { searching=true; hasSearched=true }
+        if (targetTab == "Room") { if (requestToken == roomRequestId) { roomSearching=true; roomHasSearched=true } }
+        else { if (requestToken == userRequestId) { userSearching=true; userHasSearched=true } }
         val searchStartedAt = SystemClock.elapsedRealtime()
         val fetched = withContext(Dispatchers.IO) {
             runCatching {
-                if (tab == "Room") {
+                if (targetTab == "Room") {
                     // Room ID/name discovery uses the existing Socket.IO search event.
                     // MongoDB remains canonical on the backend; no HTTP or polling.
                     SocketIOConfig.requestAuthenticatedSnapshot(
@@ -130,7 +142,7 @@ fun SearchPage(onBack:()->Unit={},onOpenProfile:(RoomProfileUser)->Unit={},onOpe
                     val arr = if (parsed.startsWith("[")) JSONArray(parsed) else {
                         val o = JSONObject(parsed)
                         val data = o.optJSONObject("data")
-                        if (tab == "Room") o.optJSONArray("rooms") ?: o.optJSONArray("results") ?: JSONArray()
+                        if (targetTab == "Room") o.optJSONArray("rooms") ?: o.optJSONArray("results") ?: JSONArray()
                         else o.optJSONArray("users") ?: o.optJSONArray("results") ?: data?.optJSONArray("users") ?: JSONArray().apply {
                             (o.optJSONObject("user") ?: data?.optJSONObject("user"))?.let { put(it) }
                         }
@@ -149,7 +161,7 @@ fun SearchPage(onBack:()->Unit={},onOpenProfile:(RoomProfileUser)->Unit={},onOpe
                             "appId", "userNumber", "Account Number", "Account ID"
                         ).map { key -> u.optString(key, "").trim() }
                             .firstOrNull { it.isNotBlank() && it != "null" && it != "undefined" }.orEmpty()
-                        if (tab == "Room") {
+                        if (targetTab == "Room") {
                             val roomId = u.optString("roomId").takeUnless { it == "null" }.orEmpty()
                                 .ifBlank { u.optString("accountId").takeUnless { it == "null" }.orEmpty() }
                                 .ifBlank { u.optString("id").takeUnless { it == "null" }.orEmpty() }
@@ -207,13 +219,25 @@ fun SearchPage(onBack:()->Unit={},onOpenProfile:(RoomProfileUser)->Unit={},onOpe
     }
 
     LaunchedEffect(query,tab) {
-        val token = ++requestId
+        val targetTab = tab
+        val token = if (targetTab == "Room") ++roomRequestId else ++userRequestId
         val q = query.trim()
-        if (q.length < 4 || q.length > 12) { results=emptyList(); hasSearched=false; searching=false; return@LaunchedEffect }
-        // Small debounce lets rapid typing settle; a newer query cancels this effect.
-        delay(40L)
-        if (token != requestId) return@LaunchedEffect
-        performSearch(q, token)
+        if (q.length < 4 || q.length > 12) {
+            if (targetTab == "Room") { roomResults=emptyList(); roomHasSearched=false; roomSearching=false }
+            else { userResults=emptyList(); userHasSearched=false; userSearching=false }
+            return@LaunchedEffect
+        }
+        // Reuse cached results immediately, including a confirmed empty result.
+        val key = "$targetTab:$q"
+        val cached = searchResultCache[key]
+        if (cached != null && cached.first > System.currentTimeMillis()) {
+            if (targetTab == "Room") { roomResults=cached.second; roomHasSearched=true; roomSearching=false }
+            else { userResults=cached.second; userHasSearched=true; userSearching=false }
+            return@LaunchedEffect
+        }
+        delay(20L)
+        if ((targetTab == "Room" && token != roomRequestId) || (targetTab == "User" && token != userRequestId)) return@LaunchedEffect
+        performSearch(q, token, targetTab)
     }
 
     Column(Modifier.fillMaxSize().background(Color.White)) {
