@@ -185,6 +185,10 @@ fun SearchPage(onBack:()->Unit={},onOpenProfile:(RoomProfileUser)->Unit={},onOpe
                             ))
                             continue
                         }
+                        // The User tab must never render room entities returned in mixed API payloads.
+                        if (u.optBoolean("isRoom", false) ||
+                            u.optString("type").equals("room", true) ||
+                            u.optString("entityType").equals("room", true)) continue
                         if (acc.isBlank() || !seen.add(acc) || !acc.equals(q, true)) continue
                         list.add(SearchUserNative(
                             id.ifBlank { acc }, acc,
