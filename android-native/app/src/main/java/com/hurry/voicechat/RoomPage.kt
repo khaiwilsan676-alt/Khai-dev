@@ -2326,6 +2326,9 @@ fun RoomPage(
         roomSocket.on("zyora_universal_event",universalSeatListener)
         roomSocket.on("zyora_universal_event", universalWalletBalanceListener)
         roomSocket.on("zyora_universal_event", luckyGiftReceivedListener)
+        // Gift transfers are broadcast as their own confirmed event; listen directly so
+        // Lucky Gift chat does not depend on a Universal Event adapter or wrapper.
+        roomSocket.on("coin_transfer_received", luckyGiftReceivedListener)
         roomSocket.on("coin_transfer_failed", coinTransferFailedListener)
         val roomPublicMessageBlockedListener = Emitter.Listener { args ->
             val payload = args.firstOrNull() as? JSONObject
@@ -2391,6 +2394,7 @@ fun RoomPage(
             roomSocket.off("zyora_universal_event",universalSeatListener)
             roomSocket.off("zyora_universal_event", universalWalletBalanceListener)
             roomSocket.off("zyora_universal_event", luckyGiftReceivedListener)
+            roomSocket.off("coin_transfer_received", luckyGiftReceivedListener)
             roomSocket.off("coin_transfer_failed", coinTransferFailedListener)
             mainHandler.post { activeVoiceSpeakerIds.clear() }
             roomSocket.off("zyora_universal_event", universalRoomSettingsListener)
