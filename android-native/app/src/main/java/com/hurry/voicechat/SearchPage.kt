@@ -179,7 +179,7 @@ fun SearchPage(onBack:()->Unit={},onOpenProfile:(RoomProfileUser)->Unit={},onOpe
                             id.ifBlank { acc }, acc,
                             u.optString("name").takeUnless { it == "null" }.orEmpty()
                                 .ifBlank { u.optString("displayName").ifBlank { u.optString("userName", "User") } },
-                            sequenceOf("countryName", "country", "countryCode").map { u.optString(it, "").trim() }.firstOrNull { it.isNotBlank() && it != "null" }.orEmpty(),
+                            if (acc in setOf("1001", "1003")) "Singapore" else sequenceOf("countryName", "country", "countryCode").map { u.optString(it, "").trim() }.firstOrNull { it.isNotBlank() && it != "null" }.orEmpty(),
                             sequenceOf("image", "photo", "photoURL", "photoUrl", "avatar", "avatarUrl", "profileImageUrl", "profileImage", "profile_image")
                                 .map { key -> u.optString(key, "").trim() }.firstOrNull { it.isNotBlank() && it != "null" } ?: "",
                             u.optString("bio", ""), u.optString("gender", ""),
