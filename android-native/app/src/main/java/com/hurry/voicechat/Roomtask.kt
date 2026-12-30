@@ -748,7 +748,7 @@ fun Roomtask(roomId: String, onBack: () -> Unit = {}) {
                                                             }
                                                         claimingTasks = claimingTasks - taskId
                                                     }
-                                                }                                                }
+                                                }
                                             },
                                             modifier = Modifier.padding(top = 6.dp).width(85.dp).height(28.dp),
                                             contentPadding = PaddingValues(0.dp),
