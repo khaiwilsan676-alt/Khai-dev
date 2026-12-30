@@ -655,7 +655,7 @@ fun PublicProfileScreen(
     
     val followers = followersCount
     var location by remember(profileCacheKey, cachedProfile, targetUser?.country, targetUser?.location) {
-        mutableStateOf(if (listOf(targetUser?.accountId, targetUser?.id, targetUser?.uid).any { it?.trim() in setOf("1001", "1003") }) "Singapore" else sequenceOf(cachedProfile?.optString("countryName", ""), cachedProfile?.optString("country", ""), cachedProfile?.optString("countryCode", ""), cachedProfile?.optString("country_code", ""), targetUser?.country, targetUser?.countryCode, targetUser?.location).map { it?.trim().orEmpty() }.firstOrNull { it.isNotBlank() && it != "null" }.orEmpty())
+        mutableStateOf(if (listOf(targetUser?.accountId, targetUser?.id, targetUser?.uid).any { it?.trim() == "1001" || it?.trim() == "1003" }) "Singapore" else sequenceOf(cachedProfile?.optString("countryName", ""), cachedProfile?.optString("country", ""), cachedProfile?.optString("countryCode", ""), cachedProfile?.optString("country_code", ""), targetUser?.country, targetUser?.countryCode, targetUser?.location).map { it?.trim().orEmpty() }.firstOrNull { it.isNotBlank() && it != "null" }.orEmpty())
     }
 
 
@@ -1212,7 +1212,7 @@ fun PublicProfileScreen(
         merged.optString("bio").let { userBio = if (it != "null") it else "" }
         if (merged.has("age")) userAge = merged.optInt("age", userAge)
         merged.optString("gender").takeIf { it.isNotBlank() && it != "null" }?.let { userGender = it }
-        if (listOf(targetFollowIdentity, targetUser?.accountId, targetUser?.id, targetUser?.uid).any { it?.trim() in setOf("1001", "1003") }) location = "Singapore"
+        if (listOf(targetFollowIdentity, targetUser?.accountId, targetUser?.id, targetUser?.uid).any { it?.trim() == "1001" || it?.trim() == "1003" }) location = "Singapore"
         else sequenceOf("country", "countryName", "countryCode", "country_code", "nationality", "location").map { merged.optString(it, "").trim() }.firstOrNull { it.isNotBlank() && it != "null" }?.let { location = it }
         
         val albums = ProfilePersistence.stringList(merged.optString("albumImages", ""))
