@@ -977,7 +977,7 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
                                     )
                                 }
                                 "Help & Feedback" -> HelpFeedbackPage(onBack = { openedMePage = null })
-                                "Fans", "Following", "Visitors" -> FollowPage(
+                                "Followers", "Fans", "Following", "Visitors" -> FollowPage(
                                     openedMePage!!,
                                     onBack = { openedMePage = null },
                                     onOpenProfile = { profile -> openedMePage = null; openedPublicProfile = profile },
