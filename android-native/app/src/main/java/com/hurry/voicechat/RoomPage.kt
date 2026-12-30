@@ -2080,7 +2080,7 @@ fun RoomPage(
                         .firstOrNull { it.isNotBlank() && it != "null" && it != "undefined" }.orEmpty()
                     if (rawImage.startsWith("data:image/", true)) {
                         roomImage = "https://zyora-group-voice-chat.onrender.com/api/rooms/image?roomId=" +
-                            java.net.URLEncoder.encode(roomId, "UTF-8")
+                            java.net.URLEncoder.encode(roomId, "UTF-8") + "&v=" + roomData.optLong("imageUpdatedAt", roomData.optLong("updatedAt", 1L))
                     } else if (rawImage.isNotBlank()) {
                         roomImage = if (rawImage.startsWith("/")) "https://zyora-group-voice-chat.onrender.com$rawImage" else rawImage
                     }
@@ -2202,7 +2202,7 @@ fun RoomPage(
                     if (payload.has("roomDp")) {
                         val rawRoomDp = payload.optString("roomDp").trim()
                         if (rawRoomDp.startsWith("data:image/", true)) {
-                            roomImage = "https://zyora-group-voice-chat.onrender.com/api/rooms/image?roomId=" + java.net.URLEncoder.encode(roomId, "UTF-8")
+                            roomImage = "https://zyora-group-voice-chat.onrender.com/api/rooms/image?roomId=" + java.net.URLEncoder.encode(roomId, "UTF-8") + "&v=" + roomData.optLong("imageUpdatedAt", roomData.optLong("updatedAt", 1L))
                         } else if (rawRoomDp.isNotBlank() && rawRoomDp != "null" && rawRoomDp != "undefined") {
                             roomImage = if (rawRoomDp.startsWith("/")) "https://zyora-group-voice-chat.onrender.com$rawRoomDp" else rawRoomDp
                         }
