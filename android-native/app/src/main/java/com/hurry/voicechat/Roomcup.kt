@@ -58,8 +58,9 @@ private object RoomCupPublicIdentityCache {
         val raw = prefs.getString(id, null) ?: return null
         val json = runCatching { JSONObject(raw) }.getOrNull() ?: return null
         if (System.currentTimeMillis() - json.optLong("savedAt", 0L) > TTL_MS) return null
+        // A cached empty/partial profile is still a valid short-lived result;
+        // return it so roster refreshes do not refetch the same missing fields.
         return RoomCupPublicIdentity(json.optString("gender"), json.optString("country"), json.optString("image"))
-            .takeIf { it.gender.isNotBlank() || it.country.isNotBlank() || it.image.isNotBlank() }
     }
 
     fun put(context: android.content.Context, id: String, identity: RoomCupPublicIdentity) {
@@ -101,7 +102,7 @@ private suspend fun loadRoomCupPublicIdentity(
         country = user.country.trim(),
         image = user.image.trim()
     )
-    if (cached != null && cached.gender.isNotBlank() && cached.country.isNotBlank()) {
+    if (cached != null && cached.gender.isNotBlank() && cached.country.isNotBlank() && cached.image.isNotBlank()) {
         return@withContext cached
     }
     val target = TargetUser(
