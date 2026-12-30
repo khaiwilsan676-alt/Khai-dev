@@ -1224,13 +1224,15 @@ app.get("/api/rooms", async (req, res) => {
     const hasIncrementalSyncParam = req.query.sinceUpdatedAt !== undefined;
     const sinceUpdatedAt = Math.max(0, Number(req.query.sinceUpdatedAt) || 0);
     if (roomId) {
-      const room = await db.collection("rooms").findOne({
-        $or: [
-          { accountId: roomId },
-          { id: roomId },
-          { roomId: roomId }
-        ]
-      });
+      const roomFilter = { $or: [
+        { accountId: String(roomId) },
+        { id: String(roomId) },
+        { roomId: String(roomId) },
+        { "Room Admin": String(roomId) }
+      ] };
+      const mediaRoomDb = await connectMediaMongo();
+      const room = (mediaRoomDb ? await mediaRoomDb.collection("rooms").findOne(roomFilter) : null)
+        || await db.collection("rooms").findOne(roomFilter);
 
       if (!room) {
         return res.status(404).json({ error: "Room not found" });
