@@ -293,7 +293,8 @@ fun NativeLoginScreen(onLoginSuccess: () -> Unit) {
                 // an account (Firebase may return INVALID_CREDENTIAL for a wrong password).
                 val accountCreated = create
                 val (user, deviceLock, existingProfile) = withContext(Dispatchers.IO) {
-                    FirebaseAuth.getInstance().signOut()
+                    // Firebase sign-in replaces the active Firebase user itself.
+                    // Avoid an unnecessary signOut/auth-state drop before every login.
                     val signedInUser = if (create) {
                         backendEmailAuth(context, trimmedEmail, password, true)
                     } else {
@@ -404,7 +405,8 @@ fun NativeLoginScreen(onLoginSuccess: () -> Unit) {
                     if (!android.util.Patterns.EMAIL_ADDRESS.matcher(loginEmail).matches()) {
                         throw IllegalArgumentException("Enter a valid Zyora Account ID.")
                     }
-                    FirebaseAuth.getInstance().signOut()
+                    // signInWithEmailAndPassword switches the Firebase user atomically;
+                    // do not tear down the current authenticated session first.
                     val signedInUser = backendEmailAuth(context, loginEmail, password, false)
                     syncHurryUser(signedInUser, context)
                     signedInUser
