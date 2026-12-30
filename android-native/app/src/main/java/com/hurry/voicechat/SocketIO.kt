@@ -113,6 +113,18 @@ object SocketIOConfig {
         FirebaseAuth.getInstance().addAuthStateListener(authenticatedSocketAuthListener)
     }
 
+    /**
+     * Synchronously invalidates the previous account's reusable command socket.
+     * Called before Firebase sign-out so a rapid next login cannot inherit a
+     * socket that is already closing or still carries the previous user's token.
+     */
+    fun resetAuthenticatedSession() {
+        val stale = authenticatedRequestSocket
+        authenticatedRequestSocket = null
+        authenticatedRequestToken = ""
+        runCatching { stale?.off(); stale?.disconnect(); stale?.close() }
+    }
+
     private suspend fun sharedAuthenticatedRequestSocket(token: String): Socket =
         authenticatedRequestSocketMutex.withLock {
             var active = authenticatedRequestSocket
