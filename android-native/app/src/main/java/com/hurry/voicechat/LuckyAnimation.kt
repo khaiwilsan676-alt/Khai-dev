@@ -66,11 +66,14 @@ private const val LUCKY_COIN_ICON_URL =
 
 // ============================================================
 // LUCKY GIFT ANIMATION CONTROLS — keep all Lucky motion tuning here
+// Total animation = 400ms (popup) + 400ms (center hold) + 700ms (flight) = 1500ms (1.5s)
 // ============================================================
-private const val LUCKY_SEAT_POPUP_DURATION_MS = 50
-private const val LUCKY_SEAT_FLIGHT_DURATION_MS = 170
+private const val LUCKY_SEAT_POPUP_DURATION_MS = 400
+private const val LUCKY_SEAT_POPUP_HOLD_DURATION_MS = 400L
+private const val LUCKY_SEAT_FLIGHT_DURATION_MS = 700
 private const val LUCKY_SEAT_FLIGHT_ARC_DP = 42f
 private const val LUCKY_SEAT_FLIGHT_IMAGE_SIZE_DP = 50
+private const val LUCKY_SEAT_POPUP_IMAGE_SIZE_DP = 115
 private const val LUCKY_COMBO_PULSE_DURATION_MS = 900
 private const val LUCKY_MAX_RECIPIENT_FLIGHTS = 15
 
@@ -984,7 +987,8 @@ fun LuckyAnimationComboButton(
 }
 
 // ============================================================
-// LUCKY GIFT SEAT FLIGHT — Fast center popup -> simultaneous fan-out to seats
+// LUCKY GIFT SEAT FLIGHT — 1.5s Center Popup (0 -> Big -> Hold) -> Fly at exact 50.dp
+// Har gift apna independent animation chalata hai (bina ek dusre ka wait kiye)
 // ============================================================
 data class LuckyGiftFlight(
     val id: String,
@@ -1006,10 +1010,12 @@ fun LuckyGiftFlightOverlay(flight: LuckyGiftFlight, onFinished: () -> Unit) {
     }
 
     val density = LocalDensity.current
-    val imageSizeDp = LUCKY_SEAT_FLIGHT_IMAGE_SIZE_DP.dp
-    val halfImagePx = with(density) { imageSizeDp.toPx() } / 2f
+    val popupImageSizeDp = LUCKY_SEAT_POPUP_IMAGE_SIZE_DP.dp
+    val halfImagePx = with(density) { popupImageSizeDp.toPx() } / 2f
+    val targetFlightScale =
+        LUCKY_SEAT_FLIGHT_IMAGE_SIZE_DP.toFloat() / LUCKY_SEAT_POPUP_IMAGE_SIZE_DP.toFloat()
 
-    // Single Animatable (0f..1f center popup, 1f..2f fast flight to seat + end fade)
+    // 0f..1f = center popup (0 -> big), hold at 1f, 1f..2f = shrink to 50.dp & fly to target
     val motionProgress = remember(flight.id) { Animatable(0f) }
 
     LaunchedEffect(flight.id) {
@@ -1020,6 +1026,7 @@ fun LuckyGiftFlightOverlay(flight: LuckyGiftFlight, onFinished: () -> Unit) {
                 easing = FastOutSlowInEasing,
             ),
         )
+        delay(LUCKY_SEAT_POPUP_HOLD_DURATION_MS)
         motionProgress.animateTo(
             targetValue = 2f,
             animationSpec = tween(
@@ -1047,12 +1054,16 @@ fun LuckyGiftFlightOverlay(flight: LuckyGiftFlight, onFinished: () -> Unit) {
                 contentDescription = "Lucky gift animation",
                 contentScale = ContentScale.Fit,
                 modifier = Modifier
-                    .size(imageSizeDp)
+                    .size(popupImageSizeDp)
                     .graphicsLayer {
                         val progress = motionProgress.value
                         if (progress <= 1f) {
                             val pop = progress.coerceIn(0f, 1f)
-                            val scale = 0.35f + (0.65f * pop)
+                            val scale = if (pop < 0.75f) {
+                                (pop / 0.75f) * 1.08f
+                            } else {
+                                1.08f - ((pop - 0.75f) / 0.25f) * 0.08f
+                            }
                             translationX = startX - halfImagePx
                             translationY = startY - halfImagePx
                             scaleX = scale
@@ -1060,10 +1071,12 @@ fun LuckyGiftFlightOverlay(flight: LuckyGiftFlight, onFinished: () -> Unit) {
                             alpha = 1f
                         } else {
                             val fly = (progress - 1f).coerceIn(0f, 1f)
+                            val shrinkT = (fly / 0.35f).coerceIn(0f, 1f)
+                            val scale = 1f + (targetFlightScale - 1f) * shrinkT
                             translationX = (startX + deltaX * fly) - halfImagePx
                             translationY = (startY + deltaY * fly) - halfImagePx
-                            scaleX = 1f
-                            scaleY = 1f
+                            scaleX = scale
+                            scaleY = scale
                             // Keep the gift at full original color throughout the flight.
                             // It disappears only when the animation reaches the avatar.
                             alpha = 1f
