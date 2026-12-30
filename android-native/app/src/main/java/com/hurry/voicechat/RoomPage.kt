@@ -3790,8 +3790,16 @@ if (musicControllerVisible && miniMusicTrack != null && !musicControllerMinimize
                     progress = (luckyComboTimeLeft / 5f).coerceIn(0f, 1f),
                     onClick = {
                         val previousGift = lastLuckyComboPayload
+                        val activeNotice = luckyGiftNotice
                         val socket = roomSocketRef.value
-                        if (previousGift != null) {
+                        // Combo replay must match the exact Lucky gift currently visible.
+                        // A delayed Chai payload cannot replay over a newer Candy selection.
+                        val matchesVisibleGift = previousGift != null && activeNotice != null &&
+                            previousGift.optString("senderId") == accountId &&
+                            previousGift.optString("transferId").isNotBlank() &&
+                            previousGift.optString("giftImage").trim() == activeNotice.giftImage.trim() &&
+                            previousGift.optString("recipientMode").equals(activeNotice.recipientMode.name, ignoreCase = true)
+                        if (matchesVisibleGift && previousGift != null) {
                             if (socket == null) {
                                 roomToastText = "Connection unavailable. Please try again."
                             } else {
