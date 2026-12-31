@@ -1604,27 +1604,6 @@ fun RoomPage(
             val payload = envelope.optJSONObject("payload") ?: return@Listener
             walletBalanceListener.call(payload)
         }
-        val luckyBagTransactionListener = Emitter.Listener { args ->
-            val payload = args.firstOrNull() as? JSONObject ?: return@Listener
-            val transactionUserId = payload.optString("userId")
-            if (transactionUserId.isNotBlank() &&
-                transactionUserId in setOf(canonicalWalletUserId, accountId, currentUser.uid, currentUser.id)) {
-                val transactionId = payload.optString("id").ifBlank {
-                    "${payload.optString("type")}:${payload.optString("bagId")}:$transactionUserId"
-                }
-                val type = payload.optString("type")
-                val amount = payload.optLong("amount", 0L)
-                val bagId = payload.optString("bagId")
-                val createdAt = payload.optLong("createdAt", System.currentTimeMillis())
-                mainHandler.post {
-                    runCatching {
-                        NativeIndexDatabase(appContext).saveLuckyBagTransaction(
-                            transactionId, transactionUserId, type, amount, bagId, createdAt
-                        )
-                    }
-                }
-            }
-        }
         val luckyBagBannerListener = Emitter.Listener { args ->
             val payload = args.firstOrNull() as? JSONObject ?: return@Listener
             // Sender must receive the same room banner as every other member.
@@ -1648,20 +1627,6 @@ fun RoomPage(
                 luckyBagSenderName = payload.optString("senderName", "User")
                 luckyBagSenderImage = payload.optString("senderImage", "")
                 showFloatingLuckyBag = luckyBagId.isNotBlank() && luckyBagExpiresAt > System.currentTimeMillis()
-            }
-        }
-        val luckyBagClaimReservedListener = Emitter.Listener { args ->
-            val payload = args.firstOrNull() as? JSONObject ?: return@Listener
-            val ownIds = setOf(canonicalWalletUserId, accountId, currentUser.uid, currentUser.id).filter { it.isNotBlank() }.toSet()
-            if (payload.optString("roomId") == roomId && payload.optString("senderId") in ownIds) {
-                mainHandler.post {
-                    runCatching {
-                        NativeIndexDatabase(appContext).saveLuckyBagClaim(
-                            payload.optString("bagId"), payload.optString("roomId"),
-                            payload.optString("userId"), JSONObject(payload.toString())
-                        )
-                    }
-                }
             }
         }
         val coinTransferFailedListener = Emitter.Listener { args ->
@@ -2391,8 +2356,6 @@ fun RoomPage(
         roomSocket.on("room_follow_updated", roomFollowListener)
         roomSocket.on("lucky_bag_banner",luckyBagBannerListener)
         roomSocket.on("lucky_bag_snapshot", luckyBagSnapshotListener)
-        roomSocket.on("lucky_bag_transaction",luckyBagTransactionListener)
-        roomSocket.on("lucky_bag_claim_reserved", luckyBagClaimReservedListener)
         roomSocket.on(Socket.EVENT_CONNECT,connectListener)
         if (roomSocket.connected()) {
             // Home may have established the shared transport before this room was
@@ -2451,8 +2414,6 @@ fun RoomPage(
             roomSocket.off("room_follow_updated", roomFollowListener)
             roomSocket.off("lucky_bag_banner",luckyBagBannerListener)
             roomSocket.off("lucky_bag_snapshot", luckyBagSnapshotListener)
-            roomSocket.off("lucky_bag_transaction",luckyBagTransactionListener)
-            roomSocket.off("lucky_bag_claim_reserved", luckyBagClaimReservedListener)
             roomSocket.off(Socket.EVENT_CONNECT,connectListener)
             // Keep the app-wide transport alive for Home and other realtime features.
             roomSocketRef.value=null
