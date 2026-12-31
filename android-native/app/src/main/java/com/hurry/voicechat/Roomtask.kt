@@ -30,6 +30,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.Dispatchers
@@ -244,7 +246,9 @@ private object NativeRoomTaskApi {
 @Composable
 fun Roomtask(roomId: String, onBack: () -> Unit = {}) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
+    // Claim/share work must outlive this Composable when navigation removes the screen.
+    // Activity lifecycle scope prevents the 'rememberCoroutineScope left the composition' cancellation.
+    val taskLifecycleScope = LocalLifecycleOwner.current.lifecycleScope
     val taskRoomId = remember(roomId) { roomId.trim() }
     val taskStatusPrefs = remember(context) {
         context.getSharedPreferences("zyora_room_task_cache", android.content.Context.MODE_PRIVATE)
@@ -274,7 +278,7 @@ fun Roomtask(roomId: String, onBack: () -> Unit = {}) {
         val completedTaskId = pendingShareTask
         if (completedTaskId != 0) {
             pendingShareTask = 0
-            scope.launch {
+            taskLifecycleScope.launch {
                 runCatching { NativeRoomTaskApi.request(taskRoomId, completedTaskId) }
                     .onSuccess {
                         val refreshed = NativeRoomTaskApi.request(taskRoomId)
@@ -712,7 +716,7 @@ fun Roomtask(roomId: String, onBack: () -> Unit = {}) {
                                                     claimingTasks = claimingTasks + taskId
                                                     taskStatuses = taskStatuses + (taskId to optimisticStatus)
                                                     persistNativeRoomTaskStatus(taskStatusPrefs, taskCacheKey, taskId, optimisticStatus)
-                                                    scope.launch {
+                                                    taskLifecycleScope.launch {
                                                         runCatching { NativeRoomTaskApi.claimRealtime(taskRoomId, taskId) }
                                                             .onSuccess { response ->
                                                                 val newBalance = response.optLong("balance", -1L)
