@@ -409,6 +409,10 @@ fun RoomPage(
             )
         }.getOrNull()
         if (remote != null) {
+            val remoteAvatar = sequenceOf("image", "avatar", "profileImageUrl", "dp", "photoURL")
+                .map { remote.optString(it, "").trim() }
+                .firstOrNull { it.startsWith("http", true) }
+            if (remoteAvatar != null) ZyoraStartupWarm.prefetchRoomImages(appContext, listOf(remoteAvatar), limit = 1)
             val remoteName = sequenceOf("name", "displayName", "userName", "nickname")
                 .map { remote.optString(it, "").trim() }
                 .firstOrNull { it.isNotBlank() && it != "null" && !it.equals("User", ignoreCase = true) }
@@ -1322,6 +1326,7 @@ fun RoomPage(
                         ))
                     }
                 }
+                ZyoraStartupWarm.prefetchRoomImages(appContext, parsed.map { it.image }, limit = 12)
                 mainHandler.post { backendRoomUsers.clear(); backendRoomUsers.addAll(parsed) }
             }
         }
