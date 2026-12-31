@@ -8,6 +8,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Fire-and-forget warm for first open / new users.
@@ -21,6 +22,7 @@ object ZyoraStartupWarm {
 
     private val PERIODS = listOf("daily", "weekly", "monthly")
     private val TABS = listOf("honour", "charm", "room")
+    private val prefetchedImageUrls = ConcurrentHashMap.newKeySet<String>()
 
     fun warmAfterLogin(context: Context) {
         warmRooms(context)
@@ -139,6 +141,7 @@ object ZyoraStartupWarm {
             .filter { it.isNotBlank() && it.startsWith("http", true) }
             .distinct()
             .take(limit)
+            .filter { prefetchedImageUrls.add(it) }
             .forEach { url ->
                 loader.enqueue(
                     ImageRequest.Builder(app)
@@ -149,5 +152,7 @@ object ZyoraStartupWarm {
                         .build()
                 )
             }
+        // Bound the process-local de-duplication set during long sessions.
+        if (prefetchedImageUrls.size > 1_000) prefetchedImageUrls.clear()
     }
 }
