@@ -626,28 +626,30 @@ fun RoomProfile(
                 (event.optJSONArray("followerAliases")?.let { aliases ->
                     (0 until aliases.length()).any { aliases.optString(it) == myFollowId }
                 } ?: false)
-            if (targetMatches && viewerMatches) {
-                // The socket event is emitted only after MongoDB commits. Use its
-                // committed state directly; never race it with a second stale GET.
-                if (!followBusy) {
-                    val action = event.optString("action").lowercase()
-                    isFollowing = event.optBoolean("isFollowing", action == "follow")
-                    if (event.has("followers")) followersCount = event.optInt("followers")
+            if (targetMatches) {
+                // Every screen consumes the same committed follower total from this
+                // single event. Never perform a second HTTP read for another viewer's
+                // follow: that read could be delayed or race a newer event.
+                val hasCommittedCount = event.has("followers")
+                val committedCount = event.optInt("followers", followersCount.coerceAtLeast(0))
+                if (hasCommittedCount) followersCount = committedCount
+
+                val action = event.optString("action").lowercase()
+                val committedFollowing = event.optBoolean("isFollowing", action == "follow")
+                if (viewerMatches) {
+                    isFollowing = committedFollowing
                     followStateVersion++
-                    coroutineScope.launch(Dispatchers.IO) {
-                        SocialFollowApi.cacheSnapshot(
-                            context, myFollowId, targetFollowId,
-                            SocialFollowSnapshot(
-                                followers = event.optInt("followers", followersCount.coerceAtLeast(0)),
-                                isFollowing = event.optBoolean("isFollowing", action == "follow")
-                            )
-                        )
-                    }
                 }
-            } else if (targetMatches) {
-                coroutineScope.launch {
-                    SocialFollowApi.snapshot(context, myFollowId, targetFollowId)?.let {
-                        followersCount = it.followers
+
+                coroutineScope.launch(Dispatchers.IO) {
+                    val snapshot = SocialFollowSnapshot(
+                        followers = committedCount,
+                        isFollowing = if (viewerMatches) committedFollowing else false
+                    )
+                    // Shared target count cache keeps Me/Public/Room snapshots aligned.
+                    SocialFollowApi.cacheSnapshot(context, targetFollowId, snapshot)
+                    if (viewerMatches) {
+                        SocialFollowApi.cacheSnapshot(context, myFollowId, targetFollowId, snapshot)
                     }
                 }
             }
