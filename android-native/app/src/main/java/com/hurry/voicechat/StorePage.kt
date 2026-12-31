@@ -137,10 +137,18 @@ private fun withOfficialFrameForAccount(items: JSONArray, accountId: String): JS
     val allowedOfficialAccounts = setOf("1000", "1001", "1002", "1003")
     if (accountId.trim() !in allowedOfficialAccounts) return JSONArray(items.toString())
     val snapshot = JSONArray(items.toString())
-    val alreadyOwned = (0 until snapshot.length()).any { index ->
-        snapshot.optJSONObject(index)?.optString("itemId") == "a9"
-    }
-    if (!alreadyOwned) {
+    val officialFrame = (0 until snapshot.length()).mapNotNull { snapshot.optJSONObject(it) }
+        .firstOrNull { it.optString("itemId") == "a9" }
+    if (officialFrame != null) {
+        // Legacy Official Frame rows may carry a temporary expiry. These four
+        // reserved accounts own this frame permanently, so normalize the row.
+        officialFrame.put("name", "Official Frame")
+        officialFrame.put("tab", "Avatar Frame")
+        officialFrame.put("duration", "Permanent")
+        officialFrame.put("expiresAt", 0L)
+        officialFrame.put("status", "active")
+        officialFrame.put("source", "official-account-grant")
+    } else {
         snapshot.put(
             JSONObject()
                 .put("itemId", "a9")
@@ -1462,7 +1470,7 @@ fun NativeOwnedFrameShowcase(userId: String, onDataLoaded: ((Boolean) -> Unit)? 
     var frames by remember(userId) {
         mutableStateOf(readNativeStoreInventoryCache(appContext, userId).let { cached ->
             (0 until cached.length()).mapNotNull { cached.optJSONObject(it) }
-                .filter { it.optString("tab") == "Avatar Frame" && it.optLong("expiresAt") > System.currentTimeMillis() }
+                .filter { it.optString("tab") == "Avatar Frame" && (it.optLong("expiresAt") <= 0L || it.optLong("expiresAt") > System.currentTimeMillis()) }
         })
     }
     val refreshVersion = nativeAvatarFrameRefreshVersions[userId] ?: 0L
@@ -1475,7 +1483,7 @@ fun NativeOwnedFrameShowcase(userId: String, onDataLoaded: ((Boolean) -> Unit)? 
                 // render from the same current inventory without another request.
                 writeNativeStoreInventoryCache(appContext, userId, items)
                 (0 until items.length()).map { items.getJSONObject(it) }
-                    .filter { it.optString("tab") == "Avatar Frame" && it.optLong("expiresAt") > System.currentTimeMillis() }
+                    .filter { it.optString("tab") == "Avatar Frame" && (it.optLong("expiresAt") <= 0L || it.optLong("expiresAt") > System.currentTimeMillis()) }
             }.onSuccess {
                 frames = it
                 nativeAvatarFrameRefreshVersions[userId] = (nativeAvatarFrameRefreshVersions[userId] ?: 0L) + 1L
@@ -2303,7 +2311,7 @@ fun StorePage(onBack: () -> Unit = {}, initialView: String = "store", userId: St
                                 val days = remaining / 86400L
                                 val hours = (remaining % 86400L) / 3600L
                                 Text(
-                                    if (expiry > clockNow) "${days}d ${hours}h" else "Expired",
+                                    if (expiry <= 0L) "Permanent" else if (expiry > clockNow) "${days}d ${hours}h" else "Expired",
                                     color = Color.LightGray, fontSize = 11.sp, fontWeight = FontWeight.Medium,
                                     modifier = Modifier.padding(top = 1.dp, bottom = 2.dp)
                                 )
