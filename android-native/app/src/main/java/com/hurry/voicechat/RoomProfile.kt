@@ -759,32 +759,7 @@ fun RoomProfile(
                                         strokeWidth = 2.dp.toPx()
                                     )
 
-                                    // 5) Subtle warm bokeh sparkles inside the glossy red zone
-                                    val sparkles = listOf(
-                                        Triple(0.16f, 0.24f, 1.6f),
-                                        Triple(0.28f, 0.38f, 2.1f),
-                                        Triple(0.36f, 0.18f, 1.3f),
-                                        Triple(0.64f, 0.40f, 1.5f),
-                                        Triple(0.84f, 0.34f, 1.9f),
-                                        Triple(0.76f, 0.48f, 1.2f)
-                                    )
-                                    sparkles.forEach { (rx, ry, rDp) ->
-                                        val cx = w * rx
-                                        val cy = redEndY * ry
-                                        val rPx = rDp.dp.toPx()
-                                        drawCircle(
-                                            color = Color(0x45FFD9A0),
-                                            radius = rPx * 2.2f,
-                                            center = Offset(cx, cy)
-                                        )
-                                        drawCircle(
-                                            color = Color(0xCCFFF6E0),
-                                            radius = rPx,
-                                            center = Offset(cx, cy)
-                                        )
-                                    }
-
-                                    // 6) Exact dry-brush "OFFICIAL" wordmark — narrow width, slightly higher & right-aligned
+                                    // 5) Exact dry-brush "OFFICIAL" wordmark — narrow width, slightly higher & right-aligned
                                     val wordmarkWidth = (w * 0.33f).coerceIn(106.dp.toPx(), 138.dp.toPx())
                                     val wordmarkLeft = w - wordmarkWidth - 10.dp.toPx()
                                     val wordmarkTop = 10.dp.toPx()
@@ -803,7 +778,7 @@ fun RoomProfile(
                         modifier = Modifier
                             .padding(top = 44.dp)
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                            .clip(RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp))
                             .then(cardBackgroundModifier)
                             .padding(top = 56.dp, bottom = 24.dp, start = 16.dp, end = 16.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
