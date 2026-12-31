@@ -31,8 +31,49 @@ let memoryUsersCache: any[] = [];
 const useIsomorphicLayoutEffect =
   typeof window !== 'undefined' ? React.useLayoutEffect : React.useEffect;
 
+const getUserIdentityKeys = (u: any): string[] => {
+  const values = [
+    u?.uid, u?.firebaseUid, u?.firebaseUID, u?._id, u?.id, u?.appLongId,
+    u?.hurryId, u?.accountId, u?.accountNumber, u?.displayAccountNumber,
+    u?.displayUserNumber, u?.publicUserId, u?.zyoraId, u?.longId, u?.longID,
+    u?.email,
+  ];
+  return [...new Set(values
+    .map((value) => String(value ?? '').trim().toLowerCase())
+    .filter(Boolean))];
+};
+
 const getUserKey = (u: any): string =>
-  String(u?.id ?? u?._id ?? u?.hurryId ?? '');
+  getUserIdentityKeys(u)[0] || '';
+
+const mergeUsersIncremental = (prevUsers: any[], incomingUsers: any[]): any[] => {
+  const result: any[] = [];
+  const identityToIndex = new Map<string, number>();
+  for (const user of [...(Array.isArray(prevUsers) ? prevUsers : []), ...(Array.isArray(incomingUsers) ? incomingUsers : [])]) {
+    if (!user || typeof user !== 'object') continue;
+    const keys = getUserIdentityKeys(user);
+    const matchedIndexes = [...new Set(keys
+      .map((key) => identityToIndex.get(key))
+      .filter((index): index is number => index !== undefined))];
+    if (matchedIndexes.length === 0) {
+      const index = result.push(user) - 1;
+      for (const key of keys) identityToIndex.set(key, index);
+      continue;
+    }
+    const targetIndex = matchedIndexes[0];
+    result[targetIndex] = { ...result[targetIndex], ...user };
+    for (const duplicateIndex of matchedIndexes.slice(1).sort((a, b) => b - a)) {
+      result[targetIndex] = { ...result[duplicateIndex], ...result[targetIndex] };
+      result.splice(duplicateIndex, 1);
+      for (const [key, index] of identityToIndex) {
+        if (index === duplicateIndex) identityToIndex.set(key, targetIndex);
+        else if (index > duplicateIndex) identityToIndex.set(key, index - 1);
+      }
+    }
+    for (const key of getUserIdentityKeys(result[targetIndex])) identityToIndex.set(key, targetIndex);
+  }
+  return result;
+};
 
 const isSameUserData = (prev: any, next: any): boolean => {
   if (prev === next) return true;
@@ -57,46 +98,6 @@ const isSameUserData = (prev: any, next: any): boolean => {
     prev.role === next.role &&
     prev.position === next.position
   );
-};
-
-const mergeUsersIncremental = (prevUsers: any[], incomingUsers: any[]): any[] => {
-  if (!Array.isArray(incomingUsers) || incomingUsers.length === 0) {
-    return prevUsers;
-  }
-  if (!Array.isArray(prevUsers) || prevUsers.length === 0) {
-    return incomingUsers;
-  }
-
-  const incomingMap = new Map<string, any>();
-  for (const item of incomingUsers) {
-    const key = getUserKey(item);
-    if (key) incomingMap.set(key, item);
-  }
-
-  let changed = false;
-  const seenKeys = new Set<string>();
-
-  const nextList = prevUsers.map((existing) => {
-    const key = getUserKey(existing);
-    if (key) seenKeys.add(key);
-    const updated = key ? incomingMap.get(key) : undefined;
-    if (!updated) return existing;
-    if (isSameUserData(existing, updated)) return existing;
-    changed = true;
-    return updated;
-  });
-
-  // Sirf naye records ko + add karo, purane rewrite mat karo
-  for (const incoming of incomingUsers) {
-    const key = getUserKey(incoming);
-    if (key && !seenKeys.has(key)) {
-      seenKeys.add(key);
-      nextList.push(incoming);
-      changed = true;
-    }
-  }
-
-  return changed ? nextList : prevUsers;
 };
 
 const readStoredUsers = (): any[] => {
@@ -273,7 +274,7 @@ function ManageUsers({
     return ownerUserImageUrlRef.current(value);
   }, []);
 
-  const stableUsers = cachedUsers.length > 0 ? cachedUsers : users;
+  const stableUsers = React.useMemo(() => mergeUsersIncremental([], cachedUsers.length > 0 ? cachedUsers : users), [cachedUsers, users]);
 
   const stableUserMap = React.useMemo(() => {
     const map = new Map<string, any>();
@@ -287,7 +288,7 @@ function ManageUsers({
   // Agar refresh/tab switch ke time parent users [] bhej de, toh cachedUsers par hi filter/pagination chala do
   const effectiveFilteredUsers = React.useMemo(() => {
     if (users.length > 0) {
-      return filteredUsers.map((u) => {
+      return mergeUsersIncremental([], filteredUsers).map((u) => {
         const key = getUserKey(u);
         return (key && stableUserMap.get(key)) || u;
       });
@@ -342,7 +343,7 @@ function ManageUsers({
 
   const effectivePaginatedUsers = React.useMemo(() => {
     if (users.length > 0) {
-      return paginatedUsers.map((u) => {
+      return mergeUsersIncremental([], paginatedUsers).map((u) => {
         const key = getUserKey(u);
         return (key && stableUserMap.get(key)) || u;
       });
