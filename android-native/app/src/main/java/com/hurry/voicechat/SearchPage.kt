@@ -90,8 +90,8 @@ fun SearchPage(onBack:()->Unit={},onOpenProfile:(RoomProfileUser)->Unit={},onOpe
     val results = if (tab == "Room") roomResults else userResults
     val searching = if (tab == "Room") roomSearching else userSearching
     val hasSearched = if (tab == "Room") roomHasSearched else userHasSearched
-    // Search results are deliberately short-lived: profile edits must become visible
-    // on the next lookup, and an empty/failed response must never hide a user forever.
+    // Keep successful User ID lookups for the lifetime of this screen.
+    // Room discovery keeps its short cache; empty/failed results are never cached.
     val searchResultCache = remember { mutableMapOf<String, Pair<List<SearchUserNative>, Long>>() }
     val searchCacheTtlMs = 1_500L
 
@@ -115,7 +115,7 @@ fun SearchPage(onBack:()->Unit={},onOpenProfile:(RoomProfileUser)->Unit={},onOpe
 
         val cacheKey = "$targetTab:$q"
         val cachedEntry = searchResultCache[cacheKey]
-        val cached = cachedEntry?.takeIf { it.second > SystemClock.elapsedRealtime() }?.first
+        val cached = cachedEntry?.takeIf { targetTab == "User" || it.second > SystemClock.elapsedRealtime() }?.first
         if (cached != null) {
             if ((targetTab == "Room" && requestToken == roomRequestId) || (targetTab == "User" && requestToken == userRequestId)) {
                 if (targetTab == "Room") { roomResults=cached; roomSearching=false; roomHasSearched=true }
@@ -226,7 +226,7 @@ fun SearchPage(onBack:()->Unit={},onOpenProfile:(RoomProfileUser)->Unit={},onOpe
             if (fetched != null) {
                 if (targetTab == "Room") roomResults = fetched else userResults = fetched
                 if (fetched.isNotEmpty()) {
-                    searchResultCache[cacheKey] = fetched to (SystemClock.elapsedRealtime() + searchCacheTtlMs)
+                    searchResultCache[cacheKey] = fetched to if (targetTab == "User") Long.MAX_VALUE else (SystemClock.elapsedRealtime() + searchCacheTtlMs)
                     if (searchResultCache.size > 40) searchResultCache.remove(searchResultCache.keys.first())
                 } else {
                     searchResultCache.remove(cacheKey)
@@ -248,7 +248,7 @@ fun SearchPage(onBack:()->Unit={},onOpenProfile:(RoomProfileUser)->Unit={},onOpe
         // Reuse cached results immediately, including a confirmed empty result.
         val key = "$targetTab:$q"
         val cachedEntry = searchResultCache[key]
-        val cached = cachedEntry?.takeIf { it.second > SystemClock.elapsedRealtime() }?.first
+        val cached = cachedEntry?.takeIf { targetTab == "User" || it.second > SystemClock.elapsedRealtime() }?.first
         if (cached != null) {
             if (targetTab == "Room") { roomResults=cached; roomHasSearched=true; roomSearching=false }
             else { userResults=cached; userHasSearched=true; userSearching=false }
