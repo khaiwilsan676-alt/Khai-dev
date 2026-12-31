@@ -2414,8 +2414,6 @@ fun RoomPage(
             roomSocket.off("room_follow_updated", roomFollowListener)
             roomSocket.off("lucky_bag_banner",luckyBagBannerListener)
             roomSocket.off("lucky_bag_snapshot", luckyBagSnapshotListener)
-            roomSocket.off("lucky_bag_transaction",luckyBagTransactionListener)
-            roomSocket.off("lucky_bag_claim_reserved", luckyBagClaimReservedListener)
             roomSocket.off(Socket.EVENT_CONNECT,connectListener)
             // Keep the app-wide transport alive for Home and other realtime features.
             roomSocketRef.value=null
