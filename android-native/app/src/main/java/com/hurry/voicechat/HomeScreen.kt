@@ -249,6 +249,8 @@ internal fun requestHomeRoomRefresh() {
                         item.optBoolean("isLocked", false), item.optString("accountId", id).ifBlank { id }))
                 }
             }.distinctBy { it.id }
+            val warmContext = runCatching { ZyoraApplication.appContext }.getOrNull()
+            if (warmContext != null) ZyoraStartupWarm.prefetchRoomImages(warmContext, parsed.map { it.image }, limit = 24)
             Handler(Looper.getMainLooper()).post {
                 if (NativeRoomCatalogueSocket.mutationRevision == requestedAtRevision) {
                     val previousById = NativeRoomMemoryCache.rooms.orEmpty().associateBy { it.id }
@@ -735,6 +737,7 @@ fun HomeScreen(
                             incoming.copy(image = old!!.image)
                         } else incoming
                     }
+                    ZyoraStartupWarm.prefetchRoomImages(appContext, stableParsed.map { it.image }, limit = 24)
                     val changed = cachedRooms == null || stableParsed != previous
                     // A successful refresh is reconciliation, not a reason to rebuild
                     // an unchanged catalogue or flash/rebind every visible room card.
@@ -1209,7 +1212,7 @@ fun HomeScreen(
         if (NativeRoomMemoryCache.rooms != null || dao == null) return@LaunchedEffect
         val cached = runCatching { withContext(Dispatchers.IO) { dao.getAll() } }.getOrDefault(emptyList())
         if (NativeRoomMemoryCache.rooms == null && cached.isNotEmpty()) {
-            NativeRoomMemoryCache.rooms = cached.map { entity ->
+            val cachedRoomModels = cached.map { entity ->
                 HurryRoom(
                     id = entity.id,
                     name = entity.name,
@@ -1219,6 +1222,8 @@ fun HomeScreen(
                     accountId = entity.accountId
                 )
             }
+            NativeRoomMemoryCache.rooms = cachedRoomModels
+            ZyoraStartupWarm.prefetchRoomImages(appContext, cachedRoomModels.map { it.image }, limit = 24)
         }
     }
 
