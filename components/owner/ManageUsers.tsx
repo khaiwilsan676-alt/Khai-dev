@@ -60,9 +60,9 @@ const mergeUsersIncremental = (prevUsers: any[], incomingUsers: any[]): any[] =>
       for (const key of keys) identityToIndex.set(key, index);
       continue;
     }
-    const targetIndex = matchedIndexes[0];
+    const targetIndex = Math.min(...matchedIndexes);
     result[targetIndex] = { ...result[targetIndex], ...user };
-    for (const duplicateIndex of matchedIndexes.slice(1).sort((a, b) => b - a)) {
+    for (const duplicateIndex of matchedIndexes.filter((index) => index !== targetIndex).sort((a, b) => b - a)) {
       result[targetIndex] = { ...result[duplicateIndex], ...result[targetIndex] };
       result.splice(duplicateIndex, 1);
       for (const [key, index] of identityToIndex) {
