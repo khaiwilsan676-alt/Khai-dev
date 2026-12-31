@@ -1368,7 +1368,7 @@ fun NativeAvatarFrameOverlay(
         mutableStateOf(lookupIds.firstNotNullOfOrNull { id ->
             readNativeStoreInventoryCache(appContext, id).let { cached ->
                 (0 until cached.length()).mapNotNull { cached.optJSONObject(it) }
-                    .firstOrNull { it.optString("tab") == "Avatar Frame" && it.optBoolean("equipped") && it.optLong("expiresAt") > System.currentTimeMillis() }
+                    .firstOrNull { it.optString("tab") == "Avatar Frame" && it.optBoolean("equipped") && (it.optLong("expiresAt") <= 0L || it.optLong("expiresAt") > System.currentTimeMillis()) }
             }
         })
     }
@@ -1381,7 +1381,7 @@ fun NativeAvatarFrameOverlay(
         val cachedFrame = lookupIds.firstNotNullOfOrNull { lookupId ->
             val cached = readNativeStoreInventoryCache(appContext, lookupId)
             (0 until cached.length()).mapNotNull { cached.optJSONObject(it) }
-                .firstOrNull { it.optString("tab") == "Avatar Frame" && it.optBoolean("equipped") && it.optLong("expiresAt") > System.currentTimeMillis() }
+                .firstOrNull { it.optString("tab") == "Avatar Frame" && it.optBoolean("equipped") && (it.optLong("expiresAt") <= 0L || it.optLong("expiresAt") > System.currentTimeMillis()) }
         }
         // Treat every socket-confirmed inventory snapshot as authoritative.
         // A missing equipped frame means it was unequipped or expired; retaining
@@ -1390,6 +1390,7 @@ fun NativeAvatarFrameOverlay(
     }
     LaunchedEffect(frame) {
         val expiresAt = frame?.optLong("expiresAt") ?: return@LaunchedEffect
+        if (expiresAt <= 0L) return@LaunchedEffect
         val remaining = (expiresAt - System.currentTimeMillis()).coerceAtLeast(0L)
         if (remaining > 0L) delay(remaining)
         frame = null
