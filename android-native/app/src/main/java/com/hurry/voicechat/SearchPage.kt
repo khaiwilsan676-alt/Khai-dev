@@ -90,7 +90,10 @@ fun SearchPage(onBack:()->Unit={},onOpenProfile:(RoomProfileUser)->Unit={},onOpe
     val results = if (tab == "Room") roomResults else userResults
     val searching = if (tab == "Room") roomSearching else userSearching
     val hasSearched = if (tab == "Room") roomHasSearched else userHasSearched
-    val searchResultCache = remember { mutableMapOf<String, List<SearchUserNative>>() }
+    // Search results are deliberately short-lived: profile edits must become visible
+    // on the next lookup, and an empty/failed response must never hide a user forever.
+    val searchResultCache = remember { mutableMapOf<String, Pair<List<SearchUserNative>, Long>>() }
+    val searchCacheTtlMs = 1_500L
 
     // History state - Dummy IDs hata diye, ab ye list khali se start hogi
     val searchHistory = remember { mutableStateListOf<String>() }
@@ -111,13 +114,16 @@ fun SearchPage(onBack:()->Unit={},onOpenProfile:(RoomProfileUser)->Unit={},onOpe
         }
 
         val cacheKey = "$targetTab:$q"
-        val cached = searchResultCache[cacheKey]
+        val cachedEntry = searchResultCache[cacheKey]
+        val cached = cachedEntry?.takeIf { it.second > SystemClock.elapsedRealtime() }?.first
         if (cached != null) {
             if ((targetTab == "Room" && requestToken == roomRequestId) || (targetTab == "User" && requestToken == userRequestId)) {
                 if (targetTab == "Room") { roomResults=cached; roomSearching=false; roomHasSearched=true }
                 else { userResults=cached; userSearching=false; userHasSearched=true }
             }
             return
+        } else if (cachedEntry != null) {
+            searchResultCache.remove(cacheKey)
         }
         if (targetTab == "Room") { if (requestToken == roomRequestId) { roomSearching=true; roomHasSearched=true } }
         else { if (requestToken == userRequestId) { userSearching=true; userHasSearched=true } }
@@ -215,11 +221,16 @@ fun SearchPage(onBack:()->Unit={},onOpenProfile:(RoomProfileUser)->Unit={},onOpe
         }
         Log.d("ZyoraSearchTiming", "tab=" + targetTab + " queryLength=" + q.length + " elapsedMs=" + (SystemClock.elapsedRealtime() - searchStartedAt) + " resultCount=" + (fetched?.size ?: -1))
         if ((targetTab == "Room" && requestToken == roomRequestId) || (targetTab == "User" && requestToken == userRequestId)) {
-            // Cache successful empty results too, preventing redundant searches after tab switches.
+            // Cache only positive results briefly. Empty responses can be transient
+            // (new profile just saved / server index catching up), so never cache a miss.
             if (fetched != null) {
                 if (targetTab == "Room") roomResults = fetched else userResults = fetched
-                searchResultCache[cacheKey] = fetched
-                if (searchResultCache.size > 40) searchResultCache.remove(searchResultCache.keys.first())
+                if (fetched.isNotEmpty()) {
+                    searchResultCache[cacheKey] = fetched to (SystemClock.elapsedRealtime() + searchCacheTtlMs)
+                    if (searchResultCache.size > 40) searchResultCache.remove(searchResultCache.keys.first())
+                } else {
+                    searchResultCache.remove(cacheKey)
+                }
             }
             if (targetTab == "Room") roomSearching = false else userSearching = false
         }
@@ -236,11 +247,14 @@ fun SearchPage(onBack:()->Unit={},onOpenProfile:(RoomProfileUser)->Unit={},onOpe
         }
         // Reuse cached results immediately, including a confirmed empty result.
         val key = "$targetTab:$q"
-        val cached = searchResultCache[key]
+        val cachedEntry = searchResultCache[key]
+        val cached = cachedEntry?.takeIf { it.second > SystemClock.elapsedRealtime() }?.first
         if (cached != null) {
             if (targetTab == "Room") { roomResults=cached; roomHasSearched=true; roomSearching=false }
             else { userResults=cached; userHasSearched=true; userSearching=false }
             return@LaunchedEffect
+        } else if (cachedEntry != null) {
+            searchResultCache.remove(key)
         }
         delay(20L)
         if ((targetTab == "Room" && token != roomRequestId) || (targetTab == "User" && token != userRequestId)) return@LaunchedEffect
