@@ -690,7 +690,7 @@ fun NativeLoginScreen(onLoginSuccess: () -> Unit) {
                     .background(Color.White)
                     .statusBarsPadding()
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 22.dp),
+                    .padding(horizontal = 12.dp),
                 horizontalAlignment = Alignment.Start
             ) {
                 Row(
@@ -701,23 +701,17 @@ fun NativeLoginScreen(onLoginSuccess: () -> Unit) {
                         imageVector = Icons.Filled.ArrowBack,
                         contentDescription = "Back",
                         tint = Color(0xFF374151),
-                        modifier = Modifier
-                            .size(28.dp)
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null
-                            ) { showPrivacyPolicy = false }
+                        modifier = Modifier.size(28.dp).clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) { showPrivacyPolicy = false }
                     )
-                    Text(
-                        "Privacy Policy",
-                        color = Color(0xFF111827),
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(start = 12.dp)
-                    )
+                    Text("Privacy Policy", color = Color.Black, fontSize = 18.sp,
+                        fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f),
+                        textAlign = TextAlign.Center)
+                    Spacer(Modifier.width(28.dp))
                 }
-                Text("Privacy Policy – Zyora Group Voice Chat", color = Color(0xFF111827), fontSize = 25.sp, fontWeight = FontWeight.Bold)
-                Text("Effective Date: December 17, 2026 · Last Updated: December 17, 2026", color = Color(0xFF6B7280), fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp, bottom = 22.dp))
+                Text("Last Updated: 17 December 2026", color = Color.Black, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 18.dp))
                 PrivacySection("1. Introduction", "Welcome to Zyora Group Voice Chat (\"Zyora\", \"we\", \"our\", or \"us\"). Zyora is a social party and group voice-chat application for adults to create profiles, join voice rooms, meet people, chat, and enjoy social entertainment features. This Privacy Policy explains how information is collected, used, stored, protected, and shared when you use Zyora. By accessing or using Zyora, you acknowledge that you have read this Privacy Policy.")
                 PrivacySection("2. Age Requirement – 18+", "Zyora is intended exclusively for individuals who are at least 18 years old. People under 18 are not permitted to register for or use the service. By creating an account, you confirm that you are 18 or older. We may restrict or terminate accounts if we reasonably believe this requirement has been violated. If we become aware that an underage person has provided personal information, we will take appropriate steps to restrict the account and address the information in accordance with applicable law.")
                 PrivacySection("3. Information We Collect", "Depending on the features you use, Zyora may collect or process: account information such as email address, username, account ID, registration and authentication details; profile information such as profile picture, nickname, gender or country if provided, and profile description; communication information such as chat messages, voice-room participation, interactions, and reports; virtual currency and transaction information such as coins, diamonds, gifts sent or received, recharge and purchase records, transaction references, and payment status; device and technical information such as device type, operating system, app version, technical identifiers, network information, diagnostics, and crash reports; and usage information such as features accessed, room participation, app activity, preferences, and interactions.")
@@ -2026,10 +2020,10 @@ private fun authErrorText(raw: String): String = when {
 
 @Composable
 private fun PrivacySection(title: String, body: String) {
-    Column(Modifier.fillMaxWidth().padding(bottom = 22.dp)) {
-        Text(title, color = Color(0xFF111827), fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.height(8.dp))
-        Text(body, color = Color(0xFF374151), fontSize = 14.sp, lineHeight = 21.sp)
+    Column(Modifier.fillMaxWidth().padding(bottom = 18.dp)) {
+        Text(title, color = Color.Black, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(6.dp))
+        Text(body, color = Color.Black, fontSize = 14.sp, lineHeight = 22.sp)
     }
 }
 
