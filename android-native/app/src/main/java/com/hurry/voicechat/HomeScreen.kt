@@ -737,7 +737,7 @@ fun HomeScreen(
                             incoming.copy(image = old!!.image)
                         } else incoming
                     }
-                    ZyoraStartupWarm.prefetchRoomImages(appContext, stableParsed.map { it.image }, limit = 24)
+                    ZyoraStartupWarm.prefetchRoomImages(context, stableParsed.map { it.image }, limit = 24)
                     val changed = cachedRooms == null || stableParsed != previous
                     // A successful refresh is reconciliation, not a reason to rebuild
                     // an unchanged catalogue or flash/rebind every visible room card.
@@ -1223,7 +1223,7 @@ fun HomeScreen(
                 )
             }
             NativeRoomMemoryCache.rooms = cachedRoomModels
-            ZyoraStartupWarm.prefetchRoomImages(appContext, cachedRoomModels.map { it.image }, limit = 24)
+            ZyoraStartupWarm.prefetchRoomImages(context, cachedRoomModels.map { it.image }, limit = 24)
         }
     }
 
