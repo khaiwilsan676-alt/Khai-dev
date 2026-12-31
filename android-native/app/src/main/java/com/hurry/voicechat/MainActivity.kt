@@ -247,6 +247,12 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
     val userId = remember { authPrefs.getString("uid", "").orEmpty() }
     LaunchedEffect(userId) {
         val accountId = authPrefs.getString("accountId", "").orEmpty().ifBlank { userId }
+        // Start first-screen data reads independently of Socket.IO. A sleeping or
+        // disconnected live socket must not prevent a fresh install/new account
+        // from receiving the initial Home room catalogue and leaderboard snapshots.
+        if (accountId.isNotBlank()) {
+            ZyoraStartupWarm.warmAfterLogin(context.applicationContext)
+        }
         val pendingInviteRef = authPrefs.getString("pendingInviteRef", "").orEmpty()
         val pendingInviteSource = authPrefs.getString("pendingInviteSource", "link").orEmpty()
         val inviteToken = authPrefs.getString("idToken", "").orEmpty()
