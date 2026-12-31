@@ -30,9 +30,13 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -187,6 +191,180 @@ private fun OfficialBorderWithGlassShine(
                     }
                 }
         )
+    }
+}
+
+private fun DrawScope.drawOfficialBrushWordmark(
+    left: Float,
+    top: Float,
+    targetWidth: Float
+) {
+    // Normalized design box: 328 x 106 (matches dry-brush OFFICIAL artwork)
+    val baseW = 328f
+    val scale = targetWidth / baseW
+
+    val mainPath = Path().apply {
+        // Large slanted dry-brush 'O' (thick bottom-left arc, sweeping upper-right)
+        moveTo(49f, 11f)
+        cubicTo(65f, 12f, 66f, 44f, 49f, 72f)
+        cubicTo(35f, 95f, 14f, 102f, 8f, 83f)
+        cubicTo(2f, 63f, 19f, 21f, 45f, 12f)
+
+        // First 'F'
+        moveTo(87f, 34f)
+        lineTo(66f, 93f)
+        moveTo(79f, 35f)
+        cubicTo(95f, 30f, 109f, 26f, 125f, 22f)
+        moveTo(75f, 60f)
+        lineTo(106f, 50f)
+
+        // Second 'F'
+        moveTo(126f, 26f)
+        lineTo(106f, 86f)
+        moveTo(118f, 26f)
+        cubicTo(134f, 21f, 148f, 18f, 163f, 15f)
+        moveTo(116f, 54f)
+        lineTo(146f, 45f)
+
+        // 'I'
+        moveTo(174f, 20f)
+        lineTo(154f, 80f)
+
+        // 'C'
+        moveTo(222f, 22f)
+        cubicTo(204f, 16f, 186f, 34f, 182f, 58f)
+        cubicTo(180f, 78f, 198f, 82f, 218f, 68f)
+
+        // 'I'
+        moveTo(244f, 16f)
+        lineTo(224f, 76f)
+
+        // 'A'
+        moveTo(274f, 14f)
+        lineTo(244f, 78f)
+        moveTo(276f, 15f)
+        lineTo(272f, 78f)
+
+        // 'L'
+        moveTo(306f, 11f)
+        lineTo(282f, 73f)
+        lineTo(324f, 57f)
+
+        // Signature dry-brush crossbar slashing across A and right through L
+        moveTo(256f, 49f)
+        lineTo(324f, 26f)
+    }
+
+    // Secondary bristle pass for dry-brush feathered texture
+    val bristlePath = Path().apply {
+        // Outer O bristle loop & inner split
+        moveTo(52f, 15f)
+        cubicTo(68f, 20f, 66f, 52f, 48f, 76f)
+        cubicTo(34f, 96f, 12f, 100f, 11f, 78f)
+        moveTo(16f, 42f)
+        cubicTo(12f, 58f, 16f, 72f, 24f, 78f)
+
+        // F1 & F2 feathered tips
+        moveTo(82f, 32f)
+        lineTo(128f, 20f)
+        moveTo(77f, 63f)
+        lineTo(112f, 52f)
+        moveTo(122f, 24f)
+        lineTo(166f, 14f)
+        moveTo(118f, 57f)
+        lineTo(151f, 46f)
+
+        // Vertical bristle streaks
+        moveTo(89f, 38f)
+        lineTo(69f, 95f)
+        moveTo(129f, 30f)
+        lineTo(109f, 89f)
+        moveTo(177f, 24f)
+        lineTo(157f, 83f)
+        moveTo(247f, 20f)
+        lineTo(227f, 79f)
+
+        // A-L slash & L foot bristle trails
+        moveTo(252f, 53f)
+        lineTo(328f, 29f)
+        moveTo(286f, 76f)
+        lineTo(328f, 60f)
+    }
+
+    val brushGradient = Brush.linearGradient(
+        colorStops = arrayOf(
+            0.00f to Color(0xFFFF5933),
+            0.28f to Color(0xFFF22814),
+            0.58f to Color(0xFFD6190E),
+            0.84f to Color(0xFF9E0F0A),
+            1.00f to Color(0xFF700807)
+        ),
+        start = Offset(0f, 20f),
+        end = Offset(baseW, 75f)
+    )
+
+    val bristleGradient = Brush.linearGradient(
+        colorStops = arrayOf(
+            0.00f to Color(0xCCFF7A4D),
+            0.40f to Color(0xB8F02B16),
+            0.80f to Color(0xA6960D09),
+            1.00f to Color(0x80630606)
+        ),
+        start = Offset(0f, 15f),
+        end = Offset(baseW, 80f)
+    )
+
+    withTransform({
+        translate(left = left, top = top)
+        scale(scaleX = scale, scaleY = scale, pivot = Offset.Zero)
+        rotate(degrees = -5f, pivot = Offset(baseW * 0.5f, 53f))
+    }) {
+        // Subtle dark crimson depth shadow underneath so brush strokes stand out on glossy red
+        withTransform({ translate(left = 2.6f, top = 3.4f) }) {
+            drawPath(
+                path = mainPath,
+                color = Color(0x523B0202),
+                style = Stroke(width = 11.2f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            )
+        }
+
+        // Soft warm fiery halo behind brush strokes
+        drawPath(
+            path = mainPath,
+            color = Color(0x38FF7340),
+            style = Stroke(width = 13.5f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        )
+
+        // Core bold calligraphic strokes
+        drawPath(
+            path = mainPath,
+            brush = brushGradient,
+            style = Stroke(width = 8.4f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        )
+
+        // Dry-brush bristle texture streaks
+        drawPath(
+            path = bristlePath,
+            brush = bristleGradient,
+            style = Stroke(width = 3.2f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        )
+
+        // Crisp highlight sheen along the left/upper fiery strokes
+        withTransform({ translate(left = -1.1f, top = -1.1f) }) {
+            drawPath(
+                path = mainPath,
+                brush = Brush.linearGradient(
+                    colorStops = arrayOf(
+                        0.00f to Color(0x66FFA67A),
+                        0.45f to Color(0x2EFF5E3A),
+                        1.00f to Color.Transparent
+                    ),
+                    start = Offset(0f, 0f),
+                    end = Offset(baseW * 0.72f, 90f)
+                ),
+                style = Stroke(width = 2.4f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            )
+        }
     }
 }
 
@@ -508,126 +686,113 @@ fun RoomProfile(
                                 val w = size.width
                                 val h = size.height
                                 if (w > 0f && h > 0f) {
-                                    val redEndY = minOf(h, 175.dp.toPx()).coerceAtLeast(1f)
-                                    // Top par thora sa glossy red jo niche smoothly white me mix ho jata hai
+                                    val redEndY = minOf(h, 178.dp.toPx()).coerceAtLeast(1f)
+
+                                    // 1) Deep luxury glossy ruby-red base melting smoothly into pure white below
                                     drawRect(
                                         brush = Brush.verticalGradient(
                                             colorStops = arrayOf(
-                                                0.00f to Color(0xFFC81E12),
-                                                0.18f to Color(0xFFDF3B22),
-                                                0.42f to Color(0xFFF28E7D),
-                                                0.72f to Color(0xFFFCE3DF),
+                                                0.00f to Color(0xFF6E0808),
+                                                0.14f to Color(0xFFB5140E),
+                                                0.30f to Color(0xFFD62618),
+                                                0.50f to Color(0xFFE76C5A),
+                                                0.74f to Color(0xFFFADBD6),
                                                 1.00f to Color.White
                                             ),
                                             startY = 0f,
                                             endY = redEndY
                                         )
                                     )
-                                    // Shining glossy red center glow
+
+                                    // 2) Diagonal glossy glass sheen layer across upper surface
+                                    val glassSheen = Path().apply {
+                                        moveTo(0f, 0f)
+                                        lineTo(w, 0f)
+                                        lineTo(w, redEndY * 0.26f)
+                                        cubicTo(
+                                            w * 0.68f, redEndY * 0.44f,
+                                            w * 0.32f, redEndY * 0.14f,
+                                            0f, redEndY * 0.36f
+                                        )
+                                        close()
+                                    }
+                                    drawPath(
+                                        path = glassSheen,
+                                        brush = Brush.verticalGradient(
+                                            colorStops = arrayOf(
+                                                0.00f to Color.White.copy(alpha = 0.36f),
+                                                0.42f to Color(0x2EFFC8A8),
+                                                1.00f to Color.Transparent
+                                            ),
+                                            startY = 0f,
+                                            endY = redEndY * 0.44f
+                                        )
+                                    )
+
+                                    // 3) Warm golden-fiery glass specular hotspot glow near top-center & top-right
                                     drawRect(
                                         brush = Brush.radialGradient(
                                             colorStops = arrayOf(
-                                                0.00f to Color(0x70FF9D73),
-                                                0.45f to Color(0x30FF5E3A),
+                                                0.00f to Color(0x78FFE2B0),
+                                                0.30f to Color(0x48FF6E3D),
+                                                0.70f to Color(0x1AC8190E),
                                                 1.00f to Color.Transparent
                                             ),
-                                            center = Offset(w * 0.5f, redEndY * 0.10f),
-                                            radius = (w * 0.72f).coerceAtLeast(1f)
+                                            center = Offset(w * 0.68f, redEndY * 0.04f),
+                                            radius = (w * 0.52f).coerceAtLeast(1f)
                                         )
                                     )
-                                    // Upper glass specular shine
-                                    drawRect(
-                                        brush = Brush.verticalGradient(
+
+                                    // 4) Crisp glossy glass highlight rim right along the top edge
+                                    drawLine(
+                                        brush = Brush.horizontalGradient(
                                             colorStops = arrayOf(
-                                                0.00f to Color.White.copy(alpha = 0.32f),
-                                                0.16f to Color.White.copy(alpha = 0.10f),
-                                                0.38f to Color.Transparent
-                                            ),
-                                            startY = 0f,
-                                            endY = redEndY
-                                        )
+                                                0.00f to Color.Transparent,
+                                                0.22f to Color(0x66FFE2BA),
+                                                0.50f to Color(0xB8FFFFFF),
+                                                0.78f to Color(0x88FFE0B2),
+                                                1.00f to Color.Transparent
+                                            )
+                                        ),
+                                        start = Offset(0f, 1.dp.toPx()),
+                                        end = Offset(w, 1.dp.toPx()),
+                                        strokeWidth = 2.dp.toPx()
                                     )
 
-                                    // SAMA-style slanted fiery brushed "OFFICIAL" watermark on upper-right red zone
-                                    val officialText = "OFFICIAL"
-                                    val textPx = (w * 0.086f).coerceIn(24.dp.toPx(), 36.dp.toPx())
-                                    val anchorX = w * 0.72f
-                                    val anchorY = 62.dp.toPx()
-
-                                    val nativeCanvas = drawContext.canvas.nativeCanvas
-                                    nativeCanvas.save()
-                                    nativeCanvas.translate(anchorX, anchorY)
-                                    nativeCanvas.rotate(-11f)
-
-                                    val shadowPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-                                        style = android.graphics.Paint.Style.FILL
-                                        textAlign = android.graphics.Paint.Align.CENTER
-                                        textSize = textPx
-                                        typeface = android.graphics.Typeface.create(
-                                            android.graphics.Typeface.SERIF,
-                                            android.graphics.Typeface.BOLD_ITALIC
-                                        )
-                                        textSkewX = -0.34f
-                                        textScaleX = 0.98f
-                                        letterSpacing = 0.03f
-                                        color = Color(0x664A0404).toArgb()
-                                    }
-                                    nativeCanvas.drawText(officialText, 2.dp.toPx(), 3.dp.toPx(), shadowPaint)
-
-                                    val halfTextW = (shadowPaint.measureText(officialText) * 0.5f).coerceAtLeast(1f)
-
-                                    val glowStrokePaint = android.graphics.Paint(shadowPaint).apply {
-                                        style = android.graphics.Paint.Style.STROKE
-                                        strokeWidth = 2.2.dp.toPx()
-                                        strokeJoin = android.graphics.Paint.Join.ROUND
-                                        color = Color(0x45FF7A45).toArgb()
-                                    }
-                                    nativeCanvas.drawText(officialText, 0f, 0f, glowStrokePaint)
-
-                                    val fillPaint = android.graphics.Paint(shadowPaint).apply {
-                                        style = android.graphics.Paint.Style.FILL
-                                        shader = android.graphics.LinearGradient(
-                                            -halfTextW, -textPx * 0.75f,
-                                            halfTextW, textPx * 0.35f,
-                                            intArrayOf(
-                                                Color(0xE8FF6E40).toArgb(),
-                                                Color(0xEBEC2818).toArgb(),
-                                                Color(0xD6B8130C).toArgb(),
-                                                Color(0x887A0909).toArgb()
-                                            ),
-                                            floatArrayOf(0f, 0.38f, 0.76f, 1f),
-                                            android.graphics.Shader.TileMode.CLAMP
-                                        )
-                                    }
-                                    nativeCanvas.drawText(officialText, 0f, 0f, fillPaint)
-
-                                    val strokeY = 7.dp.toPx()
-                                    val brushLinePaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-                                        style = android.graphics.Paint.Style.STROKE
-                                        strokeCap = android.graphics.Paint.Cap.ROUND
-                                        strokeWidth = 2.4.dp.toPx()
-                                        shader = android.graphics.LinearGradient(
-                                            -halfTextW * 0.85f, strokeY,
-                                            halfTextW * 0.9f, strokeY,
-                                            intArrayOf(
-                                                Color.Transparent.toArgb(),
-                                                Color(0xC8FF5330).toArgb(),
-                                                Color(0x90C9160E).toArgb(),
-                                                Color.Transparent.toArgb()
-                                            ),
-                                            floatArrayOf(0f, 0.28f, 0.72f, 1f),
-                                            android.graphics.Shader.TileMode.CLAMP
-                                        )
-                                    }
-                                    nativeCanvas.drawLine(
-                                        -halfTextW * 0.85f,
-                                        strokeY,
-                                        halfTextW * 0.9f,
-                                        strokeY - 3.dp.toPx(),
-                                        brushLinePaint
+                                    // 5) Subtle warm bokeh sparkles inside the glossy red zone
+                                    val sparkles = listOf(
+                                        Triple(0.16f, 0.24f, 1.6f),
+                                        Triple(0.28f, 0.38f, 2.1f),
+                                        Triple(0.36f, 0.18f, 1.3f),
+                                        Triple(0.64f, 0.40f, 1.5f),
+                                        Triple(0.84f, 0.34f, 1.9f),
+                                        Triple(0.76f, 0.48f, 1.2f)
                                     )
+                                    sparkles.forEach { (rx, ry, rDp) ->
+                                        val cx = w * rx
+                                        val cy = redEndY * ry
+                                        val rPx = rDp.dp.toPx()
+                                        drawCircle(
+                                            color = Color(0x45FFD9A0),
+                                            radius = rPx * 2.2f,
+                                            center = Offset(cx, cy)
+                                        )
+                                        drawCircle(
+                                            color = Color(0xCCFFF6E0),
+                                            radius = rPx,
+                                            center = Offset(cx, cy)
+                                        )
+                                    }
 
-                                    nativeCanvas.restore()
+                                    // 6) Exact dry-brush "OFFICIAL" wordmark — narrow width, slightly higher & right-aligned
+                                    val wordmarkWidth = (w * 0.33f).coerceIn(106.dp.toPx(), 138.dp.toPx())
+                                    val wordmarkLeft = w - wordmarkWidth - 10.dp.toPx()
+                                    val wordmarkTop = 10.dp.toPx()
+                                    drawOfficialBrushWordmark(
+                                        left = wordmarkLeft,
+                                        top = wordmarkTop,
+                                        targetWidth = wordmarkWidth
+                                    )
                                 }
                             }
                     } else {
