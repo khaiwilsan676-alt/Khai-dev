@@ -4543,42 +4543,87 @@ private fun RoomChatMessages(
                             contentPadding = PaddingValues(top = 8.dp, bottom = 8.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            if (showOfficialAnnouncement) {
-                                item {
-                                    Column(Modifier.fillMaxWidth().padding(start=4.dp, top=8.dp, end=82.dp, bottom=2.dp)) {
-                                        Column(Modifier.wrapContentWidth().clip(RoundedCornerShape(8.dp)).background(Color.Black.copy(alpha=.30f)).padding(horizontal=14.dp,vertical=12.dp)) {
-                                            Text("Welcome to Zyora. Any content related to porn, fraud, or fake official accounts will result in a ban!",color=Color(0xFFE2C67D),fontSize=13.sp,lineHeight=16.sp,fontWeight=androidx.compose.ui.text.font.FontWeight.Medium)
-                                        }
-                                    }
+                          if (showOfficialAnnouncement) {
+    item {
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        val tightWidth = remember { mutableStateOf<androidx.compose.ui.unit.Dp?>(null) }
+
+        Column(Modifier.fillMaxWidth().padding(start = 4.dp, top = 8.dp, end = 82.dp, bottom = 2.dp)) {
+            Box(Modifier.fillMaxWidth(0.94f)) {
+                Column(Modifier.wrapContentWidth().clip(RoundedCornerShape(8.dp)).background(Color.Black.copy(alpha = .30f)).padding(horizontal = 14.dp, vertical = 12.dp)) {
+                    Text(
+                        text = "Welcome to Zyora. Any content related to porn, fraud, or fake official accounts will result in a ban!",
+                        color = Color(0xFFE2C67D),
+                        fontSize = 13.sp,
+                        lineHeight = 16.sp,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
+                        modifier = tightWidth.value?.let { Modifier.width(it) } ?: Modifier,
+                        onTextLayout = { result ->
+                            if (result.lineCount > 1 && tightWidth.value == null) {
+                                val maxLinePx = (0 until result.lineCount).maxOf { i ->
+                                    result.getLineRight(i) - result.getLineLeft(i)
                                 }
-                            } else if (clearedBy.isNotBlank()) {
-                                // CLEARED CHAT MESSAGE UI WITH SMALLER FONT
-                                item {
-                                    Column(Modifier.fillMaxWidth().padding(start=4.dp, top=8.dp, end=82.dp, bottom=2.dp)) {
-                                        Column(Modifier.wrapContentWidth().clip(RoundedCornerShape(12.dp)).background(Color.Black.copy(alpha=.30f)).padding(horizontal=12.dp, vertical=8.dp), verticalArrangement=Arrangement.spacedBy(4.dp)) {
-                                            Row(verticalAlignment=Alignment.CenterVertically, horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                                                Box(Modifier.size(24.dp).clip(CircleShape).background(Color(0xFF00C853)), contentAlignment=Alignment.Center) {
-                                                    Icon(Icons.Default.Notifications, contentDescription="System", tint=Color.White, modifier=Modifier.size(16.dp))
-                                                }
-                                                Text("System", color=Color(0xFFD1D1D1), fontSize=15.sp, fontWeight=FontWeight.Medium)
-                                            }
-                                            Row(verticalAlignment=Alignment.CenterVertically, horizontalArrangement=Arrangement.spacedBy(4.dp)) {
-                                                Text(clearedBy, color=Color(0xFFE2C67D), fontSize=13.sp, fontWeight=FontWeight.Bold, maxLines=1, softWrap=false, overflow=TextOverflow.Ellipsis)
-                                                Text("cleared the chat message", color=Color.White, fontSize=13.sp, fontWeight=FontWeight.Normal, maxLines=1, softWrap=false)
-                                            }
-                                        }
-                                    }
-                                }
+                                tightWidth.value = with(density) {
+                                    kotlin.math.ceil(maxLinePx).toInt().toDp()
+                                } + 1.dp
                             }
-                            if(showRoomSettingsAnnouncementInChat && announcement.isNotBlank()) {
-                                item {
-                                    Column(Modifier.fillMaxWidth().padding(start=4.dp, end=82.dp, bottom=2.dp)) {
-                                        Column(Modifier.wrapContentWidth().clip(RoundedCornerShape(8.dp)).background(Color.Black.copy(alpha=.30f)).padding(horizontal=14.dp,vertical=12.dp)) {
-                                            Text("Announcement: $announcement",color=Color(0xFFE2C67D),fontSize=13.sp,lineHeight=16.sp,fontWeight=androidx.compose.ui.text.font.FontWeight.Medium)
-                                        }
-                                    }
+                        }
+                    )
+                }
+            }
+        }
+    }
+} else if (clearedBy.isNotBlank()) {
+    // CLEARED CHAT MESSAGE UI WITH SMALLER FONT
+    item {
+        Column(Modifier.fillMaxWidth().padding(start = 4.dp, top = 8.dp, end = 82.dp, bottom = 2.dp)) {
+            Column(Modifier.wrapContentWidth().clip(RoundedCornerShape(12.dp)).background(Color.Black.copy(alpha = .30f)).padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Box(Modifier.size(24.dp).clip(CircleShape).background(Color(0xFF00C853)), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Default.Notifications, contentDescription = "System", tint = Color.White, modifier = Modifier.size(16.dp))
+                    }
+                    Text("System", color = Color(0xFFD1D1D1), fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(clearedBy, color = Color(0xFFE2C67D), fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                    Text("cleared the chat message", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Normal, maxLines = 1, softWrap = false)
+                }
+            }
+        }
+    }
+}
+if (showRoomSettingsAnnouncementInChat && announcement.isNotBlank()) {
+    item {
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        val tightWidth = remember(announcement) { mutableStateOf<androidx.compose.ui.unit.Dp?>(null) }
+
+        Column(Modifier.fillMaxWidth().padding(start = 4.dp, end = 82.dp, bottom = 2.dp)) {
+            Box(Modifier.fillMaxWidth(0.94f)) {
+                Column(Modifier.wrapContentWidth().clip(RoundedCornerShape(8.dp)).background(Color.Black.copy(alpha = .30f)).padding(horizontal = 14.dp, vertical = 12.dp)) {
+                    Text(
+                        text = "Announcement: $announcement",
+                        color = Color(0xFFE2C67D),
+                        fontSize = 13.sp,
+                        lineHeight = 16.sp,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
+                        modifier = tightWidth.value?.let { Modifier.width(it) } ?: Modifier,
+                        onTextLayout = { result ->
+                            if (result.lineCount > 1 && tightWidth.value == null) {
+                                val maxLinePx = (0 until result.lineCount).maxOf { i ->
+                                    result.getLineRight(i) - result.getLineLeft(i)
                                 }
+                                tightWidth.value = with(density) {
+                                    kotlin.math.ceil(maxLinePx).toInt().toDp()
+                                } + 1.dp
                             }
+                        }
+                    )
+                }
+            }
+        }
+    }
+}
+
                             items(messages, key = { it.id }, contentType = { message -> if (message.type == "join") "room_join_message" else "room_chat_message" }) { message ->
                                 if(message.type=="join") {
                                     Column(Modifier.padding(vertical=2.dp).wrapContentWidth().clip(RoundedCornerShape(8.dp)).background(Color.Black.copy(alpha=.30f)).padding(horizontal=12.dp,vertical=4.dp),horizontalAlignment=Alignment.Start,verticalArrangement=Arrangement.spacedBy(2.dp)){
