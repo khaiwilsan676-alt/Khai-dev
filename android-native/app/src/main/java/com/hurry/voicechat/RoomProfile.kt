@@ -5,6 +5,12 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
 import androidx.compose.animation.*
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
@@ -17,7 +23,16 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -95,6 +110,84 @@ fun WhiteColorRemovalShader(imageSrc: String, modifier: Modifier = Modifier) {
         modifier = modifier,
         contentScale = ContentScale.Fit
     )
+}
+
+@Composable
+private fun OfficialBorderWithGlassShine(
+    imageUrl: String,
+    modifier: Modifier = Modifier
+) {
+    val infiniteTransition = rememberInfiniteTransition(label = "officialBorderGlassShine")
+    val shineProgress by infiniteTransition.animateFloat(
+        initialValue = -0.35f,
+        targetValue = 1.65f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 4200, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "officialBorderGlassShineProgress"
+    )
+
+    Box(
+        modifier = modifier,
+        contentAlignment = Alignment.Center
+    ) {
+        AsyncImage(
+            model = imageUrl,
+            contentDescription = "Official room profile border",
+            contentScale = ContentScale.FillWidth,
+            modifier = Modifier
+                .fillMaxWidth()
+                .wrapContentHeight(align = Alignment.CenterVertically, unbounded = true)
+                .graphicsLayer {
+                    compositingStrategy = CompositingStrategy.Offscreen
+                }
+                .drawWithContent {
+                    drawContent()
+                    val w = size.width
+                    val h = size.height
+                    if (w > 0f && h > 0f) {
+                        val sweepCenterX = w * shineProgress
+                        val bandHalfWidth = w * 0.12f
+                        val tiltOffset = h * 0.42f
+
+                        // Real glass glossy specular highlight clipped strictly to the border image pixels
+                        drawRect(
+                            brush = Brush.linearGradient(
+                                colorStops = arrayOf(
+                                    0.00f to Color.Transparent,
+                                    0.22f to Color(0x18FFFFFF),
+                                    0.42f to Color(0x58FFF8E7),
+                                    0.50f to Color(0xB8FFFFFF),
+                                    0.58f to Color(0x48FFF3D6),
+                                    0.78f to Color(0x14FFFFFF),
+                                    1.00f to Color.Transparent
+                                ),
+                                start = Offset(sweepCenterX - bandHalfWidth, 0f),
+                                end = Offset(sweepCenterX + bandHalfWidth + tiltOffset, h)
+                            ),
+                            blendMode = BlendMode.SrcAtop
+                        )
+
+                        // Thin secondary crystal glint trailing behind the main glass sweep
+                        val trailCenterX = sweepCenterX - (w * 0.085f)
+                        val trailHalfWidth = w * 0.03f
+                        drawRect(
+                            brush = Brush.linearGradient(
+                                colorStops = arrayOf(
+                                    0.00f to Color.Transparent,
+                                    0.50f to Color(0x50FFFFFF),
+                                    1.00f to Color.Transparent
+                                ),
+                                start = Offset(trailCenterX - trailHalfWidth, 0f),
+                                end = Offset(trailCenterX + trailHalfWidth + tiltOffset, h)
+                            ),
+                            blendMode = BlendMode.SrcAtop
+                        )
+                    }
+                }
+        )
+    }
 }
 
 
@@ -290,6 +383,7 @@ fun RoomProfile(
     }
 
     val hasAnyTag = officialHeadTag || officialTag || adminTag || serviceTag || hostTag || coinSellerTag || vipTag || premiumTag
+    val showOfficialRedCard = isNewOfficialAccount || officialTag || officialHeadTag
     val originalAccountId = generateStableId(user.accountId ?: user.id ?: user.uid ?: "User")
     val activeSpecialId = loadedProfile?.optString("vipId", "").orEmpty().takeIf { it.matches(Regex("\\d{1,20}")) && loadedProfile?.optLong("vipIdExpiresAt", 0L)?.let { expiry -> expiry == 0L || expiry > System.currentTimeMillis() } == true }
     val accountId = activeSpecialId ?: originalAccountId
@@ -407,12 +501,145 @@ fun RoomProfile(
                         .navigationBarsPadding()
                         .clickable(enabled = false) {}
                 ) {
+                    val cardBackgroundModifier = if (showOfficialRedCard) {
+                        Modifier
+                            .background(Color.White)
+                            .drawBehind {
+                                val w = size.width
+                                val h = size.height
+                                if (w > 0f && h > 0f) {
+                                    val redEndY = minOf(h, 175.dp.toPx()).coerceAtLeast(1f)
+                                    // Top par thora sa glossy red jo niche smoothly white me mix ho jata hai
+                                    drawRect(
+                                        brush = Brush.verticalGradient(
+                                            colorStops = arrayOf(
+                                                0.00f to Color(0xFFC81E12),
+                                                0.18f to Color(0xFFDF3B22),
+                                                0.42f to Color(0xFFF28E7D),
+                                                0.72f to Color(0xFFFCE3DF),
+                                                1.00f to Color.White
+                                            ),
+                                            startY = 0f,
+                                            endY = redEndY
+                                        )
+                                    )
+                                    // Shining glossy red center glow
+                                    drawRect(
+                                        brush = Brush.radialGradient(
+                                            colorStops = arrayOf(
+                                                0.00f to Color(0x70FF9D73),
+                                                0.45f to Color(0x30FF5E3A),
+                                                1.00f to Color.Transparent
+                                            ),
+                                            center = Offset(w * 0.5f, redEndY * 0.10f),
+                                            radius = (w * 0.72f).coerceAtLeast(1f)
+                                        )
+                                    )
+                                    // Upper glass specular shine
+                                    drawRect(
+                                        brush = Brush.verticalGradient(
+                                            colorStops = arrayOf(
+                                                0.00f to Color.White.copy(alpha = 0.32f),
+                                                0.16f to Color.White.copy(alpha = 0.10f),
+                                                0.38f to Color.Transparent
+                                            ),
+                                            startY = 0f,
+                                            endY = redEndY
+                                        )
+                                    )
+
+                                    // SAMA-style slanted fiery brushed "OFFICIAL" watermark on upper-right red zone
+                                    val officialText = "OFFICIAL"
+                                    val textPx = (w * 0.086f).coerceIn(24.dp.toPx(), 36.dp.toPx())
+                                    val anchorX = w * 0.72f
+                                    val anchorY = 62.dp.toPx()
+
+                                    val nativeCanvas = drawContext.canvas.nativeCanvas
+                                    nativeCanvas.save()
+                                    nativeCanvas.translate(anchorX, anchorY)
+                                    nativeCanvas.rotate(-11f)
+
+                                    val shadowPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                                        style = android.graphics.Paint.Style.FILL
+                                        textAlign = android.graphics.Paint.Align.CENTER
+                                        textSize = textPx
+                                        typeface = android.graphics.Typeface.create(
+                                            android.graphics.Typeface.SERIF,
+                                            android.graphics.Typeface.BOLD_ITALIC
+                                        )
+                                        textSkewX = -0.34f
+                                        textScaleX = 0.98f
+                                        letterSpacing = 0.03f
+                                        color = Color(0x664A0404).toArgb()
+                                    }
+                                    nativeCanvas.drawText(officialText, 2.dp.toPx(), 3.dp.toPx(), shadowPaint)
+
+                                    val halfTextW = (shadowPaint.measureText(officialText) * 0.5f).coerceAtLeast(1f)
+
+                                    val glowStrokePaint = android.graphics.Paint(shadowPaint).apply {
+                                        style = android.graphics.Paint.Style.STROKE
+                                        strokeWidth = 2.2.dp.toPx()
+                                        strokeJoin = android.graphics.Paint.Join.ROUND
+                                        color = Color(0x45FF7A45).toArgb()
+                                    }
+                                    nativeCanvas.drawText(officialText, 0f, 0f, glowStrokePaint)
+
+                                    val fillPaint = android.graphics.Paint(shadowPaint).apply {
+                                        style = android.graphics.Paint.Style.FILL
+                                        shader = android.graphics.LinearGradient(
+                                            -halfTextW, -textPx * 0.75f,
+                                            halfTextW, textPx * 0.35f,
+                                            intArrayOf(
+                                                Color(0xE8FF6E40).toArgb(),
+                                                Color(0xEBEC2818).toArgb(),
+                                                Color(0xD6B8130C).toArgb(),
+                                                Color(0x887A0909).toArgb()
+                                            ),
+                                            floatArrayOf(0f, 0.38f, 0.76f, 1f),
+                                            android.graphics.Shader.TileMode.CLAMP
+                                        )
+                                    }
+                                    nativeCanvas.drawText(officialText, 0f, 0f, fillPaint)
+
+                                    val strokeY = 7.dp.toPx()
+                                    val brushLinePaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                                        style = android.graphics.Paint.Style.STROKE
+                                        strokeCap = android.graphics.Paint.Cap.ROUND
+                                        strokeWidth = 2.4.dp.toPx()
+                                        shader = android.graphics.LinearGradient(
+                                            -halfTextW * 0.85f, strokeY,
+                                            halfTextW * 0.9f, strokeY,
+                                            intArrayOf(
+                                                Color.Transparent.toArgb(),
+                                                Color(0xC8FF5330).toArgb(),
+                                                Color(0x90C9160E).toArgb(),
+                                                Color.Transparent.toArgb()
+                                            ),
+                                            floatArrayOf(0f, 0.28f, 0.72f, 1f),
+                                            android.graphics.Shader.TileMode.CLAMP
+                                        )
+                                    }
+                                    nativeCanvas.drawLine(
+                                        -halfTextW * 0.85f,
+                                        strokeY,
+                                        halfTextW * 0.9f,
+                                        strokeY - 3.dp.toPx(),
+                                        brushLinePaint
+                                    )
+
+                                    nativeCanvas.restore()
+                                }
+                            }
+                    } else {
+                        Modifier.background(Color.White)
+                    }
+
                     Column(
                         modifier = Modifier
                             .padding(top = 44.dp)
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
-                            .background(Color.White)
+                            .then(cardBackgroundModifier)
                             .padding(top = 56.dp, bottom = 24.dp, start = 16.dp, end = 16.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
@@ -906,6 +1133,17 @@ fun RoomProfile(
                         }
                     }
 
+                    // Screen edge-to-edge Official border with slow real-glass glossy shine (User DP avatar ke bilkul piche)
+                    if (isNewOfficialAccount) {
+                        OfficialBorderWithGlassShine(
+                            imageUrl = "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai_dev2/main/public/IMG_20261231_005538.png",
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .fillMaxWidth()
+                                .height(88.dp)
+                        )
+                    }
+
                     // Overlapping Avatar
                     Box(
                         modifier = Modifier
@@ -947,18 +1185,6 @@ fun RoomProfile(
                             loveBeatSizeAdjustment = 5.dp,
                             fallbackUserIds = listOf(user.uid.orEmpty(), user.id.orEmpty())
                         )
-                        // PNG is drawn last: avatar remains visible through its transparent
-                        // center, while the full border artwork stays uncropped.
-                        if (isNewOfficialAccount) {
-                            AsyncImage(
-                                model = "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai_dev2/main/public/IMG_20261231_005538.png",
-                                contentDescription = "Official room profile border",
-                                contentScale = ContentScale.Fit,
-                                modifier = Modifier
-                                    .requiredSize(116.dp)
-                                    .align(Alignment.Center)
-                            )
-                        }
                     }
 
                     // Corner Action Icons
