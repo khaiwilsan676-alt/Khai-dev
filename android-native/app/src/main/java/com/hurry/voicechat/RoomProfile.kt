@@ -860,7 +860,7 @@ fun RoomProfile(
                             Text(" | ", color = Color.LightGray, modifier = Modifier.padding(horizontal = 4.dp))
                             
                             Text("${followersCount.coerceAtLeast(0)}", color = Color.DarkGray, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                            Text(" Fans", color = Color.Gray, fontSize = 14.sp, modifier = Modifier.padding(start = 4.dp))
+                            Text(" Followers", color = Color.Gray, fontSize = 14.sp, modifier = Modifier.padding(start = 4.dp))
                         }
 
                         // Existing badges keep their order. The New tag is always reserved for row two.
