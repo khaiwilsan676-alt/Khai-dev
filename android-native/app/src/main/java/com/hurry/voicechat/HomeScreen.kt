@@ -1294,12 +1294,12 @@ fun HomeScreen(
             kotlinx.coroutines.delay(4_400L)
             cardAvatarScale.animateTo(
                 targetValue = 0f,
-                animationSpec = tween(durationMillis = 300, easing = FastOutSlowInEasing)
+                animationSpec = tween(durationMillis = 550, easing = FastOutSlowInEasing)
             )
             activeCardPeriodIndex = (activeCardPeriodIndex + 1) % leaderboardCardPeriods.size
             cardAvatarScale.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(durationMillis = 300, easing = FastOutSlowInEasing)
+                animationSpec = tween(durationMillis = 550, easing = FastOutSlowInEasing)
             )
         }
     }
