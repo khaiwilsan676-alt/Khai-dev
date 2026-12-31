@@ -175,14 +175,13 @@ fun SettingsPage(
         Column(
             Modifier.fillMaxSize().background(Color.White)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 22.dp),
+                .padding(horizontal = 12.dp),
             horizontalAlignment = Alignment.Start
         ) {
             Row(
                 Modifier.fillMaxWidth().statusBarsPadding().padding(top = 12.dp, bottom = 18.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Fixed Left Arrow & Safe Area
                 Box(Modifier.size(32.dp).clickable { showPrivacyPolicy = false }, contentAlignment = Alignment.Center) {
                     androidx.compose.foundation.Canvas(Modifier.size(24.dp)) {
                         val stroke = 2.4.dp.toPx()
@@ -191,16 +190,11 @@ fun SettingsPage(
                         drawLine(SettingsInk, androidx.compose.ui.geometry.Offset(size.width * 0.16f, size.height / 2), androidx.compose.ui.geometry.Offset(size.width * 0.45f, size.height * 0.80f), strokeWidth = stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round)
                     }
                 }
-                Text(
-                    "Privacy Policy",
-                    color = Color(0xFF111827),
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(start = 12.dp)
-                )
+                Text("Privacy Policy", Modifier.weight(1f), color = Color.Black, fontSize = 18.sp,
+                    fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+                Spacer(Modifier.width(32.dp))
             }
-            Text("Privacy Policy – Zyora Group Voice Chat", color = Color(0xFF111827), fontSize = 25.sp, fontWeight = FontWeight.Bold)
-            Text("Effective Date: December 17, 2026 · Last Updated: December 17, 2026", color = Color(0xFF6B7280), fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp, bottom = 22.dp))
+            Text("Last Updated: 17 December 2026", color = Color.Black, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 18.dp))
             SettingsPrivacySection("1. Introduction", "Welcome to Zyora Group Voice Chat (\"Zyora\", \"we\", \"our\", or \"us\"). Zyora is a social party and group voice-chat application for adults to create profiles, join voice rooms, meet people, chat, and enjoy social entertainment features. This Privacy Policy explains how information is collected, used, stored, protected, and shared when you use Zyora. By accessing or using Zyora, you acknowledge that you have read this Privacy Policy.")
             SettingsPrivacySection("2. Age Requirement – 18+", "Zyora is intended exclusively for individuals who are at least 18 years old. People under 18 are not permitted to register for or use the service. By creating an account, you confirm that you are 18 or older. We may restrict or terminate accounts if we reasonably believe this requirement has been violated. If we become aware that an underage person has provided personal information, we will take appropriate steps to restrict the account and address the information in accordance with applicable law.")
             SettingsPrivacySection("3. Information We Collect", "Depending on the features you use, Zyora may collect or process: account information such as email address, username, account ID, registration and authentication details; profile information such as profile picture, nickname, gender or country if provided, and profile description; communication information such as chat messages, voice-room participation, interactions, and reports; virtual currency and transaction information such as coins, diamonds, gifts sent or received, recharge and purchase records, transaction references, and payment status; device and technical information such as device type, operating system, app version, technical identifiers, network information, diagnostics, and crash reports; and usage information such as features accessed, room participation, app activity, preferences, and interactions.")
@@ -228,7 +222,7 @@ fun SettingsPage(
         Column(
             Modifier.fillMaxSize().background(Color.White)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 22.dp),
+                .padding(horizontal = 12.dp),
             horizontalAlignment = Alignment.Start
         ) {
             Row(
@@ -243,10 +237,11 @@ fun SettingsPage(
                         drawLine(SettingsInk, androidx.compose.ui.geometry.Offset(size.width * 0.16f, size.height / 2), androidx.compose.ui.geometry.Offset(size.width * 0.45f, size.height * 0.80f), strokeWidth = stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round)
                     }
                 }
-                Text("User Agreement", color = Color(0xFF111827), fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 12.dp))
+                Text("User Agreement", Modifier.weight(1f), color = Color.Black, fontSize = 18.sp,
+                    fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+                Spacer(Modifier.width(32.dp))
             }
-            Text("User Agreement – Zyora Group Voice Chat", color = Color(0xFF111827), fontSize = 25.sp, fontWeight = FontWeight.Bold)
-            Text("Effective Date: December 18, 2026 · Last Updated: December 18, 2026", color = Color(0xFF6B7280), fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp, bottom = 22.dp))
+            Text("Last Updated: 17 December 2026", color = Color.Black, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 18.dp))
             SettingsPrivacySection("1. Welcome to Zyora", "This User Agreement (\u0022Agreement\u0022) governs your access to and use of Zyora Group Voice Chat (\u0022Zyora\u0022, \u0022we\u0022, \u0022our\u0022, or \u0022us\u0022), a social entertainment application where adults can create profiles, discover and join group voice rooms, communicate, make friends, share content, and use supported interactive features. By registering, accessing, or using Zyora, you agree to this Agreement and our Privacy Policy. If you do not agree, do not use the service.")
             SettingsPrivacySection("2. Eligibility and Age Requirement", "Zyora is intended only for people aged 18 or older. You must be at least 18 years old to create an account or use any feature. By using Zyora, you confirm that you meet this requirement and have the legal capacity to accept this Agreement. Do not create an account on behalf of a person under 18.")
             SettingsPrivacySection("3. Your Account and Security", "You are responsible for providing accurate account information, keeping your login credentials secure, and all activity carried out through your account. Do not impersonate another person, sell or share access to your account, or create accounts to evade restrictions. Tell us promptly through in-app support if you believe your account has been accessed without permission. We may ask for information reasonably needed to verify account ownership.")
@@ -465,9 +460,9 @@ fun SettingsPage(
 @Composable
 private fun SettingsPrivacySection(title: String, body: String) {
     Column(Modifier.fillMaxWidth().padding(bottom = 18.dp)) {
-        Text(title, color = Color(0xFF111827), fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+        Text(title, color = Color.Black, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(6.dp))
-        Text(body, color = Color(0xFF374151), fontSize = 14.sp, lineHeight = 22.sp)
+        Text(body, color = Color.Black, fontSize = 14.sp, lineHeight = 22.sp)
     }
 }
 
