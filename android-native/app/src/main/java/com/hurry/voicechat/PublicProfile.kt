@@ -472,9 +472,11 @@ fun PublicProfileScreen(
     val followPrefs = remember(context) { context.getSharedPreferences("hurry_auth", Context.MODE_PRIVATE) }
     val myFollowIdentity = followPrefs.getString("accountId", "").orEmpty().ifBlank { followPrefs.getString("uid", "").orEmpty() }
     val targetFollowIdentity = targetUser?.accountId?.takeIf { it.isNotBlank() } ?: targetUser?.uid?.takeIf { it.isNotBlank() } ?: targetUser?.id.orEmpty()
-    var isFollowing by remember { mutableStateOf(false) }
+    // Reset relationship UI when this composable is reused for a different profile.
+    // Without these keys, a previous user's Follow state could leak into the next profile.
+    var isFollowing by remember(targetUser?.uid, targetUser?.id, targetUser?.accountId) { mutableStateOf(false) }
     var followersCount by remember(targetUser?.uid, targetUser?.id, targetUser?.accountId) { mutableIntStateOf(targetUser?.followers?.takeIf { it >= 0 } ?: -1) }
-    var followBusy by remember { mutableStateOf(false) }
+    var followBusy by remember(targetUser?.uid, targetUser?.id, targetUser?.accountId) { mutableStateOf(false) }
     var followStateVersion by remember(targetUser?.uid, targetUser?.id, targetUser?.accountId) { mutableIntStateOf(0) }
     val profileCacheKeys = listOf(profileRequestTarget?.uid, profileRequestTarget?.id, profileRequestTarget?.accountId, profileRequestTarget?.displayAccountNumber).filter { !it.isNullOrBlank() }.map { it!! }.distinct()
     val profileCacheKey = profileCacheKeys.firstOrNull().orEmpty()
