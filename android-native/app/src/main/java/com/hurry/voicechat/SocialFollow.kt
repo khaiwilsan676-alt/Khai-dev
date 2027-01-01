@@ -196,6 +196,7 @@ object SocialFollowApi {
             // Fetch bounded pages from MongoDB-backed endpoints, then de-duplicate
             // by canonical account ID before publishing one stable local snapshot.
             val collected = linkedMapOf<String, JSONObject>()
+            var reportedFollowingTotal = 0
             val prefs = context.getSharedPreferences("hurry_auth", Context.MODE_PRIVATE)
             val identities = listOf(
                 userId, prefs.getString("accountId", "").orEmpty(),
@@ -227,6 +228,12 @@ object SocialFollowApi {
                         }
                     }
                 }
+                if (type.equals("following", true)) {
+                    reportedFollowingTotal = maxOf(
+                        reportedFollowingTotal,
+                        root.optInt("total", root.optInt("followingCount", 0)).coerceAtLeast(0)
+                    )
+                }
                 val sourceRows = if (type.equals("fans", ignoreCase = true)) {
                     root.optJSONArray("followerList") ?: root.optJSONArray("rows") ?: org.json.JSONArray()
                 } else {
@@ -253,6 +260,14 @@ object SocialFollowApi {
                 hasMore = root.optBoolean("hasMore", false) && next > offset
                 offset = next
                 pageCount++
+            }
+            // Never replace a previously working Following cache with an empty
+            // page when the server reports a positive relationship count. This is
+            // the count/list race that made Me show "Following 3" but the page empty.
+            // Keep the confirmed cache and mark this read as failed so the next open
+            // can reconcile again instead of persisting a false empty state.
+            if (type.equals("following", true) && collected.isEmpty() && reportedFollowingTotal > 0) {
+                error("Following count is $reportedFollowingTotal but the server returned no profile rows")
             }
             val normalized = org.json.JSONArray()
             collected.values.forEach { normalized.put(it) }
