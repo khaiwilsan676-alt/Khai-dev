@@ -134,7 +134,7 @@ private const val RAW_SETTINGS = "https://raw.githubusercontent.com/khaiwilsan67
 private const val STORE_THEME_ASSET_BASE = "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/"
 
 private val roomThemeChoices = listOf(
-    RoomThemeChoice("northern-light", "Forest Night", RAW_SETTINGS + "1784875884052~2.jpg"),
+    RoomThemeChoice("forest-night", "Forest Night", RAW_SETTINGS + "1784875884052~2.jpg"),
     RoomThemeChoice("mood-light", "Moon Light", RAW_SETTINGS + "1784533036732~2.jpg"),
     RoomThemeChoice("lantern-tree", "Lantern tree", RAW_SETTINGS + "file_000000001db88211a17274a0cb143387.png"),
     RoomThemeChoice("northern-light", "Northern Light", RAW_SETTINGS + "file_000000004f388211b534832cd6b1f1a2.png"),
