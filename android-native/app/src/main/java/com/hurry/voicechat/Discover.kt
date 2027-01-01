@@ -8,6 +8,9 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Base64
 import android.net.Uri
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.os.Build
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -69,6 +72,24 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.File
+
+private fun discoverHasValidatedInternet(context: Context): Boolean {
+    val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
+    val network = manager.activeNetwork ?: return false
+    val capabilities = manager.getNetworkCapabilities(network) ?: return false
+    return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+        capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+}
+
+@Composable
+private fun DiscoverNoInternetPopup(show: Boolean, onDismiss: () -> Unit) {
+    if (!show) return
+    Dialog(onDismissRequest = onDismiss) {
+        Box(Modifier.clip(RoundedCornerShape(10.dp)).background(Color.Black.copy(alpha = 0.70f)).padding(horizontal = 18.dp, vertical = 13.dp)) {
+            Text("No Internet Connection. Please Try again later", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+        }
+    }
+}
 
 private val DiscoverTopGradient = Brush.verticalGradient(
     0.0f  to Color(0xFF2563EB),
@@ -227,6 +248,19 @@ fun DiscoverPage(
     onBack: () -> Unit = {}
 ) {
     val context = LocalContext.current
+    var hasInternet by remember(context) { mutableStateOf(discoverHasValidatedInternet(context)) }
+    var showNoInternetPopup by remember { mutableStateOf(false) }
+    DisposableEffect(context) {
+        val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            private fun refresh() { Handler(Looper.getMainLooper()).post { hasInternet = discoverHasValidatedInternet(context) } }
+            override fun onAvailable(network: Network) = refresh()
+            override fun onLost(network: Network) = refresh()
+            override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) = refresh()
+        }
+        runCatching { manager?.registerDefaultNetworkCallback(callback) }
+        onDispose { runCatching { manager?.unregisterNetworkCallback(callback) } }
+    }
     val scope = rememberCoroutineScope()
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
     var selectedTab by remember { mutableStateOf("Discover") }
@@ -393,7 +427,7 @@ fun DiscoverPage(
             }
 
             // ═══════════ POSTS FEED ═══════════
-            LazyColumn(
+            if (hasInternet) LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(Color(0xFFF5F5F5)),
@@ -450,6 +484,20 @@ fun DiscoverPage(
                     )
                 }
             }
+            else {
+                Box(Modifier.fillMaxSize().background(Color(0xFFF5F5F5)), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        AsyncImage(
+                            model = "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/file_0000000047308211a02722299d1fda2e.png",
+                            contentDescription = "No data",
+                            modifier = Modifier.size(75.dp),
+                            contentScale = ContentScale.Fit
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Text("No data", color = Color(0xFF9CA3AF), fontSize = 13.sp)
+                    }
+                }
+            }
         }
 
         // ═══════════ BOTTOM RIGHT 3D BLUE PENCIL FAB (EXACT HOMEPAGE IMAGE SPACE) ═══════════
@@ -459,9 +507,11 @@ fun DiscoverPage(
                 .padding(end = 12.dp, bottom = 110.dp)
         ) {
             DiscoverPencilFab3D(
-                onClick = { showCreatePost = true }
+                onClick = { if (hasInternet) showCreatePost = true else showNoInternetPopup = true }
             )
         }
+
+        DiscoverNoInternetPopup(showNoInternetPopup) { showNoInternetPopup = false }
 
         // ═══════════ FULL SCREEN UPLOAD POST PAGE (EDGE-TO-EDGE WHITE, NO BLACK TOP) ═══════════
         if (showCreatePost) {
