@@ -1284,8 +1284,8 @@ fun HomeScreen(
             )
             Box(Modifier.align(Alignment.BottomCenter)) {
                 HurryBottomNav(HurryTab.HOME, languageCode = languageCode, unreadMessageCount = unreadMessageCount,
-                    onTab = { if (hasInternet) onTabSelected(it) else showNoInternetPopup = true },
-                    discoverSelected = false, onDiscover = { if (hasInternet) onDiscover() else showNoInternetPopup = true })
+                    onTab = onTabSelected,
+                    discoverSelected = false, onDiscover = onDiscover)
             }
             NoInternetPopup(showNoInternetPopup) { showNoInternetPopup = false }
         }
@@ -1738,8 +1738,8 @@ fun HomeScreen(
         // 🟢 BOTTOM NAV - Ab iske BAAD red zone aayega taaki overlay ho!
         Box(Modifier.align(Alignment.BottomCenter)) {
             HurryBottomNav(HurryTab.HOME, languageCode = languageCode, unreadMessageCount = unreadMessageCount,
-                onTab = { if (hasInternet) onTabSelected(it) else showNoInternetPopup = true },
-                discoverSelected = false, onDiscover = { if (hasInternet) onDiscover() else showNoInternetPopup = true })
+                onTab = onTabSelected,
+                discoverSelected = false, onDiscover = onDiscover)
         }
 
         // Daily Sign-in decoration remains on Home; Keep Room DP is rendered globally by MainActivity.
