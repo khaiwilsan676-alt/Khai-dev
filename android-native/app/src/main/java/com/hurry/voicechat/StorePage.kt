@@ -2064,7 +2064,24 @@ fun StorePage(onBack: () -> Unit = {}, initialView: String = "store", userId: St
         1.0f to Color.Black
     )
 
-    Column(Modifier.fillMaxSize().background(darkGlossyBg)) {
+    Column(
+        Modifier.fillMaxSize().background(darkGlossyBg).pointerInput(activeTab) {
+            var horizontalDrag = 0f
+            detectHorizontalDragGestures(
+                onHorizontalDrag = { _, dragAmount -> horizontalDrag += dragAmount },
+                onDragEnd = {
+                    val currentIndex = nativeStoreTabs.indexOfFirst { it.id == activeTab }
+                    if (horizontalDrag < -45f && currentIndex < nativeStoreTabs.lastIndex) {
+                        activeTab = nativeStoreTabs[currentIndex + 1].id
+                    } else if (horizontalDrag > 45f && currentIndex > 0) {
+                        activeTab = nativeStoreTabs[currentIndex - 1].id
+                    }
+                    horizontalDrag = 0f
+                },
+                onDragCancel = { horizontalDrag = 0f }
+            )
+        }
+    ) {
         Column(Modifier.fillMaxWidth().statusBarsPadding()) {
             Row(
                 Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 12.dp),
@@ -2154,7 +2171,7 @@ fun StorePage(onBack: () -> Unit = {}, initialView: String = "store", userId: St
         if (visibleItems.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    if (isBag) AsyncImage(model = StoreAssetBase + "file_0000000047308211a02722299d1fda2e.png", contentDescription = "No data", modifier = Modifier.size(120.dp))
+                    if (isBag) AsyncImage(model = StoreAssetBase + "file_0000000047308211a02722299d1fda2e.png", contentDescription = "No data", modifier = Modifier.size(76.dp), contentScale = ContentScale.Fit)
                     Text(if (isBag) "No data" else "No items found", color = Color(0xFF9CA3AF), fontSize = 14.sp)
                 }
             }
@@ -2166,24 +2183,7 @@ fun StorePage(onBack: () -> Unit = {}, initialView: String = "store", userId: St
                         durationMillis = 260,
                         easing = androidx.compose.animation.core.FastOutSlowInEasing
                     )
-                ).pointerInput(activeTab) {
-                    var horizontalDrag = 0f
-                    detectHorizontalDragGestures(
-                        onHorizontalDrag = { _, dragAmount -> horizontalDrag += dragAmount },
-                        onDragEnd = {
-                            val currentIndex = nativeStoreTabs.indexOfFirst { it.id == activeTab }
-                            // Finger moves right-to-left (negative drag) -> next Store tab.
-                            // Finger moves left-to-right (positive drag) -> previous Store tab.
-                            if (horizontalDrag < -45f && currentIndex < nativeStoreTabs.lastIndex) {
-                                activeTab = nativeStoreTabs[currentIndex + 1].id
-                            } else if (horizontalDrag > 45f && currentIndex > 0) {
-                                activeTab = nativeStoreTabs[currentIndex - 1].id
-                            }
-                            horizontalDrag = 0f
-                        },
-                        onDragCancel = { horizontalDrag = 0f }
-                    )
-                },
+                ),
                 contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 24.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
