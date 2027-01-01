@@ -890,9 +890,9 @@ fun MessageScreen(onChat: (String, String, String) -> Unit, embeddedSheet: Boole
     // PrivateMessageInboxSync already persists messages and publishes inbox updates.
 
 
-    Column(Modifier.fillMaxSize().background(Color(0xFFF1F1F1))) {
+    Column(Modifier.fillMaxSize().background(Color(0xFFF5F5F5))) {
         if (embeddedSheet) {
-            Box(Modifier.fillMaxWidth().height(54.dp).background(Color(0xFFF1F1F1))) {
+            Box(Modifier.fillMaxWidth().height(54.dp).background(Color(0xFFF5F5F5))) {
                 IconButton(onClick = onBack, modifier = Modifier.align(Alignment.CenterStart).size(48.dp)) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color(0xFF1F2937))
                 }
@@ -902,10 +902,9 @@ fun MessageScreen(onChat: (String, String, String) -> Unit, embeddedSheet: Boole
             Box(
                 Modifier.fillMaxWidth().background(
                     Brush.verticalGradient(
-                        0.0f to Color(0xFF3B82F6),
-                        0.3f to Color(0xFF3B82F6),
-                        0.75f to Color(0xFFF1F1F1),
-                        1.0f to Color(0xFFF1F1F1)
+                        0.0f to Color(0xFF2563EB),
+                        0.97f to Color(0xFFEFF6FF),
+                        1.0f to Color(0xFFF9FAFB)
                     )
                 ).statusBarsPadding().padding(top = 12.dp, bottom = 12.dp)
             ) {
@@ -927,7 +926,7 @@ fun MessageScreen(onChat: (String, String, String) -> Unit, embeddedSheet: Boole
             }
         }
 
-        LazyColumn(Modifier.fillMaxSize().background(Color(0xFFF1F1F1)).padding(bottom = 8.dp)) {
+        LazyColumn(Modifier.fillMaxSize().background(Color(0xFFF5F5F5)).padding(bottom = 8.dp)) {
             items(chats, key = { it.uid }) { chat ->
                 SwipeRevealItem(
                     isOfficial = (chat.uid == "hurry_team_official" || chat.uid == "hurry_system_official"),
