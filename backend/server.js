@@ -1415,7 +1415,7 @@ app.put("/api/rooms", async (req, res) => {
       announcementChatVisible: hasIncomingMessage
         ? incomingMessage.length > 0
         : existingRoom.announcementChatVisible !== false,
-      theme: incomingTheme || firstText(existingRoom.theme, existingRoom.roomTheme, existingRoom["Room Theme"]) || "forest-night",
+      theme: incomingTheme || firstText(existingRoom.theme, existingRoom.roomTheme, existingRoom["Room Theme"]) || "northern-light",
       customTheme: incomingCustomTheme,
       themeImage: incomingCustomTheme,
       micMode: [5, 10, 15].includes(Number(data.micMode))
