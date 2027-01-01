@@ -1131,56 +1131,60 @@ fun Leaderboard(onBack:()->Unit={}, initialTab:String="honour", onOpenProfile:(R
             leaderboardSocketConnected = false
         }
     }
-    LaunchedEffect(period) {
-        // Fetch the complete three-tab HTTP bundle immediately; Socket.IO is not a prerequisite.
-        // The server serves Redis snapshots first and aggregates MongoDB only on cache misses.
-            val requestedPeriod = period
-            val tabs = listOf("honour", "charm", "room")
-            val versions = tabs.associateWith { tabName ->
-                val key = "$tabName|$requestedPeriod"
+    LaunchedEffect(Unit) {
+        // One bootstrap loads all 3 tabs x all 3 periods. Tab/period switches
+        // are local cache reads; they never trigger another HTTP request.
+        val tabs = listOf("honour", "charm", "room")
+        val periods = listOf("daily", "weekly", "monthly")
+        val versions = periods.flatMap { periodName ->
+            tabs.map { tabName ->
+                val key = "$tabName|$periodName"
                 val requestVersion = (snapshotRequestVersions[key] ?: 0L) + 1L
                 snapshotRequestVersions[key] = requestVersion
                 key to (requestVersion to (snapshotLiveVersions[key] ?: 0L))
             }
-            // One HTTP gateway request returns all three tabs. Cached rows remain
-            // visible immediately; Socket.IO continues to deliver live deltas.
-            leaderboardScope.launch(Dispatchers.IO) {
-                var connection: java.net.HttpURLConnection? = null
-                try {
-                    val url = java.net.URL(
-                        SocketIOConfig.BASE_URL.trimEnd('/') +
-                            "/api/leaderboard/bundle?period=" +
-                            java.net.URLEncoder.encode(requestedPeriod, "UTF-8")
-                    )
-                    connection = ZyoraHttpGateway.openConnection(url)
-                    connection.requestMethod = "GET"
-                    connection.connectTimeout = 8000
-                    connection.readTimeout = 12000
-                    connection.setRequestProperty("Accept", "application/json")
-                    if (connection.responseCode !in 200..299) throw java.io.IOException("Leaderboard HTTP ${connection.responseCode}")
-                    val envelope = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
-                    val snapshots = envelope.optJSONObject("snapshots") ?: return@launch
-                    withContext(Dispatchers.Main) {
+        }.toMap()
+        leaderboardScope.launch(Dispatchers.IO) {
+            var connection: java.net.HttpURLConnection? = null
+            try {
+                val url = java.net.URL(
+                    SocketIOConfig.BASE_URL.trimEnd('/') + "/api/leaderboard/bundle"
+                )
+                connection = ZyoraHttpGateway.openConnection(url)
+                connection.requestMethod = "GET"
+                connection.connectTimeout = 8000
+                connection.readTimeout = 20000
+                connection.setRequestProperty("Accept", "application/json")
+                if (connection.responseCode !in 200..299) {
+                    throw java.io.IOException("Leaderboard HTTP ${connection.responseCode}")
+                }
+                val envelope = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+                val allPeriods = envelope.optJSONObject("periods") ?: return@launch
+                withContext(Dispatchers.Main) {
+                    for (periodName in periods) {
+                        val periodSnapshots = allPeriods.optJSONObject(periodName) ?: continue
                         for (tabName in tabs) {
-                            val (key, pair) = versions[tabName] ?: continue
-                            val (requestVersion, liveVersion) = pair
+                            val key = "$tabName|$periodName"
+                            val versionPair = versions[key] ?: continue
+                            val (requestVersion, liveVersion) = versionPair
                             if (snapshotRequestVersions[key] != requestVersion ||
                                 (snapshotLiveVersions[key] ?: 0L) != liveVersion) continue
-                            val snapshot = snapshots.optJSONObject(tabName) ?: continue
+                            val snapshot = periodSnapshots.optJSONObject(tabName) ?: continue
                             val parsed = parseSocketLeaderboardSnapshot(snapshot, tabName) ?: continue
                             val (merged, changed) = LeaderboardSmartCache.putIfChanged(context, key, parsed)
-                            if (requestedPeriod == "daily") {
+                            if (periodName == "daily") {
                                 syncHomeLeaderboardAvatarCache(context, tabName, merged.rows.map { it.rank to it.image })
                             }
                             if (changed) leaderboardCache = leaderboardCache + (key to merged)
                         }
                     }
-                } catch (_: Throwable) {
-                    // Keep the last known-good cache; Socket.IO live updates remain active.
-                } finally {
-                    connection?.disconnect()
                 }
+            } catch (_: Throwable) {
+                // Keep the last known-good local cache; Socket.IO updates remain live.
+            } finally {
+                connection?.disconnect()
             }
+        }
     }
     val leaderboardKey = "$tab|$period"
     val cachedLeaderboard = leaderboardCache[leaderboardKey]
