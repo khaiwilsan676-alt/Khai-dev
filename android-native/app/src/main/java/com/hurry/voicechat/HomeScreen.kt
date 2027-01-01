@@ -212,8 +212,20 @@ internal fun requestHomeRoomRefresh() {
     // One batched HTTP gateway read for the homepage catalogue. Existing room
     // cards stay visible from memory/Room DB while this single request refreshes
     // the canonical snapshot; Socket.IO remains responsible for live deltas.
-    if (NativeRoomMemoryCache.refreshInFlight) return
-    NativeRoomMemoryCache.refreshInFlight = true
+    // Reconnects within the freshness window reuse the last snapshot instead of
+    // repeating the same catalogue request.
+    val now = System.currentTimeMillis()
+    val shouldRefresh = synchronized(NativeRoomMemoryCache) {
+        if (NativeRoomMemoryCache.refreshInFlight ||
+            (NativeRoomMemoryCache.lastRefreshAt > 0L && now - NativeRoomMemoryCache.lastRefreshAt < 30_000L)
+        ) {
+            false
+        } else {
+            NativeRoomMemoryCache.refreshInFlight = true
+            true
+        }
+    }
+    if (!shouldRefresh) return
     val requestedAtRevision = NativeRoomCatalogueSocket.mutationRevision
     Thread({
         var connection: java.net.HttpURLConnection? = null
