@@ -6,6 +6,9 @@ import android.content.ClipboardManager
 import android.widget.Toast
 import android.content.ContextWrapper
 import android.app.Activity
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -27,6 +30,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -45,6 +49,24 @@ import io.socket.client.IO
 import io.socket.client.Socket
 import io.socket.emitter.Emitter
 
+private fun meHasValidatedInternet(context: Context): Boolean {
+    val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
+    val network = manager.activeNetwork ?: return false
+    val capabilities = manager.getNetworkCapabilities(network) ?: return false
+    return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+        capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+}
+
+@Composable
+private fun MeNoInternetPopup(show: Boolean, onDismiss: () -> Unit) {
+    if (!show) return
+    Dialog(onDismissRequest = onDismiss) {
+        Box(Modifier.clip(RoundedCornerShape(10.dp)).background(Color.Black.copy(alpha = 0.70f)).padding(horizontal = 18.dp, vertical = 13.dp)) {
+            Text("No Internet Connection. Please Try again later", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+        }
+    }
+}
+
 private const val RAW_ME = "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/"
 
 private data class MeMenu(val label: String, val asset: String)
@@ -53,6 +75,19 @@ private data class MeMenu(val label: String, val asset: String)
 @Composable
 fun MeScreen(onOpen: (String) -> Unit = {}, onPublicProfile: (RoomProfileUser) -> Unit = {}, languageCode: String = "en") {
     val context = LocalContext.current
+    var hasInternet by remember(context) { mutableStateOf(meHasValidatedInternet(context)) }
+    var showNoInternetPopup by remember { mutableStateOf(false) }
+    DisposableEffect(context) {
+        val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            private fun refresh() { android.os.Handler(android.os.Looper.getMainLooper()).post { hasInternet = meHasValidatedInternet(context) } }
+            override fun onAvailable(network: Network) = refresh()
+            override fun onLost(network: Network) = refresh()
+            override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) = refresh()
+        }
+        runCatching { manager?.registerDefaultNetworkCallback(callback) }
+        onDispose { runCatching { manager?.unregisterNetworkCallback(callback) } }
+    }
     val prefs = remember { context.getSharedPreferences("hurry_auth", Context.MODE_PRIVATE) }
     val uid = prefs.getString("uid", "") ?: ""
     var showCdKeySheet by remember { mutableStateOf(false) }
@@ -403,6 +438,10 @@ fun MeScreen(onOpen: (String) -> Unit = {}, onPublicProfile: (RoomProfileUser) -
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
                     Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(80.dp).clickable {
+                            if (!hasInternet) {
+                                showNoInternetPopup = true
+                                return@clickable
+                            }
                             onPublicProfile(RoomProfileUser(
                                 id = uid,
                                 uid = uid,
@@ -414,7 +453,7 @@ fun MeScreen(onOpen: (String) -> Unit = {}, onPublicProfile: (RoomProfileUser) -
                                 followers = fansCount
                             ))
                         }, contentAlignment = Alignment.Center) {
-                            if (displayPhoto.isNotBlank()) {
+                            if (hasInternet && displayPhoto.isNotBlank()) {
                                 FallbackAsyncImage(
                                     displayPhoto,
                                     name,
@@ -422,9 +461,9 @@ fun MeScreen(onOpen: (String) -> Unit = {}, onPublicProfile: (RoomProfileUser) -
                                     contentScale = ContentScale.Crop
                                 )
                             } else {
-                                Box(Modifier.fillMaxSize().clip(CircleShape))
+                                DefaultUserAvatarIcon(modifier = Modifier.fillMaxSize().clip(CircleShape))
                             }
-                            NativeAvatarFrameOverlay(
+                            if (hasInternet) NativeAvatarFrameOverlay(
                                 userId = prefs.getString("accountId", uid).orEmpty().ifBlank { uid },
                                 modifier = Modifier.size(84.dp).offset(y = (-3).dp),
                                 officialHostSizeAdjustment = 6.dp,
@@ -445,7 +484,9 @@ fun MeScreen(onOpen: (String) -> Unit = {}, onPublicProfile: (RoomProfileUser) -
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
-                                if (assignedSpecialId != null || account in setOf("1000", "1001", "1002", "1003", "100002", "100003", "500001", "500002", "500003", "500004", "500005")) {
+                                if (!hasInternet) {
+                                Text("No data", fontSize = 12.sp, color = Color(0xFF9CA3AF))
+                            } else if (assignedSpecialId != null || account in setOf("1000", "1001", "1002", "1003", "100002", "100003", "500001", "500002", "500003", "500004", "500005")) {
                                     Image(
                                         painter = painterResource(R.drawable.wp_img_20261101_125212),
                                         contentDescription = "Official ID",
@@ -456,7 +497,7 @@ fun MeScreen(onOpen: (String) -> Unit = {}, onPublicProfile: (RoomProfileUser) -
                                 } else {
                                     Text("ID:$account", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = Color(0xFF111827))
                                 }
-                                androidx.compose.material3.Icon(
+                                if (hasInternet) androidx.compose.material3.Icon(
                                     imageVector = Icons.Filled.ContentCopy,
                                     contentDescription = "Copy ID",
                                     tint = Color(0xFF555555),
@@ -467,18 +508,18 @@ fun MeScreen(onOpen: (String) -> Unit = {}, onPublicProfile: (RoomProfileUser) -
                                     }
                                 )
                             }
-                            if (phone.isNotBlank()) Text(phone, fontSize = 12.sp, color = Color(0xFF4B5563))
+                            if (hasInternet && phone.isNotBlank()) Text(phone, fontSize = 12.sp, color = Color(0xFF4B5563))
                         }
                     }
                 }
 
                 Spacer(Modifier.height(18.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    Stat(fansCount.coerceAtLeast(0).toString(), "Followers", onClick = { onOpen("Followers") })
+                    Stat(if (hasInternet) fansCount.coerceAtLeast(0).toString() else "0", "Followers", onClick = { if (hasInternet) onOpen("Followers") else showNoInternetPopup = true })
                     DividerV()
-                    Stat(followingCount.coerceAtLeast(0).toString(), nativeText(languageCode, "following"), onClick = { onOpen("Following") })
+                    Stat(if (hasInternet) followingCount.coerceAtLeast(0).toString() else "0", nativeText(languageCode, "following"), onClick = { if (hasInternet) onOpen("Following") else showNoInternetPopup = true })
                     DividerV()
-                    Stat(visitorCount.toString(), nativeText(languageCode, "visitors"), onClick = { onOpen("Visitors") })
+                    Stat(if (hasInternet) visitorCount.toString() else "0", nativeText(languageCode, "visitors"), onClick = { if (hasInternet) onOpen("Visitors") else showNoInternetPopup = true })
                 }
             }
         }
@@ -487,7 +528,7 @@ fun MeScreen(onOpen: (String) -> Unit = {}, onPublicProfile: (RoomProfileUser) -
             AsyncImage(
                 model = rememberSvipCachedMedia(RAW_ME + "IMG_20261210_135925.png", "me_svip_banner.png"),
                 contentDescription = null,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).offset(y = (-26).dp).heightIn(min = 76.dp).clip(RoundedCornerShape(8.dp)).clickable { onOpen("SVIP") },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).offset(y = (-26).dp).heightIn(min = 76.dp).clip(RoundedCornerShape(8.dp)).clickable { if (hasInternet) onOpen("SVIP") else showNoInternetPopup = true },
                 contentScale = ContentScale.Crop
             )
         }
@@ -497,10 +538,10 @@ fun MeScreen(onOpen: (String) -> Unit = {}, onPublicProfile: (RoomProfileUser) -
                 Modifier.fillMaxWidth().offset(y = (-32).dp).padding(horizontal = 12.dp).padding(bottom = 25.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Box(Modifier.weight(1f).height(56.dp).clip(RoundedCornerShape(8.dp)).clickable { onOpen("Coins") }) {
+                Box(Modifier.weight(1f).height(56.dp).clip(RoundedCornerShape(8.dp)).clickable { if (hasInternet) onOpen("Coins") else showNoInternetPopup = true }) {
                     FeatureImage("file_00000000f26c81f88083bc494a0f229b.png", Modifier.fillMaxSize())
                 }
-                Box(Modifier.weight(1f).height(56.dp).clip(RoundedCornerShape(8.dp)).clickable { onOpen("Diamonds") }) {
+                Box(Modifier.weight(1f).height(56.dp).clip(RoundedCornerShape(8.dp)).clickable { if (hasInternet) onOpen("Diamonds") else showNoInternetPopup = true }) {
                     FeatureImage("file_00000000fe848207abf557a118ff8a5b.png", Modifier.fillMaxSize())
                 }
             }
@@ -511,7 +552,9 @@ fun MeScreen(onOpen: (String) -> Unit = {}, onPublicProfile: (RoomProfileUser) -
                 items = topItems,
                 level = displayedLevel,
                 onOpen = { label ->
-                    if (label == "CD-Key") {
+                    if (!hasInternet) {
+                        showNoInternetPopup = true
+                    } else if (label == "CD-Key") {
                         showCdKeySheet = true
                     } else {
                         onOpen(label)
@@ -526,7 +569,7 @@ fun MeScreen(onOpen: (String) -> Unit = {}, onPublicProfile: (RoomProfileUser) -
             Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 2.dp).offset(y = (-48).dp).clip(RoundedCornerShape(6.dp)).background(Color.White)) {
                 bottom.forEach { label ->
                     Row(
-                        Modifier.fillMaxWidth().clickable { onOpen(label) }.padding(horizontal = 16.dp, vertical = 15.dp),
+                        Modifier.fillMaxWidth().clickable { if (hasInternet) onOpen(label) else showNoInternetPopup = true }.padding(horizontal = 16.dp, vertical = 15.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         MeMenuIcon(
@@ -546,7 +589,9 @@ fun MeScreen(onOpen: (String) -> Unit = {}, onPublicProfile: (RoomProfileUser) -
         }
     }
 
-    if (showCdKeySheet) {
+    MeNoInternetPopup(showNoInternetPopup) { showNoInternetPopup = false }
+
+    if (showCdKeySheet && hasInternet) {
         ModalBottomSheet(
             onDismissRequest = { showCdKeySheet = false },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
