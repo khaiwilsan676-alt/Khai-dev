@@ -372,7 +372,7 @@ private fun HurryNativeRoot(onLogout: () -> Unit) {
                                 .putString("${mineRoomKey}_account_id", serverRoom.accountId)
                                 .putString("${mineRoomKey}_announcement", serverRoom.announcement)
                                 .putString("${mineRoomKey}_dp", serverRoom.image)
-                                .putString("room_theme_${serverRoom.id}", saved.optString("theme", saved.optString("roomTheme", "forest-night")).ifBlank { "forest-night" })
+                                .putString("room_theme_${serverRoom.id}", saved.optString("theme", saved.optString("roomTheme", "northern-light")).ifBlank { "northern-light" })
                                 .putString("room_custom_theme_${serverRoom.id}", saved.optString("customTheme", saved.optString("themeImage", "")))
                                 .putInt("room_mic_mode_${serverRoom.id}", saved.optInt("micMode", 10))
                                 .putBoolean("room_locked_${serverRoom.id}", saved.optBoolean("isLocked", false))
