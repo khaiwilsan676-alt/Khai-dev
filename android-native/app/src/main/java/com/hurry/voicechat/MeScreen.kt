@@ -423,14 +423,14 @@ fun MeScreen(onOpen: (String) -> Unit = {}, onPublicProfile: (RoomProfileUser) -
     }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize().background(Color(0xFFF5F5F5)),
+        modifier = Modifier.fillMaxSize().background(Color(0xFFF1F1F1)),
         contentPadding = PaddingValues(bottom = 75.dp)
     ) {
         item {
             Column(
                 Modifier.fillMaxWidth().background(
                     Brush.verticalGradient(
-                        listOf(Color(0xFF2563EB), Color(0xFFEFF6FF), Color(0xFFF9FAFB)),
+                        listOf(Color(0xFF2563EB), Color(0xFFEFF6FF), Color(0xFFF1F1F1)),
                         startY = 0f, endY = 620f
                     )
                 ).padding(top = 64.dp, start = 16.dp, end = 16.dp, bottom = 16.dp)
