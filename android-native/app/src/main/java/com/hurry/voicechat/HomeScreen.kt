@@ -14,6 +14,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.basicMarquee
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.content.Intent
 import android.content.SharedPreferences
 import android.net.Uri
@@ -550,6 +553,34 @@ private fun countryMatches(roomCountry: String, selected: String): Boolean {
     return countryFlag(roomCountry) == countryFlag(selected)
 }
 
+private fun hasValidatedInternet(context: Context): Boolean {
+    val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
+    val network = manager.activeNetwork ?: return false
+    val capabilities = manager.getNetworkCapabilities(network) ?: return false
+    return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+        capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+}
+
+@Composable
+private fun NoInternetPopup(show: Boolean, onDismiss: () -> Unit) {
+    if (!show) return
+    Dialog(onDismissRequest = onDismiss) {
+        Box(
+            Modifier
+                .clip(RoundedCornerShape(10.dp))
+                .background(Color.Black.copy(alpha = 0.70f))
+                .padding(horizontal = 18.dp, vertical = 13.dp)
+        ) {
+            Text(
+                "No Internet Connection. Please Try again later",
+                color = Color.White,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium
+            )
+        }
+    }
+}
+
 // ═══════════════════════════════════════════════════════
 // HOME SCREEN
 // ═══════════════════════════════════════════════════════
@@ -579,6 +610,21 @@ fun HomeScreen(
 ) {
     val mine = mineSelected
     val context = LocalContext.current
+    var hasInternet by remember(context) { mutableStateOf(hasValidatedInternet(context)) }
+    var showNoInternetPopup by remember { mutableStateOf(false) }
+    DisposableEffect(context) {
+        val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            private fun refresh() {
+                Handler(Looper.getMainLooper()).post { hasInternet = hasValidatedInternet(context) }
+            }
+            override fun onAvailable(network: Network) = refresh()
+            override fun onLost(network: Network) = refresh()
+            override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) = refresh()
+        }
+        runCatching { manager.registerDefaultNetworkCallback(callback) }
+        onDispose { runCatching { manager.unregisterNetworkCallback(callback) } }
+    }
     // Restore the last confirmed Top-3 images directly from Leaderboard cache before first frame.
     val leaderboardAvatarCacheHydrated = remember(context) {
         NativeLeaderboardAvatarCache.hydrate(context)
@@ -1229,10 +1275,19 @@ fun HomeScreen(
 
     if (mine) {
         Box(Modifier.fillMaxSize()) {
-            MineNativePage(onBack = onPopular, createdRoom = mineCreatedRoom, followingRooms = followingRooms, onOpenRoom = onRoom, onCreateRoom = onCreateMineRoom, onSearch = onSearch, languageCode = languageCode)
+            MineNativePage(
+                onBack = { if (hasInternet) onPopular() else showNoInternetPopup = true },
+                createdRoom = mineCreatedRoom, followingRooms = followingRooms, onOpenRoom = onRoom,
+                onCreateRoom = { if (hasInternet) onCreateMineRoom() else showNoInternetPopup = true },
+                onSearch = { if (hasInternet) onSearch() else showNoInternetPopup = true },
+                languageCode = languageCode
+            )
             Box(Modifier.align(Alignment.BottomCenter)) {
-                HurryBottomNav(HurryTab.HOME, languageCode = languageCode, unreadMessageCount = unreadMessageCount, onTab = onTabSelected, discoverSelected = false, onDiscover = onDiscover)
+                HurryBottomNav(HurryTab.HOME, languageCode = languageCode, unreadMessageCount = unreadMessageCount,
+                    onTab = { if (hasInternet) onTabSelected(it) else showNoInternetPopup = true },
+                    discoverSelected = false, onDiscover = { if (hasInternet) onDiscover() else showNoInternetPopup = true })
             }
+            NoInternetPopup(showNoInternetPopup) { showNoInternetPopup = false }
         }
         return
     }
@@ -1402,7 +1457,7 @@ fun HomeScreen(
                         Box(
                             Modifier
                                 .clip(RoundedCornerShape(8.dp))
-                                .clickable(interactionSource = null, indication = null) { onPopular() }
+                                .clickable(interactionSource = null, indication = null) { if (hasInternet) onPopular() else showNoInternetPopup = true }
                                 .padding(horizontal = 4.dp, vertical = 3.dp)
                         ) {
                             Text(
@@ -1415,7 +1470,7 @@ fun HomeScreen(
                         Box(
                             Modifier
                                 .clip(RoundedCornerShape(8.dp))
-                                .clickable(interactionSource = null, indication = null) { onMine() }
+                                .clickable(interactionSource = null, indication = null) { if (hasInternet) onMine() else showNoInternetPopup = true }
                                 .padding(horizontal = 4.dp, vertical = 3.dp)
                         ) {
                             Text(
@@ -1432,11 +1487,11 @@ fun HomeScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(3.dp) 
                     ) {
-                        Box(Modifier.clickable(indication = null, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }) { onSearch() }) { 
+                        Box(Modifier.clickable(indication = null, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }) { if (hasInternet) onSearch() else showNoInternetPopup = true }) { 
                             HurrySearchIcon() 
                         }
                         
-                        Box(Modifier.clickable(interactionSource = null, indication = null) { onCreateMineRoom() }) {
+                        Box(Modifier.clickable(interactionSource = null, indication = null) { if (hasInternet) onCreateMineRoom() else showNoInternetPopup = true }) {
                             HurryHouseIcon()
                         }
                     }
@@ -1445,6 +1500,7 @@ fun HomeScreen(
 
             // ═══════════ SCROLLABLE AREA ═══════════
             Box(Modifier.fillMaxSize()) {
+                if (hasInternet) {
                 androidx.compose.runtime.CompositionLocalProvider(
                     androidx.compose.foundation.LocalOverscrollConfiguration provides null
                 ) {
@@ -1647,7 +1703,21 @@ fun HomeScreen(
                     }
                 }
                 
-                if (countrySticky) {
+                } else {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            AsyncImage(
+                                model = RAW + "file_0000000047308211a02722299d1fda2e.png",
+                                contentDescription = "No data",
+                                modifier = Modifier.size(75.dp),
+                                contentScale = ContentScale.Fit
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            Text("No data", color = Color(0xFF9CA3AF), fontSize = 13.sp)
+                        }
+                    }
+                }
+                if (hasInternet && countrySticky) {
                     Box(
                         Modifier
                             .align(Alignment.TopCenter)
@@ -1667,11 +1737,13 @@ fun HomeScreen(
 
         // 🟢 BOTTOM NAV - Ab iske BAAD red zone aayega taaki overlay ho!
         Box(Modifier.align(Alignment.BottomCenter)) {
-            HurryBottomNav(HurryTab.HOME, languageCode = languageCode, unreadMessageCount = unreadMessageCount, onTab = onTabSelected, discoverSelected = false, onDiscover = onDiscover)
+            HurryBottomNav(HurryTab.HOME, languageCode = languageCode, unreadMessageCount = unreadMessageCount,
+                onTab = { if (hasInternet) onTabSelected(it) else showNoInternetPopup = true },
+                discoverSelected = false, onDiscover = { if (hasInternet) onDiscover() else showNoInternetPopup = true })
         }
 
         // Daily Sign-in decoration remains on Home; Keep Room DP is rendered globally by MainActivity.
-        Box(
+        if (hasInternet) Box(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .padding(end = 12.dp, bottom = 110.dp)
@@ -1690,7 +1762,7 @@ fun HomeScreen(
         }
 
         // DailyCheckIn Modal bhi yahan aayega top overlay ke liye
-        DailyCheckInModal(
+        if (hasInternet) DailyCheckInModal(
             isOpen = showDailyCheckIn,
             onClose = { showDailyCheckIn = false },
             currentDay = checkInDay,
@@ -1748,6 +1820,7 @@ fun HomeScreen(
             },
             claimedToday = claimedToday || checkInSubmitting
         )
+        NoInternetPopup(showNoInternetPopup) { showNoInternetPopup = false }
     } // 🔥 Outermost Box Ends Here
 }
 
