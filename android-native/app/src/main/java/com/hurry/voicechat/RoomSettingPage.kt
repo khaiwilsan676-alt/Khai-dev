@@ -83,7 +83,7 @@ data class RoomSettingsDataNative(
     val roomName: String = "Room",
     val announcement: String = "",
     val micMode: Int = 10,
-    val theme: String = "forest-night",
+    val theme: String = "northern-light",
     val isLocked: Boolean = false,
     val roomPassword: String = "",
     val roomDp: String = "",
@@ -103,7 +103,7 @@ private fun readRoomSettingsCache(context: Context, roomId: String): RoomSetting
             roomName = json.optString("roomName", "Room"),
             announcement = json.optString("announcement"),
             micMode = json.optInt("micMode", 10),
-            theme = json.optString("theme", "forest-night"),
+            theme = json.optString("theme", "northern-light"),
             isLocked = json.optBoolean("isLocked", false),
             roomPassword = json.optString("roomPassword"),
             roomDp = json.optString("roomDp"),
@@ -134,7 +134,7 @@ private const val RAW_SETTINGS = "https://raw.githubusercontent.com/khaiwilsan67
 private const val STORE_THEME_ASSET_BASE = "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/"
 
 private val roomThemeChoices = listOf(
-    RoomThemeChoice("forest-night", "Forest Night", RAW_SETTINGS + "1784875884052~2.jpg"),
+    RoomThemeChoice("northern-light", "Forest Night", RAW_SETTINGS + "1784875884052~2.jpg"),
     RoomThemeChoice("mood-light", "Moon Light", RAW_SETTINGS + "1784533036732~2.jpg"),
     RoomThemeChoice("lantern-tree", "Lantern tree", RAW_SETTINGS + "file_000000001db88211a17274a0cb143387.png"),
     RoomThemeChoice("northern-light", "Northern Light", RAW_SETTINGS + "file_000000004f388211b534832cd6b1f1a2.png"),
@@ -276,7 +276,7 @@ fun RoomSettingPage(
                 roomName = initial.roomName.takeIf { it.isNotBlank() && it != "Room" } ?: cached?.roomName ?: initial.roomName,
                 announcement = initial.announcement.ifBlank { cached?.announcement.orEmpty() },
                 micMode = if (initial.micMode != 10) initial.micMode else cached?.micMode ?: initial.micMode,
-                theme = initial.theme.takeIf { it.isNotBlank() && it != "forest-night" } ?: cached?.theme ?: initial.theme,
+                theme = initial.theme.takeIf { it.isNotBlank() && it != "northern-light" } ?: cached?.theme ?: initial.theme,
                 isLocked = initial.isLocked,
                 roomPassword = initial.roomPassword.ifBlank { cached?.roomPassword.orEmpty() },
                 roomDp = initial.roomDp.ifBlank { cached?.roomDp.orEmpty() },
