@@ -530,7 +530,7 @@ fun RoomPage(
     var roomPassword by remember(roomId) { mutableStateOf("") }
     var roomAdminUsers by remember(roomId) { mutableStateOf<List<RoomInfoFollower>>(emptyList()) }
     var roomMicMode by remember(roomId) { mutableIntStateOf(appContext.getSharedPreferences("room_settings", android.content.Context.MODE_PRIVATE).getInt("micMode_$roomId", 10)) }
-    var roomTheme by remember(roomId) { mutableStateOf(appContext.getSharedPreferences("room_settings", android.content.Context.MODE_PRIVATE).getString("theme_$roomId", "forest-night") ?: "forest-night") }
+    var roomTheme by remember(roomId) { mutableStateOf(appContext.getSharedPreferences("room_settings", android.content.Context.MODE_PRIVATE).getString("theme_$roomId", "northern-light") ?: "northern-light") }
     var purchasedRoomThemeImage by remember(roomId) { mutableStateOf("") }
     var purchasedRoomThemeExpiresAt by remember(roomId) { mutableLongStateOf(0L) }
     var roomCustomThemeUrl by remember(roomId) {
@@ -543,7 +543,7 @@ fun RoomPage(
     // look "unowned" and silently overwrite the saved choice with Forest Night.
     val builtInRoomThemeIds = remember {
         setOf(
-            "forest-night", "mood-light", "lantern-tree", "northern-light",
+            "northern-light", "mood-light", "lantern-tree", "northern-light",
             "sword-ruins", "cornfield-portal", "deer-moonlight",
             "moon-light-new", "dark-night-flower", "custom"
         )
@@ -576,11 +576,11 @@ fun RoomPage(
                 if (purchased.second > 0L) {
                     delay((purchased.second - System.currentTimeMillis()).coerceAtLeast(0L))
                     if (roomTheme == selectedThemeId && purchasedRoomThemeExpiresAt == purchased.second) {
-                        roomTheme = "forest-night"
+                        roomTheme = "northern-light"
                         purchasedRoomThemeImage = ""
                         purchasedRoomThemeExpiresAt = 0L
                         appContext.getSharedPreferences("room_settings", android.content.Context.MODE_PRIVATE)
-                            .edit().putString("theme_$roomId", "forest-night").apply()
+                            .edit().putString("theme_$roomId", "northern-light").apply()
                     }
                 }
             }
@@ -2477,7 +2477,7 @@ fun RoomPage(
         }
         JitsiRoomAudio(roomId=roomId,userName=roomDisplayName,localAccountId=accountId,canSpeak=seats.any { it.number <= roomMicMode && it.occupied && it.accountId == accountId && !it.muted && !it.selfMuted },hasActiveSpeaker=seats.any { it.number <= roomMicMode && it.occupied && !it.muted && !it.selfMuted },roomMemberCount=activeRoomUsers.asSequence().map { it.accountId }.filter { it.isNotBlank() }.distinct().count(),canShareMusic=seats.any { it.occupied && it.accountId == accountId },playbackVoiceEnabled=speaker,roomSocket=roomSocketRef.value,musicUri=miniMusicTrack?.url ?: MusicPlaybackState.currentPlayingUri,musicPlaying=isMusicPlaying,onSpeakingChanged={localVoiceSpeaking=it},onMusicActivityChanged={publisherId,active -> if(active) activeMusicSpeakerIds.add(publisherId) else activeMusicSpeakerIds.remove(publisherId)})
         AsyncImage(model=when(roomTheme) {
-            "forest-night" -> "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/1784875884052~2.jpg"
+            "northern-light" -> "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/1784875884052~2.jpg"
             "mood-light" -> "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/1784533036732~2.jpg"
             "lantern-tree" -> "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/file_000000001db88211a17274a0cb143387.png"
             "northern-light" -> "https://raw.githubusercontent.com/khaiwilsan676-alt/Khai-dev/main/public/file_000000004f388211b534832cd6b1f1a2.png"
