@@ -1,31 +1,41 @@
-# hawa-talk
+# Zyora Group Voice Chat
 
-This is a [Next.js](https://nextjs.org) project bootstrapped with [v0](https://v0.app).
+A social community app built to bring people together through rooms, profiles, live interactions, games, gifts, and shared experiences.
 
-## Built with v0
+## About Zyora
 
-This repository is linked to a [v0](https://v0.app) project. You can continue developing by visiting the link below -- start new chats to make changes, and v0 will push commits directly to this repo. Every merge to `main` will automatically deploy.
+**Zyora Group Voice Chat** is designed around community, connection, and fun. Users can explore rooms, meet people, build friendships, personalize their profiles, participate in rankings, and enjoy interactive in-app experiences.
 
-[Continue working on v0 →](https://v0.app/chat/projects/prj_oTsb7a3nGO1DIaBBbxFfql6Wxxkz)
+## Highlights
 
-## Getting Started
+- **Discover communities** — Explore rooms and find spaces that match your interests.
+- **Personal profiles** — Set up your profile and express your identity.
+- **Social connections** — Follow people and keep up with your community.
+- **Gifts and coins** — Enjoy the in-app gifting and virtual currency experience.
+- **Rankings** — Follow daily, weekly, and monthly community rankings.
+- **Games and activities** — Take part in interactive experiences with other members.
+- **Room customization** — Personalize room details and available themes.
 
-First, run the development server:
+## Project Structure
 
-```bash
-npm run dev
-# or
-yarn dev
-```
+- `android-native/` — Native Android application.
+- `backend/` — Server-side application and API.
+- `public/` — Static assets used by the project.
+- `.github/` — GitHub workflows and repository configuration.
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Technology
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+The project uses a native Android client and a Node.js-based backend, with supporting services for authentication, real-time application features, data storage, and in-app purchases.
 
-## Learn More
+## Development
 
-To learn more, take a look at the following resources:
+Use the project files and their respective configuration to build and run each component. Keep credentials, signing keys, service-account files, and private environment variables out of version control.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-- [v0 Documentation](https://v0.app/docs) - learn about v0 and how to use it.
+## Project
+
+**Zyora Group Voice Chat**  
+Built with the goal of making online communities more welcoming, engaging, and enjoyable.
+
+---
+
+© Zyora. All rights reserved.
