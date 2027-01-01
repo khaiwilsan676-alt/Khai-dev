@@ -110,6 +110,7 @@ private class SharedOkHttpConnection(
             path == "/api/room-follows" && method.equals("GET", true) && query.containsKey("roomId") -> "room_followers" to mapOf("roomId" to query["roomId"].orEmpty())
             path == "/api/room-follows" && method.equals("GET", true) && query.containsKey("userId") -> "user_room_follows" to mapOf("userId" to query["userId"].orEmpty())
             path == "/api/leaderboard" && method.equals("GET", true) -> "leaderboard" to query.filterKeys { it in setOf("tab", "period") }
+            path == "/api/leaderboard/bundle" && method.equals("GET", true) -> "leaderboard_bundle" to emptyMap()
             path == "/api/rooms" && method.equals("GET", true) -> "room_catalogue" to emptyMap()
             path == "/api/room/my" && method.equals("GET", true) -> "my_room" to mapOf("userId" to query["userId"].orEmpty())
             path == "/api/daily-checkin" && method.equals("GET", true) -> "daily_checkin_status" to mapOf("userId" to query["userId"].orEmpty())
