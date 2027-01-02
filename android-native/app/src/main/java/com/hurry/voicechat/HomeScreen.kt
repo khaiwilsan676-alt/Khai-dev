@@ -677,6 +677,19 @@ fun HomeScreen(
         authPrefs.getString("accountId", null)?.takeIf { it.isNotBlank() }
             ?: authPrefs.getString("uid", "").orEmpty()
     }
+
+    // A fresh install may have no Room DB snapshot yet. Never leave the Home
+    // skeleton spinning forever while the first catalogue/socket response is late.
+    // The empty snapshot is only a UI fallback; later HTTP/Socket.IO snapshots
+    // replace it normally as soon as they arrive.
+    LaunchedEffect(checkInUserId) {
+        if (NativeRoomMemoryCache.rooms == null) {
+            kotlinx.coroutines.delay(6_000L)
+            if (NativeRoomMemoryCache.rooms == null) {
+                NativeRoomMemoryCache.rooms = emptyList()
+            }
+        }
+    }
     var remoteBanners by remember { mutableStateOf<List<HomeBanner>>(emptyList()) }
     var followingRooms by remember { mutableStateOf<List<HurryRoom>>(emptyList()) }
     var homeAccountSnapshotVersion by remember { mutableIntStateOf(0) }
@@ -795,7 +808,7 @@ fun HomeScreen(
                             incoming.copy(image = old!!.image)
                         } else incoming
                     }
-                    ZyoraStartupWarm.prefetchRoomImages(context, stableParsed.map { it.image }, limit = 24)
+                    ZyoraStartupWarm.prefetchRoomImages(context, stableParsed.map { it.image }, limit = 8)
                     val changed = cachedRooms == null || stableParsed != previous
                     // A successful refresh is reconciliation, not a reason to rebuild
                     // an unchanged catalogue or flash/rebind every visible room card.
@@ -1281,7 +1294,7 @@ fun HomeScreen(
                 )
             }
             NativeRoomMemoryCache.rooms = cachedRoomModels
-            ZyoraStartupWarm.prefetchRoomImages(context, cachedRoomModels.map { it.image }, limit = 24)
+            ZyoraStartupWarm.prefetchRoomImages(context, cachedRoomModels.map { it.image }, limit = 8)
         }
     }
 
