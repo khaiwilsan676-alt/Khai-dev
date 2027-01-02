@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Base64
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
@@ -237,6 +238,7 @@ fun RoomSettingPage(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    BackHandler(enabled = saving) { /* Keep the screen alive until the server confirms the save. */ }
     val authPrefs = remember(context) { context.getSharedPreferences("hurry_auth", Context.MODE_PRIVATE) }
     var currentUserLevel by remember { mutableIntStateOf(0) }
     // Official room IDs get a fixed 20-admin capacity; every other room
@@ -297,6 +299,7 @@ fun RoomSettingPage(
     var customThemeUploading by remember { mutableStateOf(false) }
     var pendingPicker by remember { mutableStateOf("photo") }
     var saving by remember { mutableStateOf(false) }
+    var closeAnnouncementAfterSave by remember { mutableStateOf(false) }
     var saveError by remember { mutableStateOf("") }
     var members by remember { mutableStateOf<List<NativeSettingMember>>(emptyList()) }
 
@@ -371,7 +374,6 @@ fun RoomSettingPage(
             .putBoolean("room_locked_$stableRoomId", ready.isLocked)
             .putString("room_password_$stableRoomId", ready.roomPassword)
             .apply()
-        onSave(ready)
         scope.launch {
             runCatching {
                 // Upload room DP and custom theme concurrently; each upload already runs on IO.
@@ -408,9 +410,14 @@ fun RoomSettingPage(
             }.onSuccess { permanent ->
                 state = permanent
                 requestHomeRoomRefresh()
-                // Replace the temporary local image with its permanent URL once uploaded.
+                // Publish the saved settings only after the server confirms durable storage.
                 onSave(permanent)
-            }.onFailure { saveError = it.message ?: "Network error. Try again." }
+                if (closeAnnouncementAfterSave) sheet = ""
+                closeAnnouncementAfterSave = false
+            }.onFailure {
+                saveError = it.message ?: "Network error. Try again."
+                closeAnnouncementAfterSave = false
+            }
             saving = false
         }
     }
@@ -589,7 +596,7 @@ fun RoomSettingPage(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
-                        Modifier.size(40.dp).clip(CircleShape).clickable(onClick = onBack),
+                        Modifier.size(40.dp).clip(CircleShape).clickable(enabled = !saving, onClick = onBack),
                         contentAlignment = Alignment.Center
                     ) { Icon(Icons.Default.ArrowBack, "Back", tint = settingTitleInk, modifier = Modifier.size(24.dp)) }
 
@@ -772,7 +779,12 @@ fun RoomSettingPage(
                     )
                 }
                 Spacer(Modifier.height(12.dp))
-                PillButton("Confirm") { performSave(state.copy(announcement = draft)); sheet = "" }
+                PillButton("Confirm") {
+                    if (!saving) {
+                        closeAnnouncementAfterSave = true
+                        performSave(state.copy(announcement = draft))
+                    }
+                }
             }
         }
         "lock" -> CenteredModal(scrimAlpha = 0.3f, onDismiss = { sheet = "" }) {
