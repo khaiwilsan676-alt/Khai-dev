@@ -3764,21 +3764,9 @@ if (musicControllerVisible && miniMusicTrack != null && !musicControllerMinimize
             roomName=saved.roomName;roomImage=saved.roomDp;announcement=saved.announcement;showRoomSettingsAnnouncementInChat=saved.announcement.isNotBlank();appContext.getSharedPreferences("room_settings", android.content.Context.MODE_PRIVATE).edit().putBoolean("announcement_chat_visible_$roomId", showRoomSettingsAnnouncementInChat).apply();roomMicMode=saved.micMode;roomTheme=saved.theme;roomCustomThemeUrl=saved.customTheme;roomAdminIds=saved.admin;locked=saved.isLocked;roomPassword=saved.roomPassword
             appContext.getSharedPreferences("room_settings", android.content.Context.MODE_PRIVATE).edit().putInt("micMode_$roomId", saved.micMode).putString("theme_$roomId", saved.theme).putString("customTheme_$roomId", saved.customTheme).putBoolean("room_locked_$roomId", saved.isLocked).putString("room_password_$roomId", saved.roomPassword).apply()
             CoroutineScope(Dispatchers.IO).launch { NativeIndexDatabase(appContext).saveRoomLock(roomId, saved.isLocked, saved.roomPassword) }
-            roomSocketRef.value?.takeIf { it.connected() }?.emitRoomAction("room_settings_update", JSONObject()
-                .put("roomId", roomId).put("userId", accountId).put("roomOwnerId", roomId)
-                .put("micMode", saved.micMode).put("roomName", saved.roomName).put("roomDp", saved.roomDp)
-                .put("announcement", saved.announcement).put("theme", saved.theme)
-                 .put("customTheme", saved.customTheme)
-                .put("admin", JSONArray(saved.admin))
-                .put("addedAdminId", newlyAddedAdminId ?: "")
-                .put("addedAdminName", newlyAddedAdminName)
-                .put("actorId", accountId)
-                .put("actorName", latestRoomDisplayName.ifBlank { "Room Owner" })
-                .put("actorImage", latestRoomDisplayImage)
-                .put("isLocked", saved.isLocked)
-                .put("roomPassword", saved.roomPassword)
-                .put("updatedAt", System.currentTimeMillis()))
+            // Realtime broadcast is sent by onImmediateUpdate before background persistence.
         }, onImmediateUpdate={displayed ->
+                // Apply locally and broadcast immediately; never send a base64 image over Socket.IO.
                 roomName = displayed.roomName
                 roomImage = displayed.roomDp
                 announcement = displayed.announcement
@@ -3789,6 +3777,30 @@ if (musicControllerVisible && miniMusicTrack != null && !musicControllerMinimize
                 roomAdminIds = displayed.admin
                 locked = displayed.isLocked
                 roomPassword = displayed.roomPassword
+                appContext.getSharedPreferences("room_settings", android.content.Context.MODE_PRIVATE).edit()
+                    .putBoolean("announcement_chat_visible_$roomId", showRoomSettingsAnnouncementInChat).apply()
+                val newlyAddedAdminId = displayed.admin.firstOrNull { it !in roomAdminIds }
+                val newlyAddedAdminName = newlyAddedAdminId?.let { id ->
+                    followedRoomUsers.firstOrNull { it.accountId == id }?.name
+                        ?: roomAdminUsers.firstOrNull { it.accountId == id }?.name
+                        ?: activeRoomUsers.firstOrNull { it.accountId == id }?.name
+                        ?: id
+                }.orEmpty()
+                val liveDp = displayed.roomDp.takeUnless { it.startsWith("data:image/") }.orEmpty()
+                roomSocketRef.value?.takeIf { it.connected() }?.emitRoomAction("room_settings_update", JSONObject()
+                    .put("roomId", roomId).put("userId", accountId).put("roomOwnerId", roomId)
+                    .put("micMode", displayed.micMode).put("roomName", displayed.roomName).put("roomDp", liveDp)
+                    .put("announcement", displayed.announcement).put("theme", displayed.theme)
+                    .put("customTheme", displayed.customTheme.takeUnless { it.startsWith("data:image/") }.orEmpty())
+                    .put("admin", JSONArray(displayed.admin))
+                    .put("addedAdminId", newlyAddedAdminId ?: "")
+                    .put("addedAdminName", newlyAddedAdminName)
+                    .put("actorId", accountId)
+                    .put("actorName", latestRoomDisplayName.ifBlank { "Room Owner" })
+                    .put("actorImage", latestRoomDisplayImage)
+                    .put("isLocked", displayed.isLocked)
+                    .put("roomPassword", displayed.roomPassword)
+                    .put("updatedAt", System.currentTimeMillis()))
             }
         })
         }
