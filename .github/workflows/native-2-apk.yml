@@ -1,0 +1,211 @@
+name: Zyora Group Voice Chat
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - 'android-native/**'
+      - '.github/workflows/native-2-apk.yml'
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'android-native/**'
+      - '.github/workflows/native-2-apk.yml'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: zyora-native-2-apk-${{ github.ref }}
+  # Queue newer commits instead of cancelling an active APK build.
+  # This guarantees the latest main commit eventually gets a complete build.
+  cancel-in-progress: false
+
+jobs:
+  build-native-apk:
+    name: Compile Native Android app
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      RELEASE_KEYSTORE_CONFIGURED: ${{ secrets.RELEASE_KEYSTORE_BASE64 != '' }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools'
+
+      - name: Install required Android SDK packages
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+
+      # GitHub-hosted runners are disposable. Preserve the debug keystore so
+      # every native APK keeps the same signing certificate required by Google OAuth.
+      - name: Restore stable Android debug signing key
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: zyora-native-debug-keystore-v1
+
+      - name: Ensure stable Android debug signing key exists
+        run: |
+          mkdir -p "$HOME/.android"
+          if [ ! -f "$HOME/.android/debug.keystore" ]; then
+            keytool -genkeypair -v \
+              -keystore "$HOME/.android/debug.keystore" \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+          chmod 600 "$HOME/.android/debug.keystore"
+          keytool -list -v -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey | grep -E "SHA1:|SHA256:"
+
+      - name: Validate Google OAuth Web client configuration
+        env:
+          GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
+        run: |
+          if [ -z "$GOOGLE_WEB_CLIENT_ID" ]; then
+            echo "::error::GOOGLE_WEB_CLIENT_ID secret is missing. Add the OAuth 2.0 Web application client ID from the same Google Cloud/Firebase project."
+            exit 1
+          fi
+          case "$GOOGLE_WEB_CLIENT_ID" in
+            *.apps.googleusercontent.com) ;;
+            *)
+              echo "::error::GOOGLE_WEB_CLIENT_ID must be the Web application OAuth client ID ending in .apps.googleusercontent.com, not an Android client ID."
+              exit 1
+              ;;
+          esac
+
+      # If an owner upload key is configured, prepare it before either
+      # Release variant. Otherwise Gradle uses the stable CI key temporarily.
+      - name: Prepare existing release upload keystore
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+        run: |
+          if [ -z "$RELEASE_KEYSTORE_BASE64" ]; then
+            echo "No release upload keystore configured; using the stable CI debug key for this Release test build."
+            exit 0
+          fi
+          if [ -z "$RELEASE_STORE_PASSWORD" ] || [ -z "$RELEASE_KEY_ALIAS" ]; then
+            echo "::error::Release keystore is configured, but RELEASE_STORE_PASSWORD or RELEASE_KEY_ALIAS is missing."
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/zyora-signing"
+          printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/zyora-signing/upload-keystore.jks"
+          chmod 600 "$RUNNER_TEMP/zyora-signing/upload-keystore.jks"
+          keytool -list -keystore "$RUNNER_TEMP/zyora-signing/upload-keystore.jks" -storepass "$RELEASE_STORE_PASSWORD" -alias "$RELEASE_KEY_ALIAS" >/dev/null
+
+      - name: Build actual Native Release APK
+        working-directory: android-native
+        env:
+          GITHUB_RUN_NUMBER: ${{ github.run_number }}
+          HURRY_VERSION_NAME: "1.0.${{ github.run_number }}"
+          FIREBASE_API_KEY: ${{ secrets.NEXT_PUBLIC_FIREBASE_API_KEY }}
+          GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
+          RELEASE_STORE_FILE: ${{ secrets.RELEASE_KEYSTORE_BASE64 != '' && format('{0}/zyora-signing/upload-keystore.jks', runner.temp) || '' }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: gradle assembleRelease --no-daemon --stacktrace --max-workers=2
+
+      - name: Build actual Native Release Android App Bundle (AAB)
+        working-directory: android-native
+        env:
+          GITHUB_RUN_NUMBER: ${{ github.run_number }}
+          HURRY_VERSION_NAME: "1.0.${{ github.run_number }}"
+          FIREBASE_API_KEY: ${{ secrets.NEXT_PUBLIC_FIREBASE_API_KEY }}
+          GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
+          RELEASE_STORE_FILE: ${{ secrets.RELEASE_KEYSTORE_BASE64 != '' && format('{0}/zyora-signing/upload-keystore.jks', runner.temp) || '' }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: gradle bundleRelease --no-daemon --stacktrace --max-workers=2
+
+      - name: Verify native debug symbols were generated
+        shell: bash
+        run: |
+          SYMBOLS="android-native/app/build/outputs/native-debug-symbols/release/native-debug-symbols.zip"
+          if [ ! -s "$SYMBOLS" ]; then
+            echo "::warning::Gradle produced the APK/AAB but this project has no standalone native debug-symbol archive (prebuilt SDK libraries do not include app-owned unstripped symbols). Continuing with the signed APK/AAB artifacts."
+            find android-native/app/build/outputs -maxdepth 5 -type f -print | sort
+            exit 0
+          fi
+          echo "Native debug symbols archive found:"
+          ls -lh "$SYMBOLS"
+          unzip -t "$SYMBOLS"
+
+      - name: Upload native debug symbols for Play Console
+        if: hashFiles('android-native/app/build/outputs/native-debug-symbols/release/native-debug-symbols.zip') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: zyora-native-debug-symbols
+          path: android-native/app/build/outputs/native-debug-symbols/release/native-debug-symbols.zip
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Upload signed Release AAB
+        uses: actions/upload-artifact@v4
+        with:
+          name: zyora-native-release-aab
+          path: android-native/app/build/outputs/bundle/release/*.aab
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Report APK signing certificate fingerprint for Google OAuth
+        if: ${{ success() }}
+        run: |
+          APK="android-native/app/build/outputs/apk/release/app-release.apk"
+          APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          "$APKSIGNER" verify --print-certs "$APK" | tee /tmp/zyora-apk-certificate.txt
+          SHA1=$(sed -n 's/.*certificate SHA-1 digest: //p' /tmp/zyora-apk-certificate.txt | head -n 1)
+          echo "## Google OAuth Android certificate" >> "$GITHUB_STEP_SUMMARY"
+          echo "Package: com.zyora.app" >> "$GITHUB_STEP_SUMMARY"
+          echo "APK signing SHA-1: `$SHA1`" >> "$GITHUB_STEP_SUMMARY"
+          echo "Compare this SHA-1 with the Android OAuth client registered in Google Cloud."
+
+      - name: Publish Native APK release
+        # Never publish a debug-key test build as a downloadable release.
+        if: github.event_name != 'pull_request' && env.RELEASE_KEYSTORE_CONFIGURED == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: zyora-native-${{ github.run_number }}
+          name: Zyora Native ${{ github.run_number }}
+          body: Actual Kotlin/Jetpack Compose Native APK from android-native, commit ${{ github.sha }}.
+          files: android-native/app/build/outputs/apk/release/app-release.apk
+
+      # GitHub artifact storage can intermittently return an HTML error page.
+      # Keep the APK available through the release and prevent artifact retries
+      # from occupying the native-build concurrency slot indefinitely.
+      - name: Upload Native APK
+        uses: actions/upload-artifact@v4.6.2
+        continue-on-error: true
+        timeout-minutes: 3
+        with:
+          name: zyora-native-release-apk
+          path: android-native/app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+          retention-days: 30
+
