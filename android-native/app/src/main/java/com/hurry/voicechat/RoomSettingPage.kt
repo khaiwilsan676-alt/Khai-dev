@@ -238,7 +238,6 @@ fun RoomSettingPage(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    BackHandler(enabled = saving) { /* Keep the screen alive until the server confirms the save. */ }
     val authPrefs = remember(context) { context.getSharedPreferences("hurry_auth", Context.MODE_PRIVATE) }
     var currentUserLevel by remember { mutableIntStateOf(0) }
     // Official room IDs get a fixed 20-admin capacity; every other room
@@ -299,6 +298,7 @@ fun RoomSettingPage(
     var customThemeUploading by remember { mutableStateOf(false) }
     var pendingPicker by remember { mutableStateOf("photo") }
     var saving by remember { mutableStateOf(false) }
+    BackHandler(enabled = saving) { /* Keep the screen alive until the server confirms the save. */ }
     var closeAnnouncementAfterSave by remember { mutableStateOf(false) }
     var saveError by remember { mutableStateOf("") }
     var members by remember { mutableStateOf<List<NativeSettingMember>>(emptyList()) }
