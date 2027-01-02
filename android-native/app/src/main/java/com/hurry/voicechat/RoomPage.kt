@@ -3764,9 +3764,17 @@ if (musicControllerVisible && miniMusicTrack != null && !musicControllerMinimize
             roomName=saved.roomName;roomImage=saved.roomDp;announcement=saved.announcement;showRoomSettingsAnnouncementInChat=saved.announcement.isNotBlank();appContext.getSharedPreferences("room_settings", android.content.Context.MODE_PRIVATE).edit().putBoolean("announcement_chat_visible_$roomId", showRoomSettingsAnnouncementInChat).apply();roomMicMode=saved.micMode;roomTheme=saved.theme;roomCustomThemeUrl=saved.customTheme;roomAdminIds=saved.admin;locked=saved.isLocked;roomPassword=saved.roomPassword
             appContext.getSharedPreferences("room_settings", android.content.Context.MODE_PRIVATE).edit().putInt("micMode_$roomId", saved.micMode).putString("theme_$roomId", saved.theme).putString("customTheme_$roomId", saved.customTheme).putBoolean("room_locked_$roomId", saved.isLocked).putString("room_password_$roomId", saved.roomPassword).apply()
             CoroutineScope(Dispatchers.IO).launch { NativeIndexDatabase(appContext).saveRoomLock(roomId, saved.isLocked, saved.roomPassword) }
-            // Realtime broadcast is sent by onImmediateUpdate before background persistence.
+            // Publish the permanent uploaded image URL as a lightweight follow-up event.
+            if (!saved.roomDp.startsWith("data:image/") || !saved.customTheme.startsWith("data:image/")) {
+                roomSocketRef.value?.takeIf { it.connected() }?.emitRoomAction("room_settings_update", JSONObject()
+                    .put("roomId", roomId).put("userId", accountId).put("roomOwnerId", roomId)
+                    .put("roomDp", saved.roomDp.takeUnless { it.startsWith("data:image/") }.orEmpty())
+                    .put("customTheme", saved.customTheme.takeUnless { it.startsWith("data:image/") }.orEmpty())
+                    .put("updatedAt", System.currentTimeMillis()))
+            }
         }, onImmediateUpdate={displayed ->
                 // Apply locally and broadcast immediately; never send a base64 image over Socket.IO.
+                val previousAdminIds = roomAdminIds.toList()
                 roomName = displayed.roomName
                 roomImage = displayed.roomDp
                 announcement = displayed.announcement
@@ -3779,7 +3787,7 @@ if (musicControllerVisible && miniMusicTrack != null && !musicControllerMinimize
                 roomPassword = displayed.roomPassword
                 appContext.getSharedPreferences("room_settings", android.content.Context.MODE_PRIVATE).edit()
                     .putBoolean("announcement_chat_visible_$roomId", showRoomSettingsAnnouncementInChat).apply()
-                val newlyAddedAdminId = displayed.admin.firstOrNull { it !in roomAdminIds }
+                val newlyAddedAdminId = displayed.admin.firstOrNull { it !in previousAdminIds }
                 val newlyAddedAdminName = newlyAddedAdminId?.let { id ->
                     followedRoomUsers.firstOrNull { it.accountId == id }?.name
                         ?: roomAdminUsers.firstOrNull { it.accountId == id }?.name
