@@ -234,7 +234,8 @@ fun RoomSettingPage(
     currentUserId: String = "",
     roomMembers: List<RoomInfoFollower> = emptyList(),
     onBack: () -> Unit = {},
-    onSave: (RoomSettingsDataNative) -> Unit = {}
+    onSave: (RoomSettingsDataNative) -> Unit = {},
+    onImmediateUpdate: (RoomSettingsDataNative) -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -366,6 +367,8 @@ fun RoomSettingPage(
         // visible room card on network or storage latency.
         state = ready
         writeRoomSettingsCache(context, stableRoomId, ready)
+        // Reflect the new room settings in the parent UI immediately; remote image upload and MongoDB save continue below.
+        onImmediateUpdate(ready)
         context.getSharedPreferences("room_settings", Context.MODE_PRIVATE).edit()
             .putString("roomDp_$stableRoomId", ready.roomDp)
             .putInt("micMode_$stableRoomId", ready.micMode)
