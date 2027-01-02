@@ -24,6 +24,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -99,6 +100,22 @@ private const val FIRST_RECHARGE_ENTRY_IMG = RAW_WALLET + "file_000000003e908211
 private const val FIRST_RECHARGE_ENTRY_VIDEO = RAW_WALLET + "VID_20261130_113920_171_bsl.mp4"
 private const val FIRST_RECHARGE_FRAME_IMG = RAW_WALLET + "file_00000000406482119e4e67fbbe323a54.png"
 private const val FIRST_RECHARGE_COINS_IMG = RAW_WALLET + "file_00000000b2d481fd8cd233482dbeb9ef.png"
+
+// Recharge Country/Region Data (Only Requested 5 Countries)
+private data class WalletCountryRegion(
+    val flag: String,
+    val isoCode: String,
+    val dialCode: String,
+    val name: String
+)
+
+private val WALLET_COUNTRIES = listOf(
+    WalletCountryRegion("🇧🇩", "bd", "+880", "Bangladesh"),
+    WalletCountryRegion("🇮🇳", "in", "+91", "India"),
+    WalletCountryRegion("🇵🇰", "pk", "+92", "Pakistan"),
+    WalletCountryRegion("🇵🇭", "ph", "+63", "Philippines"),
+    WalletCountryRegion("🇸🇦", "sa", "+966", "Saudi Arabia")
+)
 
 // ═══════════════════════════════════════════════════════
 // SESSION SPLASH STATE + BACKGROUND EXCHANGE QUEUE (REDIS/SERVER)
@@ -665,6 +682,8 @@ private fun WalletNativePage(onBack: () -> Unit, initialTab: Int, onChat: (Strin
     var showFirstRechargePopup by remember { mutableStateOf(false) }
     var firstRechargeCompleted by remember(walletUserId) { mutableStateOf(walletCachePrefs.getBoolean("first_recharge_completed_$walletUserId", false)) }
     var showPaymentSheet by remember { mutableStateOf(false) }
+    var showCountrySheet by remember { mutableStateOf(false) }
+    var selectedCountry by remember { mutableStateOf(WALLET_COUNTRIES.first { it.isoCode == "in" }) }
     var showPayUsingSheet by remember { mutableStateOf(false) }
     var selectedPrice by remember { mutableStateOf(100) }
     var selectedPriceDisplay by remember { mutableStateOf<String?>(null) }
@@ -713,6 +732,7 @@ private fun WalletNativePage(onBack: () -> Unit, initialTab: Int, onChat: (Strin
                                 .putBoolean("first_recharge_completed_$walletUserId", true)
                                 .apply()
                         }
+                        showCountrySheet = false
                         showPaymentSheet = false
                         showPayUsingSheet = false
                     }
@@ -1010,7 +1030,10 @@ private fun WalletNativePage(onBack: () -> Unit, initialTab: Int, onChat: (Strin
 
         if (showPaymentSheet) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.4f))
-                .clickable { showPaymentSheet = false })
+                .clickable {
+                    showCountrySheet = false
+                    showPaymentSheet = false
+                })
         }
 
         if (showPaymentSheet) {
@@ -1018,8 +1041,14 @@ private fun WalletNativePage(onBack: () -> Unit, initialTab: Int, onChat: (Strin
                 price = selectedPrice,
                 coins = selectedCoins + selectedBonus,
                 priceDisplay = selectedPriceDisplay,
-                onClose = { showPaymentSheet = false },
+                selectedCountry = selectedCountry,
+                onCountryClick = { showCountrySheet = true },
+                onClose = {
+                    showCountrySheet = false
+                    showPaymentSheet = false
+                },
                 onRecharge = {
+                    showCountrySheet = false
                     showPaymentSheet = false
                     val productId = when {
                         selectedPriceDisplay == "$0.99" -> "zyora_coins_91"
@@ -1035,6 +1064,17 @@ private fun WalletNativePage(onBack: () -> Unit, initialTab: Int, onChat: (Strin
                         }
                     }
                     if (productId.isNotBlank()) playBilling.launch(productId)
+                }
+            )
+        }
+
+        if (showCountrySheet) {
+            CountriesRegionsSheet(
+                countries = WALLET_COUNTRIES,
+                onDismiss = { showCountrySheet = false },
+                onSelect = { country ->
+                    selectedCountry = country
+                    showCountrySheet = false
                 }
             )
         }
@@ -2039,6 +2079,8 @@ private fun PaymentSheet(
     price: Int,
     coins: Long,
     priceDisplay: String? = null,
+    selectedCountry: WalletCountryRegion,
+    onCountryClick: () -> Unit,
     onClose: () -> Unit,
     onRecharge: () -> Unit
 ) {
@@ -2053,11 +2095,14 @@ private fun PaymentSheet(
 
                 Row(Modifier.align(Alignment.CenterEnd)
                     .clip(RoundedCornerShape(50.dp)).background(Color(0xFFF3F4F6))
+                    .clickable { onCountryClick() }
                     .padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    Text("🇮🇳", fontSize = 12.sp)
-                    Text("in", Modifier.padding(start = 5.dp),
+                    Text(selectedCountry.flag, fontSize = 12.sp)
+                    Text(selectedCountry.isoCode, Modifier.padding(start = 5.dp),
                         fontSize = 13.sp, fontWeight = FontWeight.Medium, color = Color(0xFF374151))
+                    Spacer(Modifier.width(4.dp))
+                    DownArrowSmall()
                 }
             }
 
@@ -2124,6 +2169,300 @@ private fun PaymentSheet(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun CountriesRegionsSheet(
+    countries: List<WalletCountryRegion>,
+    onDismiss: () -> Unit,
+    onSelect: (WalletCountryRegion) -> Unit
+) {
+    var searchQuery by remember { mutableStateOf("") }
+    val listState = rememberLazyListState()
+    val coroutineScope = rememberCoroutineScope()
+    val alphabet = remember { ('A'..'Z').toList() }
+
+    val filteredGrouped = remember(countries, searchQuery) {
+        val q = searchQuery.trim()
+        val matched = if (q.isEmpty()) {
+            countries
+        } else {
+            countries.filter { c ->
+                c.name.contains(q, ignoreCase = true) ||
+                    c.dialCode.contains(q, ignoreCase = true) ||
+                    c.dialCode.removePrefix("+").contains(q, ignoreCase = true) ||
+                    c.isoCode.contains(q, ignoreCase = true)
+            }
+        }
+        matched.sortedBy { it.name }.groupBy { it.name.first().uppercaseChar() }
+    }
+
+    val sectionIndexMap = remember(filteredGrouped) {
+        val map = mutableMapOf<Char, Int>()
+        var idx = 0
+        filteredGrouped.forEach { (letter, items) ->
+            map[letter] = idx
+            idx += 1 + items.size
+        }
+        map
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.45f))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null
+            ) { onDismiss() },
+        contentAlignment = Alignment.BottomCenter
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .fillMaxHeight(0.86f)
+                .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
+                .background(Color.White)
+                .navigationBarsPadding()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
+                ) {}
+        ) {
+            // ─── Header ───
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 18.dp)
+            ) {
+                Text(
+                    text = "Countries/Regions",
+                    modifier = Modifier.align(Alignment.Center),
+                    fontSize = 19.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFF1F2329)
+                )
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .size(34.dp)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) { onDismiss() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    CloseIconBlack()
+                }
+            }
+
+            // ─── Search Bar ───
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp)
+                    .height(46.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color(0xFFF3F4F6))
+                    .padding(horizontal = 14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                SearchIconGray()
+                Spacer(Modifier.width(10.dp))
+                Box(
+                    modifier = Modifier.weight(1f),
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    if (searchQuery.isEmpty()) {
+                        Text(
+                            text = "Search country name/code",
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Normal,
+                            color = Color(0xFF8C929B),
+                            maxLines = 1
+                        )
+                    }
+                    BasicTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        textStyle = TextStyle(
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Normal,
+                            color = Color(0xFF1F2329)
+                        )
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+
+            // ─── Country List + Right A-Z Sidebar ───
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+            ) {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                    contentPadding = PaddingValues(bottom = 24.dp)
+                ) {
+                    filteredGrouped.forEach { (letter, countryList) ->
+                        item(key = "header_$letter") {
+                            Text(
+                                text = letter.toString(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 18.dp, end = 8.dp, top = 8.dp, bottom = 6.dp),
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = Color(0xFF1F2329)
+                            )
+                        }
+                        items(countryList, key = { it.isoCode }) { country ->
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { onSelect(country) }
+                                        .padding(start = 18.dp, end = 12.dp, top = 14.dp, bottom = 14.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Box(
+                                        modifier = Modifier.width(34.dp),
+                                        contentAlignment = Alignment.CenterStart
+                                    ) {
+                                        Text(
+                                            text = country.flag,
+                                            fontSize = 22.sp
+                                        )
+                                    }
+                                    Text(
+                                        text = country.dialCode,
+                                        modifier = Modifier.padding(start = 6.dp),
+                                        fontSize = 17.sp,
+                                        fontWeight = FontWeight.Normal,
+                                        color = Color(0xFF1F2329)
+                                    )
+                                    Text(
+                                        text = country.name,
+                                        modifier = Modifier.padding(start = 10.dp),
+                                        fontSize = 17.sp,
+                                        fontWeight = FontWeight.Normal,
+                                        color = Color(0xFF1F2329),
+                                        maxLines = 1
+                                    )
+                                }
+                                HorizontalDivider(
+                                    modifier = Modifier.padding(start = 18.dp),
+                                    thickness = 0.7.dp,
+                                    color = Color(0xFFF3F4F6)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Column(
+                    modifier = Modifier
+                        .width(26.dp)
+                        .fillMaxHeight()
+                        .padding(top = 6.dp, bottom = 20.dp, end = 4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.SpaceBetween
+                ) {
+                    alphabet.forEach { letter ->
+                        Text(
+                            text = letter.toString(),
+                            fontSize = 11.sp,
+                            lineHeight = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = Color(0xFF374151),
+                            modifier = Modifier.clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) {
+                                sectionIndexMap[letter]?.let { targetIdx ->
+                                    coroutineScope.launch {
+                                        listState.animateScrollToItem(targetIdx)
+                                    }
+                                }
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DownArrowSmall() {
+    Canvas(Modifier.size(10.dp)) {
+        val p = Path().apply {
+            moveTo(size.width * 0.14f, size.height * 0.32f)
+            lineTo(size.width * 0.50f, size.height * 0.70f)
+            lineTo(size.width * 0.86f, size.height * 0.32f)
+        }
+        drawPath(
+            path = p,
+            color = Color(0xFF374151),
+            style = androidx.compose.ui.graphics.drawscope.Stroke(
+                width = 1.6.dp.toPx(),
+                cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                join = androidx.compose.ui.graphics.StrokeJoin.Round
+            )
+        )
+    }
+}
+
+@Composable
+private fun CloseIconBlack() {
+    Canvas(Modifier.size(18.dp)) {
+        val strokeWidth = 2.dp.toPx()
+        val c = Color(0xFF1F2329)
+        drawLine(
+            color = c,
+            start = Offset(size.width * 0.15f, size.height * 0.15f),
+            end = Offset(size.width * 0.85f, size.height * 0.85f),
+            strokeWidth = strokeWidth,
+            cap = androidx.compose.ui.graphics.StrokeCap.Round
+        )
+        drawLine(
+            color = c,
+            start = Offset(size.width * 0.85f, size.height * 0.15f),
+            end = Offset(size.width * 0.15f, size.height * 0.85f),
+            strokeWidth = strokeWidth,
+            cap = androidx.compose.ui.graphics.StrokeCap.Round
+        )
+    }
+}
+
+@Composable
+private fun SearchIconGray() {
+    Canvas(Modifier.size(20.dp)) {
+        val c = Color(0xFF8C929B)
+        val strokeWidth = 1.8.dp.toPx()
+        val radius = size.minDimension * 0.34f
+        val center = Offset(size.width * 0.44f, size.height * 0.44f)
+        drawCircle(
+            color = c,
+            radius = radius,
+            center = center,
+            style = androidx.compose.ui.graphics.drawscope.Stroke(width = strokeWidth)
+        )
+        drawLine(
+            color = c,
+            start = Offset(center.x + radius * 0.72f, center.y + radius * 0.72f),
+            end = Offset(size.width * 0.88f, size.height * 0.88f),
+            strokeWidth = strokeWidth,
+            cap = androidx.compose.ui.graphics.StrokeCap.Round
+        )
     }
 }
 
