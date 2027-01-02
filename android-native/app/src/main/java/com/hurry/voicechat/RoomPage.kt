@@ -3810,7 +3810,7 @@ if (musicControllerVisible && miniMusicTrack != null && !musicControllerMinimize
                     .put("roomPassword", displayed.roomPassword)
                     .put("updatedAt", System.currentTimeMillis()))
             }
-        })
+        )
         }
 
         @Composable
