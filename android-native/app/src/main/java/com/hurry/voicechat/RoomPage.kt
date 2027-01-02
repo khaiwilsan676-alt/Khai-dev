@@ -498,8 +498,8 @@ fun RoomPage(
                 )
                 connection = ZyoraHttpGateway.openConnection(url)
                 connection.requestMethod = "GET"
-                connection.connectTimeout = 4000
-                connection.readTimeout = 6000
+                connection.connectTimeout = 2500
+                connection.readTimeout = 3500
                 connection.setRequestProperty("Accept", "application/json")
                 if (connection.responseCode !in 200..299) return@withContext
                 val payload = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
