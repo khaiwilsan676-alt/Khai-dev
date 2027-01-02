@@ -3778,7 +3778,7 @@ if (musicControllerVisible && miniMusicTrack != null && !musicControllerMinimize
                 .put("isLocked", saved.isLocked)
                 .put("roomPassword", saved.roomPassword)
                 .put("updatedAt", System.currentTimeMillis()))
-            onImmediateUpdate={displayed ->
+        }, onImmediateUpdate={displayed ->
                 roomName = displayed.roomName
                 roomImage = displayed.roomDp
                 announcement = displayed.announcement
