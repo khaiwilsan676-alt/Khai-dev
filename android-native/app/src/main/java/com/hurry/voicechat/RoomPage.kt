@@ -3778,6 +3778,18 @@ if (musicControllerVisible && miniMusicTrack != null && !musicControllerMinimize
                 .put("isLocked", saved.isLocked)
                 .put("roomPassword", saved.roomPassword)
                 .put("updatedAt", System.currentTimeMillis()))
+            onImmediateUpdate={displayed ->
+                roomName = displayed.roomName
+                roomImage = displayed.roomDp
+                announcement = displayed.announcement
+                showRoomSettingsAnnouncementInChat = displayed.announcement.isNotBlank()
+                roomMicMode = displayed.micMode
+                roomTheme = displayed.theme
+                roomCustomThemeUrl = displayed.customTheme
+                roomAdminIds = displayed.admin
+                locked = displayed.isLocked
+                roomPassword = displayed.roomPassword
+            }
         })
         }
 
