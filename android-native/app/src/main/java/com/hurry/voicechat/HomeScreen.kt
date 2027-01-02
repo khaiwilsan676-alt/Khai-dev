@@ -234,8 +234,8 @@ internal fun requestHomeRoomRefresh() {
                 java.net.URL(SocketIOConfig.BASE_URL.trimEnd('/') + "/api/rooms")
             )
             connection.requestMethod = "GET"
-            connection.connectTimeout = 8000
-            connection.readTimeout = 12000
+            connection.connectTimeout = 4000
+            connection.readTimeout = 6000
             connection.setRequestProperty("Accept", "application/json")
             val code = connection.responseCode
             if (code !in 200..299) throw java.io.IOException("Room catalogue HTTP $code")
@@ -264,8 +264,8 @@ internal fun requestHomeRoomRefresh() {
                         item.optBoolean("isLocked", false), item.optString("accountId", id).ifBlank { id }))
                 }
             }.distinctBy { it.id }
-            val warmContext = runCatching { ZyoraApplication.appContext }.getOrNull()
-            if (warmContext != null) ZyoraStartupWarm.prefetchRoomImages(warmContext, parsed.map { it.image }, limit = 24)
+            // Publish catalogue state immediately. Image warming is optional and must
+            // never sit in front of the first visible Home render on a fresh install.
             Handler(Looper.getMainLooper()).post {
                 if (NativeRoomCatalogueSocket.mutationRevision == requestedAtRevision) {
                     val previousById = NativeRoomMemoryCache.rooms.orEmpty().associateBy { it.id }
@@ -276,6 +276,12 @@ internal fun requestHomeRoomRefresh() {
                         } else incoming
                     }
                     NativeRoomMemoryCache.lastRefreshAt = System.currentTimeMillis()
+                }
+                val warmContext = runCatching { ZyoraApplication.appContext }.getOrNull()
+                if (warmContext != null) {
+                    Thread({
+                        ZyoraStartupWarm.prefetchRoomImages(warmContext, parsed.map { it.image }, limit = 6)
+                    }, "zyora-home-image-warm").start()
                 }
             }
         } catch (_: Throwable) {
